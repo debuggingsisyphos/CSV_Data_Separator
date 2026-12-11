@@ -1,0 +1,161 @@
+Bezeichnung;Hersteller;CPU;RAM_GB;SSD_GB;Display_Zoll;Betriebssystem;Modell
+"Lenovo ThinkPad X1 Carbon Gen 11, i3-1315U, 32GB RAM, 1024GB SSD, 14"", Win11 Pro";Lenovo;i3-1315U;32;1024;14;Windows 11 Pro;ThinkPad X1 Carbon Gen 11
+"Dell Latitude 5440, i7-1365U, 8GB, 512GB SSD, 15,6"", Win11 Home";Dell;i7-1365U;8;512;15.6;Windows 11 Home;Latitude 5440
+"Lenovo ThinkPad T14 G4, i3-1315U, 32GB RAM, 256GB SSD, 15,6"", Win11 Pro";Lenovo;i3-1315U;32;256;15.6;Windows 11 Pro;ThinkPad T14 G4
+"HP ProBook 450 G10, i7-1355U, 16GB, 1024GB, 13,3""";HP;i7-1355U;16;1024;13.3;;ProBook 450 G10
+"Dell Latitude 5440, i5-1335U, 32GB RAM, 512GB SSD, 13,3""";Dell;i5-1335U;32;512;13.3;;Latitude 5440
+"Lenovo ThinkPad X1 Carbon Gen 11, i5-1335U, 32GB RAM, 512GB SSD, 15,6""";Lenovo;i5-1335U;32;512;15.6;;ThinkPad X1 Carbon Gen 11
+"HP EliteBook 840 G9, i7-1355U, 32GB, 512GB SSD, 14"", Win11 Home";HP;i7-1355U;32;512;14;Windows 11 Home;EliteBook 840 G9
+"HP EliteBook 840 G9, i7-1355U, 8GB, 256GB SSD, 15,6""";HP;i7-1355U;8;256;15.6;;EliteBook 840 G9
+"HP EliteBook 840 G9, i5-1335U, 16GB RAM, 1024GB SSD, 14"", Win11 Home";HP;i5-1335U;16;1024;14;Windows 11 Home;EliteBook 840 G9
+"Dell Latitude 5440, i7-1355U, 32GB RAM, 256GB SSD, 13,3"", Win11 Pro";Dell;i7-1355U;32;256;13.3;Windows 11 Pro;Latitude 5440
+"Lenovo IdeaPad 5 Pro, i3-1315U, 32GB, 256GB, 15,6"", ohne Betriebssystem";Lenovo;i3-1315U;32;256;15.6;none;IdeaPad 5 Pro
+"HP EliteBook 840 G9, i7-1365U, 16GB, 512GB, 14"", ohne Betriebssystem";HP;i7-1365U;16;512;14;none;EliteBook 840 G9
+"Lenovo ThinkPad X1 Carbon Gen 11, i7-1365U, 16GB RAM, 1024GB SSD, 13,3""";Lenovo;i7-1365U;16;1024;13.3;;ThinkPad X1 Carbon Gen 11
+"HP ProBook 450 G10, i5-1335U, 8GB RAM, 1024GB SSD, 14"", ohne Betriebssystem";HP;i5-1335U;8;1024;14;none;ProBook 450 G10
+"HP EliteBook 840 G9, i7-1355U, 16GB RAM, 512GB SSD, 14""";HP;i7-1355U;16;512;14;;EliteBook 840 G9
+"HP ProBook 450 G10, i3-1315U, 8GB, 1024GB SSD, 13,3""";HP;i3-1315U;8;1024;13.3;;ProBook 450 G10
+"HP EliteBook 840 G9, i7-1355U, 16GB RAM, 512GB SSD, 14""";HP;i7-1355U;16;512;14;;EliteBook 840 G9
+"Lenovo ThinkPad T14 G4, i3-1315U, 8GB RAM, 1024GB SSD, 15,6"", Win11 Pro";Lenovo;i3-1315U;8;1024;15.6;Windows 11 Pro;ThinkPad T14 G4
+"Dell XPS 13 Plus, i7-1355U, 32GB, 256GB SSD, 13,3"", Win11 Home";Dell;i7-1355U;32;256;13.3;Windows 11 Home;XPS 13 Plus
+"HP ProBook 450 G10, i5-1335U, 32GB, 512GB, 15,6"", Win11 Home";HP;i5-1335U;32;512;15.6;Windows 11 Home;ProBook 450 G10
+"Dell Latitude 5440, i7-1355U, 32GB RAM, 13,3"", ohne Betriebssystem";Dell;i7-1355U;32;NA;13.3;none;Latitude 5440
+"Dell XPS 13 Plus, i7-1365U, 8GB RAM, 14"", ohne Betriebssystem";Dell;i7-1365U;8;NA;14;none;XPS 13 Plus
+"Lenovo IdeaPad 5 Pro, i7-1365U, 32GB, 13,3"", Win11 Home";Lenovo;i7-1365U;32;NA;13.3;Windows 11 Home;IdeaPad 5 Pro
+"Dell Latitude 5440, i3-1315U, 32GB RAM, 13,3""";Dell;i3-1315U;32;NA;13.3;;Latitude 5440
+"Lenovo ThinkPad T14 G4, i5-1335U, 16GB, 15,6"", Win11 Pro";Lenovo;i5-1335U;16;NA;15.6;Windows 11 Pro;ThinkPad T14 G4
+"HP EliteBook 840 G9, i7-1365U, 32GB RAM, 15,6"", ohne Betriebssystem";HP;i7-1365U;32;NA;15.6;none;EliteBook 840 G9
+"Dell XPS 13 Plus, i7-1365U, 8GB RAM, 13,3"", Win11 Home";Dell;i7-1365U;8;NA;13.3;Windows 11 Home;XPS 13 Plus
+"Lenovo ThinkPad X1 Carbon Gen 11, i7-1365U, 16GB RAM, 14""";Lenovo;i7-1365U;16;NA;14;;ThinkPad X1 Carbon Gen 11
+"Lenovo ThinkPad T14 G4, i7-1355U, 16GB RAM, 13,3"", ohne Betriebssystem";Lenovo;i7-1355U;16;NA;13.3;none;ThinkPad T14 G4
+"HP EliteBook 840 G9, i7-1355U, 32GB RAM, 13,3"", ohne Betriebssystem";HP;i7-1355U;32;NA;13.3;none;EliteBook 840 G9
+"Dell Latitude 5440, i7-1365U, 16GB RAM, 13,3""";Dell;i7-1365U;16;NA;13.3;;Latitude 5440
+"Lenovo IdeaPad 5 Pro, i5-1335U, 32GB RAM, 14"", Win11 Home";Lenovo;i5-1335U;32;NA;14;Windows 11 Home;IdeaPad 5 Pro
+"Lenovo ThinkPad T14 G4, i7-1355U, 8GB RAM, 15,6"", Win11 Pro";Lenovo;i7-1355U;8;NA;15.6;Windows 11 Pro;ThinkPad T14 G4
+"Lenovo IdeaPad 5 Pro, i5-1335U, 8GB RAM, 13,3"", Win11 Pro";Lenovo;i5-1335U;8;NA;13.3;Windows 11 Pro;IdeaPad 5 Pro
+"HP ProBook 450 G10, i3-1315U, 16GB RAM, 15,6"", ohne Betriebssystem";HP;i3-1315U;16;NA;15.6;none;ProBook 450 G10
+"Dell Latitude 5440, i5-1335U, 16GB RAM, 14"", Win11 Pro";Dell;i5-1335U;16;NA;14;Windows 11 Pro;Latitude 5440
+"Dell XPS 13 Plus, i7-1365U, 8GB, 13,3"", ohne Betriebssystem";Dell;i7-1365U;8;NA;13.3;none;XPS 13 Plus
+"Dell Latitude 5440, i5-1335U, 32GB RAM, 13,3"", Win11 Pro";Dell;i5-1335U;32;NA;13.3;Windows 11 Pro;Latitude 5440
+"Lenovo ThinkPad X1 Carbon Gen 11, i7-1355U, 16GB RAM, 13,3"", ohne Betriebssystem";Lenovo;i7-1355U;16;NA;13.3;none;ThinkPad X1 Carbon Gen 11
+"Lenovo ThinkPad T14 G4, i3-1315U, 16GB, 15,6""";Lenovo;i3-1315U;16;NA;15.6;;ThinkPad T14 G4
+"HP ProBook 450 G10, i5-1335U, 256GB SSD, 15,6"", Win11 Home";HP;i5-1335U;NA;256;15.6;Windows 11 Home;ProBook 450 G10
+"Lenovo ThinkPad X1 Carbon Gen 11, i7-1355U, 1024GB, 15,6"", ohne Betriebssystem";Lenovo;i7-1355U;NA;1024;15.6;none;ThinkPad X1 Carbon Gen 11
+"Lenovo IdeaPad 5 Pro, i7-1365U, 256GB SSD, 14"", Win11 Home";Lenovo;i7-1365U;NA;256;14;Windows 11 Home;IdeaPad 5 Pro
+"Dell XPS 13 Plus, i5-1335U, 256GB SSD, 15,6"", Win11 Home";Dell;i5-1335U;NA;256;15.6;Windows 11 Home;XPS 13 Plus
+"Dell XPS 13 Plus, i7-1355U, 1024GB SSD, 15,6"", Win11 Pro";Dell;i7-1355U;NA;1024;15.6;Windows 11 Pro;XPS 13 Plus
+"Dell XPS 13 Plus, i7-1355U, 256GB, 14""";Dell;i7-1355U;NA;256;14;;XPS 13 Plus
+"Dell XPS 13 Plus, i3-1315U, 512GB SSD, 14"", Win11 Pro";Dell;i3-1315U;NA;512;14;Windows 11 Pro;XPS 13 Plus
+"Lenovo ThinkPad T14 G4, i7-1365U, 1024GB SSD, 14""";Lenovo;i7-1365U;NA;1024;14;;ThinkPad T14 G4
+"Dell XPS 13 Plus, i5-1335U, 512GB, 13,3"", ohne Betriebssystem";Dell;i5-1335U;NA;512;13.3;none;XPS 13 Plus
+"HP EliteBook 840 G9, i7-1365U, 256GB SSD, 13,3"", Win11 Home";HP;i7-1365U;NA;256;13.3;Windows 11 Home;EliteBook 840 G9
+"HP EliteBook 840 G9, i5-1335U, 512GB SSD, 13,3"", Win11 Pro";HP;i5-1335U;NA;512;13.3;Windows 11 Pro;EliteBook 840 G9
+"HP ProBook 450 G10, i7-1365U, 1024GB SSD, 14"", Win11 Pro";HP;i7-1365U;NA;1024;14;Windows 11 Pro;ProBook 450 G10
+"Dell Latitude 5440, i7-1355U, 512GB SSD, 15,6"", ohne Betriebssystem";Dell;i7-1355U;NA;512;15.6;none;Latitude 5440
+"Dell XPS 13 Plus, i7-1355U, 1024GB, 13,3"", Win11 Home";Dell;i7-1355U;NA;1024;13.3;Windows 11 Home;XPS 13 Plus
+"HP ProBook 450 G10, i7-1355U, 512GB, 14"", Win11 Home";HP;i7-1355U;NA;512;14;Windows 11 Home;ProBook 450 G10
+"Dell XPS 13 Plus, i7-1355U, 512GB, 15,6"", Win11 Pro";Dell;i7-1355U;NA;512;15.6;Windows 11 Pro;XPS 13 Plus
+"HP EliteBook 840 G9, i3-1315U, 1024GB SSD, 15,6""";HP;i3-1315U;NA;1024;15.6;;EliteBook 840 G9
+"Lenovo IdeaPad 5 Pro, i7-1365U, 1024GB SSD, 13,3"", ohne Betriebssystem";Lenovo;i7-1365U;NA;1024;13.3;none;IdeaPad 5 Pro
+"HP ProBook 450 G10, i5-1335U, 512GB SSD, 13,3"", Win11 Pro";HP;i5-1335U;NA;512;13.3;Windows 11 Pro;ProBook 450 G10
+"HP EliteBook 840 G9, i5-1335U, 256GB SSD, 14""";HP;i5-1335U;NA;256;14;;EliteBook 840 G9
+"HP ProBook 450 G10, i3-1315U, 15,6""";HP;i3-1315U;NA;NA;15.6;;ProBook 450 G10
+"Dell Latitude 5440, i7-1355U, 13,3""";Dell;i7-1355U;NA;NA;13.3;;Latitude 5440
+"Dell Latitude 5440, i7-1355U, 14"", Win11 Pro";Dell;i7-1355U;NA;NA;14;Windows 11 Pro;Latitude 5440
+"Dell XPS 13 Plus, i7-1365U, 13,3"", Win11 Home";Dell;i7-1365U;NA;NA;13.3;Windows 11 Home;XPS 13 Plus
+"Dell XPS 13 Plus, i3-1315U, 15,6"", ohne Betriebssystem";Dell;i3-1315U;NA;NA;15.6;none;XPS 13 Plus
+"Lenovo ThinkPad T14 G4, i7-1365U, 13,3"", Win11 Pro";Lenovo;i7-1365U;NA;NA;13.3;Windows 11 Pro;ThinkPad T14 G4
+"HP EliteBook 840 G9, i3-1315U, 13,3"", ohne Betriebssystem";HP;i3-1315U;NA;NA;13.3;none;EliteBook 840 G9
+"Lenovo ThinkPad X1 Carbon Gen 11, i7-1355U, 14"", ohne Betriebssystem";Lenovo;i7-1355U;NA;NA;14;none;ThinkPad X1 Carbon Gen 11
+"Lenovo ThinkPad X1 Carbon Gen 11, i5-1335U, 13,3"", Win11 Pro";Lenovo;i5-1335U;NA;NA;13.3;Windows 11 Pro;ThinkPad X1 Carbon Gen 11
+"Lenovo ThinkPad T14 G4, i7-1355U, 14""";Lenovo;i7-1355U;NA;NA;14;;ThinkPad T14 G4
+"Dell Latitude 5440, i3-1315U, 15,6"", Win11 Pro";Dell;i3-1315U;NA;NA;15.6;Windows 11 Pro;Latitude 5440
+"Dell XPS 13 Plus, i3-1315U, 13,3"", ohne Betriebssystem";Dell;i3-1315U;NA;NA;13.3;none;XPS 13 Plus
+"Lenovo IdeaPad 5 Pro, i7-1355U, 13,3"", ohne Betriebssystem";Lenovo;i7-1355U;NA;NA;13.3;none;IdeaPad 5 Pro
+"Lenovo ThinkPad T14 G4, i5-1335U, 15,6""";Lenovo;i5-1335U;NA;NA;15.6;;ThinkPad T14 G4
+"HP EliteBook 840 G9, i5-1335U, 13,3"", ohne Betriebssystem";HP;i5-1335U;NA;NA;13.3;none;EliteBook 840 G9
+"Lenovo ThinkPad X1 Carbon Gen 11, i7-1355U, 13,3"", Win11 Home";Lenovo;i7-1355U;NA;NA;13.3;Windows 11 Home;ThinkPad X1 Carbon Gen 11
+"HP EliteBook 840 G9, i7-1355U, 15,6"", Win11 Home";HP;i7-1355U;NA;NA;15.6;Windows 11 Home;EliteBook 840 G9
+"Lenovo ThinkPad X1 Carbon Gen 11, i5-1335U, 14"", Win11 Pro";Lenovo;i5-1335U;NA;NA;14;Windows 11 Pro;ThinkPad X1 Carbon Gen 11
+"Lenovo ThinkPad X1 Carbon Gen 11, i3-1315U, 15,6"", Win11 Home";Lenovo;i3-1315U;NA;NA;15.6;Windows 11 Home;ThinkPad X1 Carbon Gen 11
+"HP EliteBook 840 G9, i7-1355U, 13,3"", ohne Betriebssystem";HP;i7-1355U;NA;NA;13.3;none;EliteBook 840 G9
+"HP ProBook 450 G10, 16GB RAM, 256GB, 14"", Win11 Home";HP;;16;256;14;Windows 11 Home;ProBook 450 G10
+"Dell Latitude 5440, 8GB, 1024GB SSD, 13,3"", ohne Betriebssystem";Dell;;8;1024;13.3;none;Latitude 5440
+"Dell Latitude 5440, 32GB RAM, 512GB, 14"", Win11 Home";Dell;;32;512;14;Windows 11 Home;Latitude 5440
+"Lenovo ThinkPad T14 G4, 16GB RAM, 512GB SSD, 15,6"", Win11 Pro";Lenovo;;16;512;15.6;Windows 11 Pro;ThinkPad T14 G4
+"Dell XPS 13 Plus, 32GB, 1024GB SSD, 13,3""";Dell;;32;1024;13.3;;XPS 13 Plus
+"HP ProBook 450 G10, 32GB, 256GB SSD, 14"", Win11 Pro";HP;;32;256;14;Windows 11 Pro;ProBook 450 G10
+"Lenovo ThinkPad T14 G4, 32GB, 256GB, 13,3"", Win11 Pro";Lenovo;;32;256;13.3;Windows 11 Pro;ThinkPad T14 G4
+"Lenovo IdeaPad 5 Pro, 32GB RAM, 512GB, 15,6"", ohne Betriebssystem";Lenovo;;32;512;15.6;none;IdeaPad 5 Pro
+"Dell Latitude 5440, 16GB, 1024GB SSD, 15,6"", ohne Betriebssystem";Dell;;16;1024;15.6;none;Latitude 5440
+"HP ProBook 450 G10, 16GB RAM, 512GB SSD, 14""";HP;;16;512;14;;ProBook 450 G10
+"Dell Latitude 5440, 32GB RAM, 256GB SSD, 13,3"", Win11 Pro";Dell;;32;256;13.3;Windows 11 Pro;Latitude 5440
+"Dell XPS 13 Plus, 16GB, 512GB SSD, 13,3"", Win11 Pro";Dell;;16;512;13.3;Windows 11 Pro;XPS 13 Plus
+"HP ProBook 450 G10, 16GB RAM, 256GB, 13,3"", Win11 Home";HP;;16;256;13.3;Windows 11 Home;ProBook 450 G10
+"Dell XPS 13 Plus, 16GB, 512GB SSD, 15,6"", ohne Betriebssystem";Dell;;16;512;15.6;none;XPS 13 Plus
+"HP EliteBook 840 G9, 32GB RAM, 1024GB SSD, 14"", ohne Betriebssystem";HP;;32;1024;14;none;EliteBook 840 G9
+"HP EliteBook 840 G9, 8GB RAM, 256GB SSD, 14"", Win11 Home";HP;;8;256;14;Windows 11 Home;EliteBook 840 G9
+"HP ProBook 450 G10, 8GB RAM, 1024GB, 15,6""";HP;;8;1024;15.6;;ProBook 450 G10
+"Lenovo IdeaPad 5 Pro, 8GB RAM, 1024GB SSD, 13,3"", ohne Betriebssystem";Lenovo;;8;1024;13.3;none;IdeaPad 5 Pro
+"Lenovo ThinkPad X1 Carbon Gen 11, 32GB RAM, 256GB SSD, 15,6"", Win11 Pro";Lenovo;;32;256;15.6;Windows 11 Pro;ThinkPad X1 Carbon Gen 11
+"Lenovo ThinkPad T14 G4, 8GB RAM, 512GB SSD, 13,3"", Win11 Pro";Lenovo;;8;512;13.3;Windows 11 Pro;ThinkPad T14 G4
+"HP ProBook 450 G10, 16GB, 15,6"", Win11 Home";HP;;16;NA;15.6;Windows 11 Home;ProBook 450 G10
+"HP ProBook 450 G10, 32GB RAM, 15,6"", Win11 Home";HP;;32;NA;15.6;Windows 11 Home;ProBook 450 G10
+"Lenovo ThinkPad X1 Carbon Gen 11, 32GB, 13,3"", ohne Betriebssystem";Lenovo;;32;NA;13.3;none;ThinkPad X1 Carbon Gen 11
+"Dell Latitude 5440, 16GB, 14"", Win11 Home";Dell;;16;NA;14;Windows 11 Home;Latitude 5440
+"HP EliteBook 840 G9, 16GB, 13,3"", Win11 Pro";HP;;16;NA;13.3;Windows 11 Pro;EliteBook 840 G9
+"Dell XPS 13 Plus, 8GB RAM, 15,6"", ohne Betriebssystem";Dell;;8;NA;15.6;none;XPS 13 Plus
+"HP EliteBook 840 G9, 16GB RAM, 13,3"", Win11 Home";HP;;16;NA;13.3;Windows 11 Home;EliteBook 840 G9
+"HP EliteBook 840 G9, 32GB, 14"", Win11 Home";HP;;32;NA;14;Windows 11 Home;EliteBook 840 G9
+"Lenovo ThinkPad X1 Carbon Gen 11, 8GB, 14"", ohne Betriebssystem";Lenovo;;8;NA;14;none;ThinkPad X1 Carbon Gen 11
+"Dell XPS 13 Plus, 16GB RAM, 14"", ohne Betriebssystem";Dell;;16;NA;14;none;XPS 13 Plus
+"HP ProBook 450 G10, 32GB, 14""";HP;;32;NA;14;;ProBook 450 G10
+"Dell XPS 13 Plus, 32GB RAM, 14"", Win11 Home";Dell;;32;NA;14;Windows 11 Home;XPS 13 Plus
+"Dell XPS 13 Plus, 8GB RAM, 15,6"", Win11 Home";Dell;;8;NA;15.6;Windows 11 Home;XPS 13 Plus
+"Dell XPS 13 Plus, 8GB RAM, 13,3"", Win11 Home";Dell;;8;NA;13.3;Windows 11 Home;XPS 13 Plus
+"Lenovo ThinkPad T14 G4, 16GB RAM, 13,3"", ohne Betriebssystem";Lenovo;;16;NA;13.3;none;ThinkPad T14 G4
+"HP ProBook 450 G10, 16GB, 15,6"", ohne Betriebssystem";HP;;16;NA;15.6;none;ProBook 450 G10
+"HP EliteBook 840 G9, 16GB RAM, 13,3"", Win11 Home";HP;;16;NA;13.3;Windows 11 Home;EliteBook 840 G9
+"HP ProBook 450 G10, 32GB RAM, 15,6"", Win11 Home";HP;;32;NA;15.6;Windows 11 Home;ProBook 450 G10
+"Dell Latitude 5440, 32GB RAM, 13,3"", Win11 Home";Dell;;32;NA;13.3;Windows 11 Home;Latitude 5440
+"Dell Latitude 5440, 32GB RAM, 14"", Win11 Pro";Dell;;32;NA;14;Windows 11 Pro;Latitude 5440
+"Lenovo ThinkPad T14 G4, 512GB SSD, 13,3"", ohne Betriebssystem";Lenovo;;NA;512;13.3;none;ThinkPad T14 G4
+"HP EliteBook 840 G9, 512GB SSD, 13,3"", Win11 Pro";HP;;NA;512;13.3;Windows 11 Pro;EliteBook 840 G9
+"Lenovo ThinkPad X1 Carbon Gen 11, 256GB SSD, 14"", Win11 Pro";Lenovo;;NA;256;14;Windows 11 Pro;ThinkPad X1 Carbon Gen 11
+"HP ProBook 450 G10, 512GB, 13,3"", Win11 Pro";HP;;NA;512;13.3;Windows 11 Pro;ProBook 450 G10
+"Dell Latitude 5440, 1024GB SSD, 14""";Dell;;NA;1024;14;;Latitude 5440
+"Dell Latitude 5440, 256GB SSD, 15,6"", Win11 Pro";Dell;;NA;256;15.6;Windows 11 Pro;Latitude 5440
+"Lenovo IdeaPad 5 Pro, 1024GB SSD, 13,3"", Win11 Pro";Lenovo;;NA;1024;13.3;Windows 11 Pro;IdeaPad 5 Pro
+"HP EliteBook 840 G9, 1024GB SSD, 13,3"", Win11 Pro";HP;;NA;1024;13.3;Windows 11 Pro;EliteBook 840 G9
+"Dell Latitude 5440, 512GB SSD, 15,6"", ohne Betriebssystem";Dell;;NA;512;15.6;none;Latitude 5440
+"Dell Latitude 5440, 512GB SSD, 14""";Dell;;NA;512;14;;Latitude 5440
+"HP EliteBook 840 G9, 256GB SSD, 14"", Win11 Pro";HP;;NA;256;14;Windows 11 Pro;EliteBook 840 G9
+"Dell Latitude 5440, 256GB SSD, 15,6""";Dell;;NA;256;15.6;;Latitude 5440
+"HP EliteBook 840 G9, 512GB SSD, 13,3"", Win11 Home";HP;;NA;512;13.3;Windows 11 Home;EliteBook 840 G9
+"HP EliteBook 840 G9, 256GB SSD, 15,6"", ohne Betriebssystem";HP;;NA;256;15.6;none;EliteBook 840 G9
+"Lenovo ThinkPad X1 Carbon Gen 11, 1024GB SSD, 13,3"", ohne Betriebssystem";Lenovo;;NA;1024;13.3;none;ThinkPad X1 Carbon Gen 11
+"Lenovo IdeaPad 5 Pro, 512GB, 14"", ohne Betriebssystem";Lenovo;;NA;512;14;none;IdeaPad 5 Pro
+"Dell Latitude 5440, 256GB SSD, 13,3"", Win11 Home";Dell;;NA;256;13.3;Windows 11 Home;Latitude 5440
+"Lenovo IdeaPad 5 Pro, 256GB SSD, 14""";Lenovo;;NA;256;14;;IdeaPad 5 Pro
+"HP ProBook 450 G10, 512GB SSD, 13,3""";HP;;NA;512;13.3;;ProBook 450 G10
+"Dell Latitude 5440, 256GB, 13,3"", ohne Betriebssystem";Dell;;NA;256;13.3;none;Latitude 5440
+"Lenovo ThinkPad X1 Carbon Gen 11, 15,6"", Win11 Home";Lenovo;;NA;NA;15.6;Windows 11 Home;ThinkPad X1 Carbon Gen 11
+"Dell Latitude 5440, 15,6"", Win11 Home";Dell;;NA;NA;15.6;Windows 11 Home;Latitude 5440
+"HP EliteBook 840 G9, 13,3"", Win11 Home";HP;;NA;NA;13.3;Windows 11 Home;EliteBook 840 G9
+"Dell Latitude 5440, 14""";Dell;;NA;NA;14;;Latitude 5440
+"Lenovo ThinkPad X1 Carbon Gen 11, 14""";Lenovo;;NA;NA;14;;ThinkPad X1 Carbon Gen 11
+"Lenovo IdeaPad 5 Pro, 14""";Lenovo;;NA;NA;14;;IdeaPad 5 Pro
+"Dell Latitude 5440, 15,6"", Win11 Pro";Dell;;NA;NA;15.6;Windows 11 Pro;Latitude 5440
+"Lenovo IdeaPad 5 Pro, 15,6"", Win11 Home";Lenovo;;NA;NA;15.6;Windows 11 Home;IdeaPad 5 Pro
+"Lenovo ThinkPad T14 G4, 15,6"", ohne Betriebssystem";Lenovo;;NA;NA;15.6;none;ThinkPad T14 G4
+"Dell XPS 13 Plus, 15,6"", Win11 Pro";Dell;;NA;NA;15.6;Windows 11 Pro;XPS 13 Plus
+"Dell Latitude 5440, 14"", Win11 Home";Dell;;NA;NA;14;Windows 11 Home;Latitude 5440
+"Dell Latitude 5440, 15,6"", Win11 Home";Dell;;NA;NA;15.6;Windows 11 Home;Latitude 5440
+"HP ProBook 450 G10, 13,3"", Win11 Home";HP;;NA;NA;13.3;Windows 11 Home;ProBook 450 G10
+"HP EliteBook 840 G9, 13,3""";HP;;NA;NA;13.3;;EliteBook 840 G9
+"Lenovo ThinkPad X1 Carbon Gen 11, 15,6"", Win11 Home";Lenovo;;NA;NA;15.6;Windows 11 Home;ThinkPad X1 Carbon Gen 11
+"HP ProBook 450 G10, 13,3"", Win11 Pro";HP;;NA;NA;13.3;Windows 11 Pro;ProBook 450 G10
+"Lenovo IdeaPad 5 Pro, 13,3"", Win11 Pro";Lenovo;;NA;NA;13.3;Windows 11 Pro;IdeaPad 5 Pro
+"Dell Latitude 5440, 15,6"", Win11 Home";Dell;;NA;NA;15.6;Windows 11 Home;Latitude 5440
+"HP EliteBook 840 G9, 13,3"", Win11 Pro";HP;;NA;NA;13.3;Windows 11 Pro;EliteBook 840 G9
+"Lenovo ThinkPad T14 G4, 14""";Lenovo;;NA;NA;14;;ThinkPad T14 G4

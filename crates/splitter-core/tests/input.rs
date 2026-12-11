@@ -1,0 +1,122 @@
+mod support;
+
+use splitter_core::{ColumnSample, CsvSource, DialectOverrides, SplitterError, TextEncoding};
+use support::{COMMA, SEMICOLON, demo_text, windows_1252};
+
+fn source(bytes: &[u8], preferred: u8) -> CsvSource {
+    CsvSource::from_bytes("test.csv", bytes, preferred, DialectOverrides::default())
+        .expect("valid csv")
+}
+
+#[test]
+fn detects_windows_1252_and_semicolon_in_german_demo_file() {
+    let bytes = windows_1252(&demo_text("processors_de.csv"));
+    let source = source(&bytes, COMMA);
+
+    assert_eq!(source.dialect().encoding, TextEncoding::Windows1252);
+    assert_eq!(source.dialect().delimiter, SEMICOLON);
+    assert_eq!(source.headers(), ["Artikelnummer", "Bezeichnung", "Preis"]);
+    let names = source.column_values("Bezeichnung").unwrap();
+    assert!(names.iter().any(|name| name.contains("Kühler")));
+}
+
+#[test]
+fn utf8_with_byte_order_mark_is_decoded_without_it() {
+    let mut bytes = TextEncoding::byte_order_mark().to_vec();
+    bytes.extend_from_slice("Name;Wert\nä;1\n".as_bytes());
+    let source = source(&bytes, COMMA);
+
+    assert_eq!(source.dialect().encoding, TextEncoding::Utf8);
+    assert_eq!(source.headers(), ["Name", "Wert"]);
+}
+
+#[test]
+fn delimiter_tie_is_broken_by_locale_preference() {
+    let text = b"a;b,c\n1;2,3\n";
+    assert_eq!(source(text, SEMICOLON).dialect().delimiter, SEMICOLON);
+    assert_eq!(source(text, COMMA).dialect().delimiter, COMMA);
+}
+
+#[test]
+fn commas_inside_unquoted_semicolon_fields_do_not_confuse_detection() {
+    let text = "Nr;Bezeichnung\n1;Intel Core i5, 6C/12T, 3,60GHz\n2;AMD Ryzen 5, 3,8 GHz\n";
+    assert_eq!(
+        source(text.as_bytes(), COMMA).dialect().delimiter,
+        SEMICOLON
+    );
+}
+
+#[test]
+fn quoted_fields_with_embedded_quotes_are_read_correctly() {
+    let text = demo_text("notebooks_de.csv");
+    let source = source(text.as_bytes(), SEMICOLON);
+    let names = source.column_values("Bezeichnung").unwrap();
+    assert!(
+        names[0].contains("14\"") || names[0].contains("15,6\"") || names[0].contains("13,3\"")
+    );
+}
+
+#[test]
+fn overrides_take_precedence_over_detection() {
+    let overrides = DialectOverrides {
+        delimiter: Some(COMMA),
+        encoding: Some(TextEncoding::Windows1252),
+    };
+    let source = CsvSource::from_bytes("x.csv", b"a,b\n1,2\n", SEMICOLON, overrides).unwrap();
+    assert_eq!(source.dialect().delimiter, COMMA);
+    assert_eq!(source.dialect().encoding, TextEncoding::Windows1252);
+}
+
+#[test]
+fn duplicate_headers_are_rejected() {
+    let result = CsvSource::from_bytes(
+        "x.csv",
+        b"a;a\n1;2\n",
+        SEMICOLON,
+        DialectOverrides::default(),
+    );
+    assert!(matches!(result, Err(SplitterError::DuplicateHeader(name)) if name == "a"));
+}
+
+#[test]
+fn unknown_column_is_reported() {
+    let source = source(b"a;b\n1;2\n", SEMICOLON);
+    assert!(matches!(
+        source.column_values("c"),
+        Err(SplitterError::MissingColumn(_))
+    ));
+}
+
+#[test]
+fn ragged_rows_are_padded_with_empty_fields() {
+    let source = source(b"a;b;c\n1;2;3\n4\n", SEMICOLON);
+    let rows: Vec<Vec<String>> = source.records().map(Result::unwrap).collect();
+    assert_eq!(rows[1], ["4", "", ""]);
+}
+
+#[test]
+fn profile_counts_filled_rows_per_column() {
+    let source = source(b"a;b\n1;\n2;x\n", SEMICOLON);
+    let profile = source.profile().unwrap();
+    assert_eq!(profile.rows, 2);
+    assert_eq!(profile.columns[0].filled_rows, 2);
+    assert_eq!(profile.columns[1].filled_rows, 1);
+}
+
+#[test]
+fn sample_skips_empty_cells_and_spreads_evenly() {
+    let values: Vec<String> = (0..10)
+        .map(|n| n.to_string())
+        .chain(["".to_string()])
+        .collect();
+    let sample = ColumnSample::evenly_spaced("n", values, 5);
+    assert_eq!(sample.cells(), ["0", "2", "4", "6", "8"]);
+}
+
+#[test]
+fn fingerprint_identifies_the_input_bytes() {
+    let first = source(b"a;b\n1;2\n", SEMICOLON);
+    let second = source(b"a;b\n1;3\n", SEMICOLON);
+    assert_ne!(first.fingerprint(), second.fingerprint());
+    assert_eq!(first.fingerprint().short().len(), 8);
+}

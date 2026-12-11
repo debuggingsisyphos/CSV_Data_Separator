@@ -1,0 +1,323 @@
+use crate::error::{Result, SplitterError};
+use crate::identity::ContentHash;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::str::FromStr;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TextEncoding {
+    #[serde(rename = "utf-8")]
+    Utf8,
+    #[serde(rename = "windows-1252")]
+    Windows1252,
+}
+
+impl TextEncoding {
+    const UTF8_BOM: &'static [u8] = &[0xEF, 0xBB, 0xBF];
+
+    pub fn detect(bytes: &[u8]) -> Self {
+        match std::str::from_utf8(Self::without_bom(bytes)) {
+            Ok(_) => Self::Utf8,
+            Err(_) => Self::Windows1252,
+        }
+    }
+
+    pub fn decode(self, bytes: &[u8]) -> String {
+        match self {
+            Self::Utf8 => String::from_utf8_lossy(Self::without_bom(bytes)).into_owned(),
+            Self::Windows1252 => encoding_rs::WINDOWS_1252
+                .decode_without_bom_handling(bytes)
+                .0
+                .into_owned(),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Utf8 => "utf-8",
+            Self::Windows1252 => "windows-1252",
+        }
+    }
+
+    pub fn byte_order_mark() -> &'static [u8] {
+        Self::UTF8_BOM
+    }
+
+    fn without_bom(bytes: &[u8]) -> &[u8] {
+        bytes.strip_prefix(Self::UTF8_BOM).unwrap_or(bytes)
+    }
+}
+
+impl FromStr for TextEncoding {
+    type Err = String;
+
+    fn from_str(label: &str) -> std::result::Result<Self, Self::Err> {
+        match label.to_ascii_lowercase().as_str() {
+            "utf-8" | "utf8" => Ok(Self::Utf8),
+            "windows-1252" | "cp1252" | "latin1" | "iso-8859-1" => Ok(Self::Windows1252),
+            other => Err(format!(
+                "unknown encoding '{other}' (use utf-8 or windows-1252)"
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CsvDialect {
+    pub delimiter: u8,
+    pub encoding: TextEncoding,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DialectOverrides {
+    pub delimiter: Option<u8>,
+    pub encoding: Option<TextEncoding>,
+}
+
+impl CsvDialect {
+    pub const CANDIDATE_DELIMITERS: [u8; 4] = *b";,\t|";
+    const RECORDS_INSPECTED: usize = 100;
+
+    pub fn detect_delimiter(text: &str, preferred: u8) -> u8 {
+        let consistent_field_counts: Vec<(u8, usize)> = Self::CANDIDATE_DELIMITERS
+            .iter()
+            .filter_map(|&delimiter| {
+                Self::consistent_field_count(text, delimiter).map(|count| (delimiter, count))
+            })
+            .collect();
+        let widest = consistent_field_counts
+            .iter()
+            .map(|&(_, count)| count)
+            .max();
+        let widest_delimiters: Vec<u8> = consistent_field_counts
+            .iter()
+            .filter(|&&(_, count)| Some(count) == widest)
+            .map(|&(delimiter, _)| delimiter)
+            .collect();
+        if widest_delimiters.contains(&preferred) || widest_delimiters.is_empty() {
+            preferred
+        } else {
+            widest_delimiters[0]
+        }
+    }
+
+    fn consistent_field_count(text: &str, delimiter: u8) -> Option<usize> {
+        let mut reader = csv::ReaderBuilder::new()
+            .has_headers(false)
+            .flexible(true)
+            .delimiter(delimiter)
+            .from_reader(text.as_bytes());
+        let mut field_counts = reader
+            .records()
+            .take(Self::RECORDS_INSPECTED)
+            .map(|record| record.map(|fields| fields.len()));
+        let first = field_counts.next()?.ok()?;
+        let all_equal = field_counts.all(|count| count.ok() == Some(first));
+        (all_equal && first > 1).then_some(first)
+    }
+
+    pub fn delimiter_label(&self) -> String {
+        match self.delimiter {
+            b'\t' => "\\t".to_string(),
+            other => (other as char).to_string(),
+        }
+    }
+}
+
+pub struct CsvSource {
+    file_name: String,
+    text: String,
+    dialect: CsvDialect,
+    fingerprint: ContentHash,
+    headers: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColumnProfile {
+    pub name: String,
+    pub filled_rows: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourceProfile {
+    pub rows: usize,
+    pub columns: Vec<ColumnProfile>,
+}
+
+impl CsvSource {
+    pub fn open(path: &Path, preferred_delimiter: u8, overrides: DialectOverrides) -> Result<Self> {
+        let bytes = std::fs::read(path).map_err(|error| SplitterError::io(path, error))?;
+        let file_name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Self::from_bytes(file_name, &bytes, preferred_delimiter, overrides)
+    }
+
+    pub fn from_bytes(
+        file_name: impl Into<String>,
+        bytes: &[u8],
+        preferred_delimiter: u8,
+        overrides: DialectOverrides,
+    ) -> Result<Self> {
+        let encoding = overrides
+            .encoding
+            .unwrap_or_else(|| TextEncoding::detect(bytes));
+        let text = encoding.decode(bytes);
+        let delimiter = overrides
+            .delimiter
+            .unwrap_or_else(|| CsvDialect::detect_delimiter(&text, preferred_delimiter));
+        let mut source = Self {
+            file_name: file_name.into(),
+            text,
+            dialect: CsvDialect {
+                delimiter,
+                encoding,
+            },
+            fingerprint: ContentHash::of(bytes),
+            headers: Vec::new(),
+        };
+        source.headers = source.read_headers()?;
+        Ok(source)
+    }
+
+    fn read_headers(&self) -> Result<Vec<String>> {
+        let headers: Vec<String> = self
+            .reader()
+            .headers()?
+            .iter()
+            .map(|header| header.trim().to_string())
+            .collect();
+        if headers.iter().all(String::is_empty) {
+            return Err(SplitterError::MissingHeader);
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for header in &headers {
+            if !seen.insert(header) {
+                return Err(SplitterError::DuplicateHeader(header.clone()));
+            }
+        }
+        Ok(headers)
+    }
+
+    fn reader(&self) -> csv::Reader<&[u8]> {
+        csv::ReaderBuilder::new()
+            .has_headers(true)
+            .flexible(true)
+            .delimiter(self.dialect.delimiter)
+            .from_reader(self.text.as_bytes())
+    }
+
+    pub fn file_name(&self) -> &str {
+        &self.file_name
+    }
+
+    pub fn dialect(&self) -> CsvDialect {
+        self.dialect
+    }
+
+    pub fn fingerprint(&self) -> &ContentHash {
+        &self.fingerprint
+    }
+
+    pub fn headers(&self) -> &[String] {
+        &self.headers
+    }
+
+    pub fn column_index(&self, column: &str) -> Result<usize> {
+        self.headers
+            .iter()
+            .position(|header| header == column)
+            .ok_or_else(|| SplitterError::MissingColumn(column.to_string()))
+    }
+
+    pub fn records(&self) -> impl Iterator<Item = Result<Vec<String>>> + '_ {
+        let width = self.headers.len();
+        self.reader().into_records().map(move |record| {
+            let record = record?;
+            Ok((0..width)
+                .map(|index| record.get(index).unwrap_or_default().to_string())
+                .collect())
+        })
+    }
+
+    pub fn column_values(&self, column: &str) -> Result<Vec<String>> {
+        let index = self.column_index(column)?;
+        self.records()
+            .map(|record| record.map(|mut fields| std::mem::take(&mut fields[index])))
+            .collect()
+    }
+
+    pub fn sample(&self, column: &str, max_size: usize) -> Result<ColumnSample> {
+        Ok(ColumnSample::evenly_spaced(
+            column,
+            self.column_values(column)?,
+            max_size,
+        ))
+    }
+
+    pub fn profile(&self) -> Result<SourceProfile> {
+        let mut filled_rows = vec![0; self.headers.len()];
+        let mut rows = 0;
+        for record in self.records() {
+            rows += 1;
+            for (index, field) in record?.iter().enumerate() {
+                if !field.trim().is_empty() {
+                    filled_rows[index] += 1;
+                }
+            }
+        }
+        let columns = self
+            .headers
+            .iter()
+            .zip(filled_rows)
+            .map(|(name, filled_rows)| ColumnProfile {
+                name: name.clone(),
+                filled_rows,
+            })
+            .collect();
+        Ok(SourceProfile { rows, columns })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColumnSample {
+    column: String,
+    cells: Vec<String>,
+}
+
+impl ColumnSample {
+    pub fn evenly_spaced(column: &str, values: Vec<String>, max_size: usize) -> Self {
+        let filled: Vec<String> = values
+            .into_iter()
+            .filter(|value| !value.trim().is_empty())
+            .collect();
+        let cells = if filled.len() <= max_size {
+            filled
+        } else {
+            (0..max_size)
+                .map(|position| filled[position * filled.len() / max_size].clone())
+                .collect()
+        };
+        Self {
+            column: column.to_string(),
+            cells,
+        }
+    }
+
+    pub fn column(&self) -> &str {
+        &self.column
+    }
+
+    pub fn cells(&self) -> &[String] {
+        &self.cells
+    }
+
+    pub fn len(&self) -> usize {
+        self.cells.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.cells.is_empty()
+    }
+}

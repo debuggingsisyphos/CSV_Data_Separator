@@ -1,0 +1,161 @@
+Bezeichnung;Hersteller;Kerne;Threads;Takt_GHz;Verpackung
+Intel Core i3-13400F, 4C/8T, 4,50GHz, boxed ohne Kühler;Intel;4;8;4,50;boxed
+Intel Core i7-14900K, 12C/20T, 3,60GHz, boxed ohne Kühler;Intel;12;20;3,60;boxed
+AMD Ryzen 5 7900X, 6C/12T, 4,70GHz, boxed mit Kühler;AMD;6;12;4,70;boxed
+Intel Core i9-14900F, 24C/32T, 3,60GHz, boxed ohne Kühler;Intel;24;32;3,60;boxed
+AMD Ryzen 5 7950X, 6C/12T, 4,70 GHz, boxed ohne Kühler;AMD;6;12;4,70;boxed
+AMD Ryzen 7 9700, 8C/16T, 3,60GHz, boxed mit Kühler;AMD;8;16;3,60;boxed
+Intel Core i9-14900K, 24C/32T, 4,70GHz, boxed mit Kühler;Intel;24;32;4,70;boxed
+Intel Core i9-14600K, 24C/32T, tray;Intel;24;32;;tray
+Intel Core i9-13400F, 24C/32T, 3,60GHz, boxed mit Kühler;Intel;24;32;3,60;boxed
+AMD Ryzen 9 7900X, 16C/32T, 2,50GHz, tray;AMD;16;32;2,50;tray
+Intel Core i5-12400K, 10C/16T, tray;Intel;10;16;;tray
+AMD Ryzen 5 9700X3D, 6C/12T, 3,00GHz, boxed mit Kühler;AMD;6;12;3,00;boxed
+AMD Ryzen 9 7900X3D, 16C/32T, 4,7GHz, tray;AMD;16;32;4,7;tray
+Intel Core i5-14600F, 10C/16T, 4,20GHz, boxed ohne Kühler;Intel;10;16;4,20;boxed
+Intel Core i5-14600KF, 10C/16T, 4,70GHz, tray;Intel;10;16;4,70;tray
+Intel Core i5-12400F, 10C/16T, 4,50GHz, boxed mit Kühler;Intel;10;16;4,50;boxed
+Intel Core i5-13400F, 10C/16T, tray;Intel;10;16;;tray
+AMD Ryzen 5 9700X, 6C/12T, 3,40 GHz, boxed mit Kühler;AMD;6;12;3,40;boxed
+AMD Ryzen 9 7600, 16C/32T, tray;AMD;16;32;;tray
+AMD Ryzen 5 9700, 6C/12T, 4,20GHz, tray;AMD;6;12;4,20;tray
+AMD Ryzen 9 7700, 16C/32T, 3,00GHz, boxed mit Kühler;AMD;16;32;3,00;boxed
+Intel Core i7-14900KF, 12C/20T, 2,50GHz, boxed ohne Kühler;Intel;12;20;2,50;boxed
+Intel Core i5-14600K, 10C/16T, 3,4GHz, tray;Intel;10;16;3,4;tray
+AMD Ryzen 5 9700X3D, 6C/12T, tray;AMD;6;12;;tray
+Intel Core i7-12700KF, 12C/20T, 4,50GHz, tray;Intel;12;20;4,50;tray
+Intel Core i5-14600KF, 10C/16T, 2,50GHz, boxed ohne Kühler;Intel;10;16;2,50;boxed
+Intel Core i5-14900, 10C/16T, 3,00GHz, tray;Intel;10;16;3,00;tray
+Intel Core i9-13400F, 24C/32T, 4,7 GHz, boxed ohne Kühler;Intel;24;32;4,7;boxed
+Intel Core i7-13400K, 12C/20T, 2,5GHz, boxed ohne Kühler;Intel;12;20;2,5;boxed
+AMD Ryzen 7 9600, 8C/16T, 3,40GHz, boxed mit Kühler;AMD;8;16;3,40;boxed
+Intel Core i9-12400KF, 24C/32T, 2,50GHz, boxed ohne Kühler;Intel;24;32;2,50;boxed
+Intel Core i5-12400, 10C/16T, 3,40GHz, boxed ohne Kühler;Intel;10;16;3,40;boxed
+Intel Core i5-12700, 10C/16T, 2,5GHz, tray;Intel;10;16;2,5;tray
+Intel Core i5-14900, 10C/16T, 3,40GHz, boxed ohne Kühler;Intel;10;16;3,40;boxed
+Intel Core i3-12400K, 4C/8T, 4,2GHz, boxed ohne Kühler;Intel;4;8;4,2;boxed
+AMD Ryzen 7 9600X3D, 8C/16T, 4,50GHz, tray;AMD;8;16;4,50;tray
+Intel Core i7-12400F, 12C/20T, 3,60GHz, tray;Intel;12;20;3,60;tray
+AMD Ryzen 7 7900X3D, 8C/16T, 4,70 GHz, boxed mit Kühler;AMD;8;16;4,70;boxed
+AMD Ryzen 9 7600X, 16C/32T, 3GHz, boxed mit Kühler;AMD;16;32;3;boxed
+Intel Core i3-13400F, 4C/8T, 2,5 GHz, tray;Intel;4;8;2,5;tray
+AMD Ryzen 7 7950, 8C/16T, 4,5 GHz, tray;AMD;8;16;4,5;tray
+AMD Ryzen 5 7950X3D, 6C/12T, 3GHz, tray;AMD;6;12;3;tray
+Intel Core i5-12400K, 10C/16T, 3GHz, boxed ohne Kühler;Intel;10;16;3;boxed
+Intel Core i9-12700F, 24C/32T, 4,20GHz, tray;Intel;24;32;4,20;tray
+AMD Ryzen 9 9700, 16C/32T, 4,20 GHz, boxed mit Kühler;AMD;16;32;4,20;boxed
+Intel Core i3-14600KF, 4C/8T, boxed ohne Kühler;Intel;4;8;;boxed
+AMD Ryzen 7 7600X, 8C/16T, 4,50 GHz, tray;AMD;8;16;4,50;tray
+AMD Ryzen 7 9700, 8C/16T, 3,00GHz, tray;AMD;8;16;3,00;tray
+AMD Ryzen 9 7700X, 16C/32T, 3,60 GHz, tray;AMD;16;32;3,60;tray
+AMD Ryzen 5 7950X, 6C/12T, 2,50GHz, tray;AMD;6;12;2,50;tray
+AMD Ryzen 9 7900X3D, 16C/32T, 3,60GHz, tray;AMD;16;32;3,60;tray
+Intel Core i3-13700KF, 4C/8T, 2,50GHz, boxed mit Kühler;Intel;4;8;2,50;boxed
+AMD Ryzen 9 9700, 16C/32T, 3GHz, tray;AMD;16;32;3;tray
+Intel Core i7-13400F, 12C/20T, 3GHz, tray;Intel;12;20;3;tray
+Intel Core i7-14600K, 12C/20T, 4,20 GHz, boxed mit Kühler;Intel;12;20;4,20;boxed
+AMD Ryzen 5 7700X, 6C/12T, 3,00 GHz, boxed mit Kühler;AMD;6;12;3,00;boxed
+Intel Core i3-13700KF, 4C/8T, 3GHz, boxed mit Kühler;Intel;4;8;3;boxed
+Intel Core i7-14600K, 12C/20T, 4,50GHz, boxed ohne Kühler;Intel;12;20;4,50;boxed
+Intel Core i5-14600F, 10C/16T, 2,50 GHz, tray;Intel;10;16;2,50;tray
+AMD Ryzen 7 9600X3D, 8C/16T, 4,70GHz, tray;AMD;8;16;4,70;tray
+AMD Ryzen 9 7700, 16C/32T, 4,50GHz, boxed mit Kühler;AMD;16;32;4,50;boxed
+AMD Ryzen 7 7900X3D, 8C/16T, 2,50GHz, boxed mit Kühler;AMD;8;16;2,50;boxed
+AMD Ryzen 5 9600X, 6C/12T, tray;AMD;6;12;;tray
+Intel Core i3-13700K, 4C/8T, 4,70 GHz, boxed mit Kühler;Intel;4;8;4,70;boxed
+Intel Core i9-12700F, 24C/32T, 4,70GHz, boxed ohne Kühler;Intel;24;32;4,70;boxed
+Intel Core i5-12700F, 10C/16T, 3,4 GHz, boxed ohne Kühler;Intel;10;16;3,4;boxed
+AMD Ryzen 9 7700X3D, 16C/32T, 4,20GHz, tray;AMD;16;32;4,20;tray
+AMD Ryzen 9 7600X3D, 16C/32T, 2,5 GHz, tray;AMD;16;32;2,5;tray
+Intel Core i9-14600K, 24C/32T, 4,70GHz, boxed ohne Kühler;Intel;24;32;4,70;boxed
+Intel Core i7-14900KF, 12C/20T, 2,50 GHz, boxed ohne Kühler;Intel;12;20;2,50;boxed
+Intel Core i3-12700K, 4C/8T, 2,50GHz, boxed mit Kühler;Intel;4;8;2,50;boxed
+AMD Ryzen 9 9600X3D, 16C/32T, 3,4 GHz, boxed ohne Kühler;AMD;16;32;3,4;boxed
+AMD Ryzen 5 9600X3D, 6C/12T, 3,40GHz, boxed ohne Kühler;AMD;6;12;3,40;boxed
+AMD Ryzen 7 7600X3D, 8C/16T, 4,20GHz, tray;AMD;8;16;4,20;tray
+AMD Ryzen 7 9700X, 8C/16T, 3,40 GHz, boxed ohne Kühler;AMD;8;16;3,40;boxed
+AMD Ryzen 9 9600, 16C/32T, 3,60 GHz, tray;AMD;16;32;3,60;tray
+Intel Core i5-12400KF, 10C/16T, 3,60 GHz, tray;Intel;10;16;3,60;tray
+AMD Ryzen 7 7900X3D, 8C/16T, 3,40GHz, boxed mit Kühler;AMD;8;16;3,40;boxed
+Intel Core i3-12400F, 4C/8T, 3,60 GHz, boxed mit Kühler;Intel;4;8;3,60;boxed
+Intel Core i9-12400KF, 24C/32T, 2,50GHz, boxed ohne Kühler;Intel;24;32;2,50;boxed
+Intel Core i5-14600F, 10C/16T, 3,00GHz, boxed mit Kühler;Intel;10;16;3,00;boxed
+Intel Core i3-14600, 4C/8T, 3GHz, boxed ohne Kühler;Intel;4;8;3;boxed
+AMD Ryzen 9 9600, 16C/32T, 2,50 GHz, tray;AMD;16;32;2,50;tray
+Intel Core i5-13400KF, 10C/16T, tray;Intel;10;16;;tray
+Intel Core i3-13700K, 4C/8T, 2,50GHz, boxed ohne Kühler;Intel;4;8;2,50;boxed
+Intel Core i9-14900F, 24C/32T, 2,5GHz, tray;Intel;24;32;2,5;tray
+Intel Core i3-14600K, 4C/8T, 4,70 GHz, boxed mit Kühler;Intel;4;8;4,70;boxed
+AMD Ryzen 9 7700X3D, 16C/32T, 4,5 GHz, boxed mit Kühler;AMD;16;32;4,5;boxed
+Intel Core i7-12700, 12C/20T, 3,40 GHz, boxed ohne Kühler;Intel;12;20;3,40;boxed
+Intel Core i3-12700K, 4C/8T, 4,2GHz, boxed ohne Kühler;Intel;4;8;4,2;boxed
+AMD Ryzen 9 9600X, 16C/32T, 3,40GHz, boxed ohne Kühler;AMD;16;32;3,40;boxed
+AMD Ryzen 9 7700X3D, 16C/32T, boxed mit Kühler;AMD;16;32;;boxed
+AMD Ryzen 7 7700, 8C/16T, 3,60 GHz, boxed mit Kühler;AMD;8;16;3,60;boxed
+AMD Ryzen 7 7600X3D, 8C/16T, tray;AMD;8;16;;tray
+AMD Ryzen 9 7700X3D, 16C/32T, 3,00 GHz, tray;AMD;16;32;3,00;tray
+Intel Core i3-14900, 4C/8T, 4,70 GHz, tray;Intel;4;8;4,70;tray
+Intel Core i9-13400, 24C/32T, 3,60GHz, boxed ohne Kühler;Intel;24;32;3,60;boxed
+Intel Core i3-14900F, 4C/8T, 3,4GHz, tray;Intel;4;8;3,4;tray
+AMD Ryzen 7 7950X3D, 8C/16T, boxed ohne Kühler;AMD;8;16;;boxed
+AMD Ryzen 5 7700X3D, 6C/12T, 3,40GHz, tray;AMD;6;12;3,40;tray
+AMD Ryzen 7 7600X3D, 8C/16T, 4,7GHz, tray;AMD;8;16;4,7;tray
+AMD Ryzen 9 7950X, 16C/32T, tray;AMD;16;32;;tray
+AMD Ryzen 7 7900X3D, 8C/16T, 2,50GHz, tray;AMD;8;16;2,50;tray
+Intel Core i7-12700KF, 12C/20T, 3,40 GHz, tray;Intel;12;20;3,40;tray
+Intel Core i9-14600F, 24C/32T, 3,00GHz, boxed mit Kühler;Intel;24;32;3,00;boxed
+Intel Core i7-12400F, 12C/20T, 3,40GHz, tray;Intel;12;20;3,40;tray
+Intel Core i3-13700KF, 4C/8T, 3,60GHz, tray;Intel;4;8;3,60;tray
+Intel Core i7-12400F, 12C/20T, 4,7GHz, boxed mit Kühler;Intel;12;20;4,7;boxed
+Intel Core i3-12700, 4C/8T, 4,70GHz, boxed ohne Kühler;Intel;4;8;4,70;boxed
+Intel Core i3-14900K, 4C/8T, tray;Intel;4;8;;tray
+Intel Core i3-14900, 4C/8T, 2,50GHz, boxed ohne Kühler;Intel;4;8;2,50;boxed
+AMD Ryzen 7 9700X, 8C/16T, 4,2GHz, tray;AMD;8;16;4,2;tray
+AMD Ryzen 5 7900X, 6C/12T, 2,50GHz, tray;AMD;6;12;2,50;tray
+AMD Ryzen 7 7900, 8C/16T, tray;AMD;8;16;;tray
+Intel Core i7-14600KF, 12C/20T, 3,40GHz, boxed mit Kühler;Intel;12;20;3,40;boxed
+AMD Ryzen 7 9700X3D, 8C/16T, 4,50GHz, tray;AMD;8;16;4,50;tray
+Intel Core i9-13700K, 24C/32T, 4,70GHz, boxed ohne Kühler;Intel;24;32;4,70;boxed
+Intel Core i3-13400, 4C/8T, 2,5 GHz, tray;Intel;4;8;2,5;tray
+AMD Ryzen 9 9600X3D, 16C/32T, 3,60GHz, boxed mit Kühler;AMD;16;32;3,60;boxed
+Intel Core i5-12400K, 10C/16T, boxed ohne Kühler;Intel;10;16;;boxed
+AMD Ryzen 7 7900X, 8C/16T, 3 GHz, tray;AMD;8;16;3;tray
+Intel Core i9-14900, 24C/32T, 3,60GHz, boxed ohne Kühler;Intel;24;32;3,60;boxed
+Intel Core i3-14900, 4C/8T, tray;Intel;4;8;;tray
+AMD Ryzen 9 9700X3D, 16C/32T, 3,60GHz, boxed ohne Kühler;AMD;16;32;3,60;boxed
+Intel Core i5-12400, 10C/16T, 3,40GHz, tray;Intel;10;16;3,40;tray
+Intel Core i5-13700, 10C/16T, 2,50 GHz, tray;Intel;10;16;2,50;tray
+Intel Core i5-12400F, 10C/16T, 2,50 GHz, boxed mit Kühler;Intel;10;16;2,50;boxed
+Intel Core i5-12400F, 10C/16T, 4,70GHz, tray;Intel;10;16;4,70;tray
+AMD Ryzen 9 9600X3D, 16C/32T, 3,60GHz, tray;AMD;16;32;3,60;tray
+Intel Core i7-14600, 12C/20T, 3,00GHz, boxed ohne Kühler;Intel;12;20;3,00;boxed
+Intel Core i3-12700K, 4C/8T, 4,70 GHz, boxed ohne Kühler;Intel;4;8;4,70;boxed
+AMD Ryzen 7 9700X3D, 8C/16T, 4,7GHz, boxed ohne Kühler;AMD;8;16;4,7;boxed
+AMD Ryzen 9 7900X, 16C/32T, 2,50 GHz, boxed mit Kühler;AMD;16;32;2,50;boxed
+Intel Core i5-12400KF, 10C/16T, 4,20 GHz, tray;Intel;10;16;4,20;tray
+AMD Ryzen 9 7600, 16C/32T, 3,00 GHz, tray;AMD;16;32;3,00;tray
+AMD Ryzen 7 9700X3D, 8C/16T, 3 GHz, tray;AMD;8;16;3;tray
+AMD Ryzen 7 7700, 8C/16T, tray;AMD;8;16;;tray
+AMD Ryzen 5 7700X3D, 6C/12T, 2,5 GHz, boxed ohne Kühler;AMD;6;12;2,5;boxed
+Intel Core i5-14900F, 10C/16T, 4,2GHz, tray;Intel;10;16;4,2;tray
+Intel Core i9-13700K, 24C/32T, 3,60GHz, tray;Intel;24;32;3,60;tray
+Intel Core i9-14600KF, 24C/32T, 3,6 GHz, tray;Intel;24;32;3,6;tray
+Intel Core i9-14900KF, 24C/32T, 3,40GHz, tray;Intel;24;32;3,40;tray
+Intel Core i5-13700KF, 10C/16T, 4,50GHz, tray;Intel;10;16;4,50;tray
+AMD Ryzen 7 7900, 8C/16T, 4,50GHz, boxed ohne Kühler;AMD;8;16;4,50;boxed
+Intel Core i3-13700, 4C/8T, 4,7 GHz, tray;Intel;4;8;4,7;tray
+Intel Core i3-14600F, 4C/8T, 2,50GHz, boxed ohne Kühler;Intel;4;8;2,50;boxed
+AMD Ryzen 7 7700X, 8C/16T, 4,20GHz, boxed ohne Kühler;AMD;8;16;4,20;boxed
+Intel Core i9-12700F, 24C/32T, 4,2 GHz, tray;Intel;24;32;4,2;tray
+AMD Ryzen 7 7700X, 8C/16T, 4,7GHz, boxed ohne Kühler;AMD;8;16;4,7;boxed
+AMD Ryzen 7 7600, 8C/16T, 4,50GHz, boxed ohne Kühler;AMD;8;16;4,50;boxed
+Intel Core i7-12400, 12C/20T, 3,00GHz, tray;Intel;12;20;3,00;tray
+AMD Ryzen 9 7900, 16C/32T, 3,60GHz, tray;AMD;16;32;3,60;tray
+Intel Core i9-14900K, 24C/32T, 3,60GHz, boxed mit Kühler;Intel;24;32;3,60;boxed
+Intel Core i3-13400F, 4C/8T, 3,60GHz, boxed mit Kühler;Intel;4;8;3,60;boxed
+Intel Core i7-12400KF, 12C/20T, 3,40GHz, boxed mit Kühler;Intel;12;20;3,40;boxed
+Intel Core i7-14900F, 12C/20T, 2,5GHz, boxed mit Kühler;Intel;12;20;2,5;boxed
+AMD Ryzen 9 7600X3D, 16C/32T, 3GHz, boxed mit Kühler;AMD;16;32;3;boxed
+AMD Ryzen 5 9700X, 6C/12T, boxed ohne Kühler;AMD;6;12;;boxed
+AMD Ryzen 7 7950, 8C/16T, 3,40GHz, boxed mit Kühler;AMD;8;16;3,40;boxed
+Intel Core i5-14600F, 10C/16T, 3,60 GHz, boxed ohne Kühler;Intel;10;16;3,60;boxed
