@@ -1,0 +1,23 @@
+[package]
+name = "splitter-cli"
+description = "Command line interface for splitter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "splitter"
+path = "src/main.rs"
+
+[dependencies]
+splitter-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+console.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+tempfile.workspace = true
+predicates.workspace = true

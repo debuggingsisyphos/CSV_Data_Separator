@@ -1,0 +1,621 @@
+# splitter: design
+
+This document is the design of the MVP. It started as the specification for the first implementation
+and is kept up to date: decisions taken during implementation are recorded in section 14.
+
+## 1. The product in one paragraph
+
+Analysts regularly receive CSV files from data providers in which one column crams several pieces of information into free text. A typical example is a product name like `Intel Core i7-12700K, 12C/20T, 3,60GHz, boxed`.
+
+The tool works like this:
+
+1. It analyses the whole column and finds recurring structure.
+2. It proposes new columns one at a time (e.g. "a number followed by GHz").
+3. The user accepts each proposal (and names the new column) or declines it.
+4. Accepted proposals are saved as a **recipe**: a human-readable TOML file that can be re-applied headless to next month's delivery.
+
+The original column is always kept. Any text that no accepted rule covers goes into a **residual** column, which shows how complete the split is. The tool is domain-agnostic: it has no built-in knowledge about IT products or any other domain.
+
+**Users:** technical analysts, mostly not programmers. Power users may write regexes.
+
+**Data:** typically 1k–100k rows. Content is often German: decimal comma, `;` as delimiter, and Windows-1252 files are common. The locale must be configurable.
+
+## 2. Scope
+
+### In the MVP
+
+- **Commands:** `init` (project folder), `inspect`, `review` (interactive, in the terminal), `apply` (headless), `test` (evaluation against a gold file)
+- **Proposal kinds:** value, flag and category
+- **Decisions:**
+  - accept (with a column name, optionally with an edited regex)
+  - ignore (mark as noise)
+  - hard decline
+  - soft decline
+  - skip
+  - manual rule
+  - undo
+  - name the residual (use it as a field of its own, see 5)
+- **Rule features:** an optional exclusion pattern (`unless`) on every step; vocabulary lists (`values`) for category steps
+- **Files:** recipe TOML, decision log JSONL, apply report JSON
+- **Normalization:** a minimal chain of `trim`, `lowercase`, `uppercase`, `replace`, `regex_replace` and `map` (lookup table)
+
+### Out of scope: design so these can be added later, but do not build them
+
+- GUI
+- ML ranking and LLM proposals
+- Git integration and sync
+- a data versioning store
+- manual cell overrides
+- dummy-variable expansion and count columns
+- more normalization ops (fuzzy matching, unit conversion) and a normalization UI
+- a shared team library
+- quarantine output and SQL export
+- UI translations
+- multiple source columns per recipe
+
+## 3. Tech stack
+
+- Rust (latest stable, edition 2024), as a Cargo workspace. License: MIT.
+- **Suggested crates** (you may deviate, with a reason):
+  - `csv`, `encoding_rs`
+  - `regex` (≥ 1.10, for the half word boundaries `\b{start-half}` / `\b{end-half}`)
+  - `serde`, `toml`, `serde_json`
+  - `clap` (derive)
+  - `console` (plus `dialoguer` if useful) for the terminal UI
+  - `sha2`; `uuid` or `rand` for IDs; `jiff` or `time` for timestamps
+  - `thiserror` in core, `anyhow` in the CLI
+  - `assert_cmd` and `tempfile` for tests
+- **Do not use polars or arrow.** Rows are processed as strings, and `apply` streams row by row.
+- **Do not use `fancy-regex`** or any other backtracking engine. User regexes must stay linear-time.
+- **Distribution goal:** one self-contained binary per platform (Linux, Windows, macOS), with no runtime dependencies.
+
+## 4. Architecture
+
+```
+crates/
+  splitter-core/      library: no terminal/UI code, no printing
+    io/          CSV dialect + encoding detection, column loading, sampling, input hashing
+    tokenize/    tokenizer, shapes, unit-suffix learning
+    propose/     Proposer trait + proposers, Ranker trait + heuristic ranker, pattern evaluation
+    recipe/      data model, TOML (de)serialization, validation, format versioning + migration hook
+    apply/       streaming apply engine, residual, report
+    normalize/   normalization ops
+    session/     ReviewSession: the state machine that every UI talks to
+    log/         decision log (DecisionSink trait + JSONL writer)
+    eval/        evaluation against a gold file
+    project/     project discovery + config
+  splitter-cli/       binary `splitter`: clap commands, terminal review loop, formatting
+```
+
+Rules:
+
+- Core returns typed results, and the CLI formats them. Put all user-facing CLI strings in one module, to make translation possible later.
+- A future `splitter-gui` (egui) must be buildable on `ReviewSession` without changing core.
+- **Determinism:**
+  - Same input + same recipe + same engine version ⇒ byte-identical output.
+  - Same input + same config ⇒ identical proposals in identical order.
+  - To get there, use ordered collections or explicit sorting with tie-breakers. Never iterate a `HashMap` to produce output. For IDs derived from content, use sha256, never `DefaultHasher`.
+
+## 5. Core concepts
+
+### One rule representation (the central simplification)
+
+Every accepted proposal becomes a **regex over the original cell**.
+
+- Extraction always reads the original text, never the output of another step. Rules may overlap.
+- Proposers only *generate* regexes, and `apply` only *executes* them.
+- As a result, `apply` stays simple, power users can read and edit every rule, and future ML or LLM proposers only have to output regexes.
+
+Generated patterns are case-insensitive and delimited with half word boundaries, so that tokens starting or ending with a non-word character (`15,6"`) still work: `(?i)\b{start-half}(…)\b{end-half}`.
+
+### Step types
+
+A TOML tagged enum with a `type` field:
+
+- **`extract_value`**: the output is capture group `group` of the chosen match, passed through the step's normalization chain and range check; `missing_value` (default empty) if there is no match. When a cell has several matches, `on_multiple` decides:
+  - `"none"` (**default**): the cell gets `missing_value` and the row is counted as *ambiguous*. The tool never guesses silently.
+  - `"first"`, `"last"`, or `"join"` (separator `join_with`, default `"|"`): explicit opt-in.
+- **`extract_flag`**: the output is `true_value` or `false_value` (default `"1"` / `"0"`), depending on whether the pattern matches. Note that `false_value` means "not mentioned", not "no"; set `false_value = ""` when "not mentioned" should be unknown rather than 0 (see "Missing, absent and ambiguous values").
+- **`ignore`**: produces no output column, but its matches count as covered. This removes noise, such as words that appear in every row, from the residual.
+
+### Normalization ops
+
+A chain of ops on an `extract_value` step, applied in order to the extracted value (TOML tagged enum, `op` field):
+
+- `trim`, `lowercase`, `uppercase`
+- `replace` (`from`, `to`): plain text
+- `regex_replace` (`pattern`, `with`): `$1`-style group references allowed
+- `map`: lookup table from variant to canonical value, for synonyms such as `Win11 Pro` → `Windows 11 Pro`.
+  - The table is inline (`table = { "from" = "to", … }`) or in a two-column CSV file (`file`, path relative to the project root, header `from;to`). Exactly one of the two.
+  - `case_insensitive` (default `true`): compare after case-folding and trimming.
+  - `default`: what happens to values not in the table: `"keep"` (default, value unchanged), `"empty"`, or `"error"` (counted as a warning in the report and in `--strict` mode).
+  - Map files are part of the recipe's inputs: their sha256 goes into the apply report.
+
+### Exclusion pattern (`unless`)
+
+Rust's `regex` crate has no lookbehind or lookahead, so a rule like "Kühler, but not in *ohne Kühler*" can't be written as one pattern. Every step therefore accepts an optional `unless` regex:
+
+- A match of `pattern` is discarded if its span (group 0) overlaps any match of `unless` in the same cell.
+- Example: flag `Kühler` with `unless = 'ohne\s+Kühler'` gives 0 for `boxed, ohne Kühler` and 1 for `boxed, mit Kühler`.
+- Spans matched only by `unless` are not covered; they stay in the residual unless another step covers them.
+- Statistics, previews and `apply` all respect `unless`.
+
+### Vocabulary lists (`values`)
+
+Category proposals become `extract_value` steps; there is no separate step type for them. Instead of a hand-written alternation, such a step stores its vocabulary as a list:
+
+- A step has **either** `pattern` **or** `values`, never both (validation error otherwise).
+- `values` is compiled internally to `(?i)\b{start-half}(…|…)\b{end-half}`: entries escaped, deduplicated case-insensitively, longest first.
+- The output is the list entry in its canonical spelling as written in `values`, not the spelling in the cell (`intel` in the cell gives `Intel`).
+- The list is the authoring format: it keeps large vocabularies readable in the recipe and is the hook for fuzzy matching later.
+- In review, the user can remove entries from a proposed vocabulary before accepting (power users edit the list in the TOML).
+
+### Missing, absent and ambiguous values
+
+Input is incomplete in arbitrary combinations: any field can be missing from any row. The design handles this because each rule finds its field by content (shape, unit, context word, vocabulary), never by position, and rules are independent of each other. The following rules keep it that way and make the gaps visible:
+
+- **No position-based rules from the proposal engine.** Proposers must never generate rules that depend on token order or field count (e.g. "the first `#GB` is RAM"); they break as soon as an earlier field is missing. Document in the README that hand-written rules should avoid this too.
+- **Three states, kept apart:**
+
+  | State | Example | Output |
+  |---|---|---|
+  | present | `16GB RAM` | the value |
+  | explicitly absent | `ohne SSD`, `ohne Betriebssystem` | a real value such as `none`, captured by its own rule or an alternative in the pattern plus `map` |
+  | not mentioned | nothing in the text | `missing_value` (default empty = unknown) |
+
+  Explicit absence is captured with ordinary means: an alternative in the value pattern mapped to `none` (see the `Betriebssystem` example), or an `unless` on the positive rule. Document this as a pattern in the README.
+- **`missing_value`** per step (default `""`): what a cell gets when nothing (valid) matched, e.g. `"NA"`.
+- **`range`** per value step, optional: `range = { min = 2, max = 256 }`, checked after normalization.
+  - The value must parse as a number (`.` as decimal separator after normalization; if it doesn't parse, the row is counted as *out of range*).
+  - Values outside the range become `missing_value` and are counted as *out of range*. This is the plausibility check that separates e.g. RAM from storage when both use `GB` without a context word.
+  - With `on_multiple = "none"`, out-of-range matches are discarded *before* deciding whether a cell is ambiguous: `16GB, 512GB` with a RAM rule `range = { min = 2, max = 256 }` yields `16`, not "ambiguous".
+- **Field status per row and step**, computed by `apply`, the session preview and `test`:
+  - `matched`
+  - `not_mentioned`: no match, and nothing suspicious in the residual
+  - `ambiguous`: several valid matches with `on_multiple = "none"`
+  - `out_of_range`
+  - `unrecognized?`: no match, but the residual contains a token with one of the generic shapes the step matched when it was created (stored in `stats.shapes`, at most 5). This separates "the field really is missing" from "a rule is missing" (`16 GB DDR5`, `16G`). Steps without stored shapes (manual rules) never report it.
+
+### Residual
+
+For each row:
+
+1. Remove from the original text every span matched (whole match, group 0, after `unless` filtering) by any step of the recipe.
+2. Collapse each remaining run that consists only of separators and whitespace into a single space, then trim.
+
+An empty residual means the row is fully explained.
+
+### The residual as a field
+
+For open-vocabulary fields whose boundaries depend on meaning rather than shape (e.g. model names like `ThinkPad X1 Carbon Gen 11`), the strategy is subtraction: extract everything else, and what remains is the field. The residual column's name is configurable (`[output] residual_column`), so naming it `Modell` is all it takes.
+
+The review supports this with a hint. When the residual looks like a single field, it offers to name it. Heuristic (v1, tune on real data):
+
+- ≥ 70 % of sampled rows have a non-empty residual,
+- in ≥ 80 % of those, the residual is one contiguous span of the original text (no gap between leftover pieces other than covered spans at the edges),
+- and the residual values are mostly distinct (distinct ratio ≥ 0.3).
+
+Where the data has clear delimiters, a manual "between two anchors" regex (e.g. after the brand, up to the first comma) is the alternative; document it in the README as a pattern.
+
+### Output
+
+- All input columns, unchanged (the original is always kept).
+- One column per output-producing step, in recipe order.
+- The residual column.
+
+Placement is `after_source` (default: the new columns come directly after the source column) or `end`. The output keeps the input's delimiter and is written as UTF-8; `--bom` adds a byte-order mark so Excel opens it correctly.
+
+## 6. Proposal engine (v1 heuristic, expected to be tuned on real data)
+
+The pipeline is: sample → tokenize → candidates (from the proposers) → evaluate by executing each regex on the sample → filter and deduplicate → rank.
+
+1. **Sample:** up to `sample_size` (default 20 000) non-empty cells, spaced evenly across the file. Sampling must be deterministic.
+
+2. **Tokenize.** Separators are configurable; the defaults are whitespace and `,` `;` `|` `/` `(` `)` `[` `]`.
+   - A `,` or `.` between two digits belongs to the number (`3,6`, `1.000`).
+   - `-` and `"` are not separators (`i7-12700K`, `USB-C`, `15,6"`).
+   - **Unit learning:** an alphabetic token of at most 5 characters is a *unit suffix* if it directly follows a pure number token in ≥ 80 % of its occurrences, and does so at least `min_support` times. A number, the whitespace after it and a unit suffix are merged into one token (`3,6 GHz`). Learned units belong to the session; they are not stored in the recipe, because the regexes are self-contained.
+   - Every token carries byte spans into the original cell.
+
+3. **Shapes.**
+   - A number (`\d+(?:[.,]\d+)?`) becomes `#`.
+   - A letter run becomes `a`, unless it is an *anchor*: a case-folded letter run occurring in at least `min_support` rows (default: max(20 rows, 1 % of the sample)). Anchors stay literal.
+   - Whitespace between a number and a unit is dropped from the shape; the regex uses `\s?` there.
+   - Other characters stay literal.
+
+   Compute shapes at two levels: *generic* (every letter run becomes `a`) and *anchored* (anchors stay literal).
+
+4. **Proposers.** They implement:
+
+   ```rust
+   trait Proposer {
+       fn name(&self) -> &str;
+       fn propose(&self, ctx: &ProposalContext) -> Vec<Candidate>;
+   }
+   ```
+
+   - **`shape`** produces kind **value**: one candidate per shape (at both levels) whose tokens have more than one distinct value.
+     - If the shape is `#` followed by a literal unit, capture only the number; the unit is shown in the proposal's description.
+     - If uniqueness (see step 5) is below 0.8, also generate context-refined candidates: the shape followed or preceded by a frequent anchor token. For example, `#GB` followed by `SSD` gives `(\d+)\s?GB\s+SSD`. Capture only the shape part.
+   - **`literal`** produces kind **flag**: one candidate per constant token (one distinct case-folded value) whose coverage lies between `flag_min` (2 %) and `flag_max` (98 %).
+   - **`category`** produces kind **category**:
+     1. Take constant tokens that are mutually exclusive (they appear together in < 1 % of the rows that contain either) and sit at similar relative positions in the cell (|Δ mean relative position| < 0.1).
+     2. Group them into connected components.
+     3. A group with at least 2 members and a combined coverage of at least 20 % becomes a candidate. It carries its members as a `values` list (canonical spelling = the most frequent spelling in the sample), compiled to a regex as described in 5.
+
+5. **Evaluate.** Execute every candidate's regex on the sample. All numbers shown to the user come from this execution, never from the tokenizer's counts, so the preview shows exactly what `apply` will do. The statistics are:
+   - coverage (rows with at least one match)
+   - uniqueness (the share of covered rows with exactly one match)
+   - number of rows with several matches
+   - number of distinct values and the top 10 values
+   - 8 examples, chosen to show diverse values
+   - up to 5 non-matching examples
+
+6. **Filter and deduplicate.** Drop a candidate when:
+   - its coverage is below `min_coverage` (default 2 %);
+   - it is hard-declined in the recipe (compared by `kind` + `pattern`);
+   - it was soft-declined in this session;
+   - all its matches lie inside spans already covered by accepted or ignore steps.
+
+   Proposals are therefore always computed on the residual, and the queue is recomputed after every accept and every ignore.
+
+   When candidates' matched spans overlap by at least 90 %, keep the one with the higher score. Keep up to 3 of the others as `alternatives`.
+
+7. **Rank.** Rankers implement a `Ranker` trait; the MVP has a `HeuristicRanker`:
+   - `score = coverage × uniqueness`
+   - Ties are broken by kind (value, then category, then flag), then by pattern string.
+   - Weights and thresholds live in `project.toml` under `[proposals]`.
+
+**Proposal IDs** are derived from content: `prp_` + the first 12 hex characters of sha256(kind + pattern).
+
+Every proposal also has a human-readable `display` (the token view), e.g. `[number] GHz`, `[letters][number]-[number][letters]` or `Intel | AMD`.
+
+## 7. ReviewSession API (core)
+
+A sketch; refine the types as needed:
+
+```rust
+impl ReviewSession {
+    pub fn start(sample: ColumnSample, recipe: Recipe, cfg: &ProjectConfig,
+                 log: Box<dyn DecisionSink>) -> Result<Self>;
+    pub fn current(&self) -> Option<&Proposal>;
+    pub fn alternatives(&self) -> &[Proposal];
+    pub fn queue_len(&self) -> usize;
+    /// Rows with the original, the accepted columns, the current proposal (shown dimmed) and the residual.
+    pub fn preview(&self, rows: usize) -> Preview;
+    /// Live check of an edited or manual regex before confirming it.
+    pub fn evaluate_pattern(&self, kind: Kind, pattern: &str, group: usize) -> Result<PatternStats>;
+    pub fn accept(&mut self, name: &str, edited: Option<PatternEdit>) -> Result<StepId>;
+    pub fn ignore(&mut self) -> Result<StepId>;
+    pub fn hard_decline(&mut self) -> Result<()>;
+    pub fn soft_decline(&mut self) -> Result<()>;
+    /// No decision; the proposal moves to the end of the queue.
+    pub fn skip(&mut self) -> Result<()>;
+    pub fn add_manual(&mut self, kind: Kind, name: &str, pattern: &str, group: usize) -> Result<StepId>;
+    /// Set or change the `unless` pattern of the current proposal (before accepting) or of an accepted step.
+    pub fn set_unless(&mut self, target: Target, unless: Option<&str>) -> Result<()>;
+    /// Set range, on_multiple or missing_value on the current proposal (before accepting) or an accepted step.
+    pub fn set_range(&mut self, target: Target, range: Option<Range>) -> Result<()>;
+    pub fn set_on_multiple(&mut self, target: Target, mode: OnMultiple) -> Result<()>;
+    pub fn set_missing_value(&mut self, target: Target, value: &str) -> Result<()>;
+    /// Remove entries from the current proposal's vocabulary before accepting.
+    pub fn edit_values(&mut self, keep: &[String]) -> Result<()>;
+    /// Some(stats) when the residual looks like a single field (heuristic in 5).
+    pub fn residual_hint(&self) -> Option<ResidualHint>;
+    pub fn name_residual(&mut self, name: &str) -> Result<()>;
+    /// Reverts the last decision, of any type.
+    pub fn undo(&mut self) -> Result<()>;
+    /// Share of rows with a non-empty residual, and the most frequent leftover tokens.
+    pub fn residual_summary(&self) -> ResidualSummary;
+    pub fn recipe(&self) -> &Recipe;
+}
+```
+
+Semantics:
+
+- **Hard decline:** stored in the recipe under `[declined]` and never proposed again for this recipe.
+- **Soft decline:** hidden for the rest of the session only, and logged as a weaker negative signal.
+- **Skip:** no decision; the proposal moves to the end of the queue.
+- **Ignore:** becomes an `ignore` step.
+- **Column names** must be non-empty and unique among both the input headers and the output columns.
+- **Re-opening a recipe resumes the review:** accepted steps define the covered spans, and declined patterns stay excluded.
+- The session does no I/O of its own, except through the injected `DecisionSink`.
+
+## 8. Files and formats
+
+### Project folder (created by `splitter init`)
+
+```
+<project>/
+  project.toml
+  recipes/        *.toml
+  tests/          gold files (*.csv)
+  log/            decision logs (*.jsonl)
+  out/            outputs + reports (gitignored)
+  .gitignore      out/, examples/private/
+```
+
+Commands find the project by walking up from the current directory until they find a `project.toml`, the way git finds a repository. `apply` also works outside a project if `--recipe` is given explicitly.
+
+### project.toml
+
+```toml
+format_version = 1
+name = "Lieferant X"
+locale = "de-DE"
+
+[log]
+enabled = true
+values = "full"      # full | hashed | none: how much cell content goes into the logs
+user = ""            # empty = OS user name
+
+[proposals]
+sample_size = 20000
+min_coverage = 0.02
+flag_min = 0.02
+flag_max = 0.98
+missing_value = ""         # default for new steps; "" = unknown
+ask_missing_value = false  # true: the review asks for missing_value on every accept
+
+[apply]
+drift_tolerance = 0.05
+```
+
+### Recipe
+
+Keep the layout merge-friendly, so that recipes can be versioned in git by several people:
+
+- stable IDs
+- steps stored as tables keyed by their ID
+- the step order kept as a separate list
+- deterministic serialization
+
+`stats` holds the coverage on the sample at the time the step was created; it is the baseline for drift warnings. When loading, a recipe with a newer `format_version` is a clear error. Older versions go through a migration hook, which has no migrations yet.
+
+```toml
+format_version = 1
+engine_version = "0.1.0"
+id = "rcp_3f9a1c2e7b10"
+name = "prozessoren"
+created = "2026-12-11T10:15:00Z"
+order = ["stp_a1b2c3d4e5f6", "stp_3c4d5e6f7a8b", "stp_4d5e6f708192", "stp_0b1c2d3e4f50", "stp_6a7b8c9d0e1f", "stp_7f8e9d0c1b2a", "stp_9e8d7c6b5a40"]
+
+[input]
+column = "Bezeichnung"
+key_column = "Artikelnummer"   # optional; must exist, warn if not unique; used in reports
+delimiter = ";"
+encoding = "windows-1252"
+has_header = true
+
+[output]
+placement = "after_source"
+residual_column = "Modell"       # default "<source>_Rest"; here named because the residual is the model name
+
+[steps.stp_a1b2c3d4e5f6]
+type = "extract_value"
+name = "Takt_GHz"
+source = "Bezeichnung"
+pattern = '(?i)\b{start-half}(\d+(?:[.,]\d+)?)\s?GHz\b{end-half}'
+group = 1
+on_multiple = "first"                     # explicit opt-in: base clock comes before boost clock in this data
+normalize = [{ op = "replace", from = ",", to = "." }]
+range = { min = 0.5, max = 7 }
+origin = { proposer = "shape", proposal = "prp_5d41402abc4b", by = "analyst1", at = "2026-12-11T10:16:02Z" }
+stats = { coverage = 0.962, uniqueness = 0.991, shapes = ["#GHz"] }
+
+[steps.stp_3c4d5e6f7a8b]
+type = "extract_value"
+name = "RAM_GB"
+source = "Bezeichnung"
+pattern = '(?i)\b{start-half}(\d+)\s?GB\b{end-half}'
+# on_multiple defaults to "none"; the range rules out storage sizes, so "16GB, 512GB" gives 16
+range = { min = 2, max = 256 }
+missing_value = "NA"
+stats = { coverage = 0.71, uniqueness = 0.64, shapes = ["#GB"] }
+
+[steps.stp_4d5e6f708192]
+type = "extract_value"
+name = "Hersteller"
+source = "Bezeichnung"
+values = ["Intel", "AMD"]                # category: vocabulary list instead of a pattern
+origin = { proposer = "category", proposal = "prp_c4ca4238a0b9", by = "analyst1", at = "2026-12-11T10:16:40Z" }
+stats = { coverage = 0.998, uniqueness = 1.0 }
+
+[steps.stp_0b1c2d3e4f50]
+type = "extract_flag"
+name = "boxed"
+source = "Bezeichnung"
+pattern = '(?i)\b{start-half}boxed\b{end-half}'
+
+[steps.stp_6a7b8c9d0e1f]
+type = "extract_flag"
+name = "mit_Kuehler"
+source = "Bezeichnung"
+pattern = '(?i)\b{start-half}Kühler\b{end-half}'
+unless = '(?i)\bohne\s+Kühler'           # negation: "ohne Kühler" gives 0
+false_value = ""                         # not mentioned = unknown, not "no cooler"
+
+[steps.stp_7f8e9d0c1b2a]
+type = "extract_value"
+name = "Betriebssystem"
+source = "Bezeichnung"
+pattern = '(?i)\b{start-half}(Win(?:dows)?\s?1[01](?:\s?(?:Pro|Home))?|ohne\s+Betriebssystem)\b{end-half}'
+normalize = [
+  { op = "map", case_insensitive = true, default = "keep", table = { "Win11 Pro" = "Windows 11 Pro", "Win 11 Pro" = "Windows 11 Pro", "Win10 Home" = "Windows 10 Home", "ohne Betriebssystem" = "none" } },
+]
+# "ohne Betriebssystem" (explicitly absent) gives "none"; no OS mentioned gives "" (unknown)
+# a large table can live in a file instead: { op = "map", file = "maps/os.csv" }  (two columns: from;to)
+
+[steps.stp_9e8d7c6b5a40]
+type = "ignore"
+source = "Bezeichnung"
+pattern = '(?i)\b{start-half}Prozessor\b{end-half}'
+
+[declined.prp_7c6a180b3687]
+kind = "value"
+pattern = '(?i)\b{start-half}(\d+)\b{end-half}'
+by = "analyst1"
+at = "2026-12-11T10:17:40Z"
+```
+
+### Decision log
+
+- One file per session, `log/<UTC timestamp>_<user>_<session id>.jsonl`, written append-only. Separate files avoid merge conflicts when the project is synced with git.
+- Every line has the fields `schema`, `ts`, `session`, `user`, `recipe_id` and `event`.
+- **Events:**
+  - `session_start`: input file name, sha256, row count, column, engine version
+  - `proposal_shown`
+  - `decision`: one of `accept`, `ignore`, `hard_decline`, `soft_decline`, `skip`, `manual` or `undo`. It includes the proposal (kind, proposer, pattern, display, stats, rank, score), and the edited pattern and column name if there are any.
+  - `session_end`
+- **Privacy:** with `values = "hashed"`, example values and top values are replaced by sha256 hashes; with `"none"` they are left out.
+- **Purpose:** training data for a later ranking model. Record features, not just outcomes.
+
+```json
+{"schema":1,"ts":"2026-12-11T10:16:02Z","session":"ses_…","user":"analyst1","recipe_id":"rcp_…","event":"decision","decision":"accept","proposal":{"id":"prp_…","kind":"value","proposer":"shape","pattern":"…","display":"[number] GHz","rank":1,"score":0.953,"stats":{"coverage":0.962,"uniqueness":0.991,"distinct":41}},"edited_pattern":null,"step_id":"stp_…","column_name":"Takt_GHz"}
+```
+
+### Apply output and report
+
+- `out/<recipe>_<first 8 chars of input sha256>.csv`, plus a `.report.json` next to it containing:
+  - the input file name, its sha256 and the row count
+  - the duration
+  - per step: coverage, drift (current coverage − coverage at creation), and the count of each field status (`matched`, `not_mentioned`, `ambiguous`, `out_of_range`, `unrecognized?`) with up to 5 example rows each (identified by key column if set, else row number)
+  - the number of rows with a non-empty residual, and the top residual tokens
+  - warnings
+- The console prints a compact summary, including the status counts per column.
+- A drift warning is raised when a step's coverage drops by more than `drift_tolerance`.
+- `--status-column` adds one column (`<source>_Status`, placed after the residual) listing the problems per row, e.g. `RAM_GB:ambiguous; SSD_GB:unrecognized?`; empty when every field is `matched` or `not_mentioned`. This lets analysts filter exactly the rows that need attention in a spreadsheet.
+
+### Gold file (`tests/<name>.csv`)
+
+- Columns: the source column with the original text, plus one column per output column name holding the expected values. Flags are written as 1/0, and an empty cell means no value is expected.
+- `splitter test` reports accuracy per column and row accuracy (all columns exactly right), and lists the mismatches.
+- It exits with code 1 if row accuracy is below `--min-row-accuracy`.
+
+## 9. CLI
+
+```
+splitter init [DIR]
+splitter inspect <CSV> [--column NAME]
+splitter review <CSV> --column NAME [--recipe PATH | --name NAME]
+splitter apply  <CSV> --recipe PATH [--out PATH] [--strict] [--bom] [--status-column]
+splitter test   --recipe PATH --gold PATH [--min-row-accuracy 0.9]
+```
+
+- `inspect` shows the detected dialect and encoding, and the headers with their fill rates. With `--column`, it also shows sample values and token statistics for that column.
+- Global options `--delimiter` and `--encoding` override detection.
+- **Exit codes:** 0 = OK; 1 = error (bad recipe, missing column, I/O or parse error); 2 = finished, but with warnings: drift, residual, `ambiguous`, `out_of_range` or `unrecognized?` rows, or `map` errors (only when `--strict` is given).
+
+**Detection:**
+
+- **Encoding:** strip a UTF-8 BOM. Valid UTF-8 is read as UTF-8; anything else as Windows-1252.
+- **Delimiter:** try `;`, `,`, `\t` and `|` with a real CSV parser on the first 100 records, and choose the one that gives a consistent field count greater than 1. On a tie, choose `;` for `de-*` locales and `,` otherwise.
+- A header row is assumed. Duplicate header names are an error.
+
+### Review screen (terminal)
+
+A single-key loop with colours, via `console` (which also works on Windows):
+
+```
+Proposal 3/17 · VALUE · shape          coverage 96.2 % · unique 99.1 % · 41 distinct
+Pattern  [number] GHz
+Regex    (?i)\b{start-half}(\d+(?:[.,]\d+)?)\s?GHz\b{end-half}
+Top      3,60 (2 104) · 4,20 (1 877) · 2,10 (1 402) · …
+Examples
+  Intel Core i7-12700K, 12C/20T, ⟦3,60GHz⟧, boxed     →  3,60
+  AMD Ryzen 9 7950X, 16C/32T, ⟦4,50GHz⟧, tray          →  4,50
+No match
+  Intel Xeon Silver 4410Y, 12C/24T, tray
+Residual: 71 % of rows non-empty → 68 % if accepted
+[a]ccept [i]gnore [x] hard decline [d] soft decline [s]kip [e]dit regex [m]anual
+[n]ext alternative [w] unless-pattern [v]ocabulary [g] range [o]n-multiple
+[p]review table [u]ndo [q]uit+save
+```
+
+When `residual_hint()` fires, show a banner above the proposal:
+
+```
+Residual looks like one field (82 % of rows, e.g. "ThinkPad X1 Carbon Gen 11", "ProBook 450 G10")
+[r] name the residual as a column
+```
+
+- The matched span is highlighted in colour; the `⟦⟧` brackets exist only in this sketch.
+- `[p]` shows a table with the original, the accepted columns, the proposed column (dimmed) and the residual.
+- Accepting asks for the column name.
+- Edit and manual show live statistics via `evaluate_pattern` before the user confirms. An invalid regex shows the error and lets the user retry.
+- Proposal statistics show how many sample rows would be `ambiguous` under the default `on_multiple = "none"`. `[g]` sets a `range` (prefilled with the 1st–99th percentile of the numeric values, for the user to adjust) and `[o]` changes `on_multiple`; both show updated statistics before confirming. Accepting also asks for `missing_value` only if the project sets `ask_missing_value = true`; otherwise the project default (`[proposals] missing_value`, default `""`) is used.
+- `[w]` sets an `unless` pattern on the current proposal and shows the updated statistics (how many matches it removes) before confirming.
+- `[v]` (category proposals only) lists the vocabulary with per-entry counts and lets the user deselect entries.
+- The recipe is saved after every decision (so nothing is lost if the program crashes) and on quit.
+
+## 10. Quality requirements
+
+**Performance** (release build, 100k rows):
+
+- first proposal in < 3 s
+- recomputation after a decision in < 0.5 s
+- `apply` with 10 steps in < 3 s
+
+Check this with an `#[ignore]` test or a small benchmark on a generated file.
+
+**Unit and core tests:**
+
+- **Tokenizer and shapes:** decimal comma, units, separators, spans.
+- **Regex generation:** every generated regex matches every token of its group.
+- **Detection:** a Windows-1252 fixture with `;` as delimiter.
+- **Apply:** residual, `on_multiple` (including the `"none"` default), flags, ignore, placement.
+- **Incomplete input:** a fixture where RAM, storage and CPU are each missing in every combination (all 8). Every present field is extracted, every missing one gets `missing_value`, no value lands in the wrong column; `range` resolves `16GB, 512GB`; each field status (`matched`, `not_mentioned`, `ambiguous`, `out_of_range`, `unrecognized?`) is produced at least once; `false_value = ""`; explicit absence (`ohne Betriebssystem` → `none`) vs. not mentioned (empty); `--status-column` output.
+- **`unless`:** `ohne Kühler` vs. `mit Kühler`; an overlapping exclusion removes the match, a non-overlapping one doesn't; excluded spans stay in the residual.
+- **Vocabulary lists:** compilation (escaping, longest first, case-insensitive dedupe), canonical-spelling output, `pattern` + `values` together is a validation error.
+- **Normalization:** all ops, including `map` with inline table and file, `case_insensitive`, and each `default` mode.
+- **Residual hint:** fires on a fixture where the model name is the only leftover, and does not fire on a fixture with scattered leftovers.
+- **Recipe round-trip:** serialize → parse gives an equal recipe, and serialization is byte-stable.
+- **Session flows:** accept, decline, skip, undo; a hard-declined proposal never reappears; resuming from a saved recipe.
+- **Determinism:** two runs give identical proposals and byte-identical output.
+- **Gold evaluation.**
+
+**CLI integration tests** (`assert_cmd`) cover `init`, `inspect`, `apply` and `test`. The interactive loop stays thin: its logic lives in the session and is tested there.
+
+**Fixtures:** generate a **synthetic** CSV of German product names, around 300 processor and notebook names, `;`-delimited, with one copy in UTF-8 and one in Windows-1252, plus a matching gold file. The user's real example data goes into `examples/private/`, which is gitignored. Never commit real data unless the user explicitly says to.
+
+**CI** (GitHub Actions): fmt, clippy with `-D warnings`, and the tests, on ubuntu, windows and macos.
+
+## 11. Milestones
+
+| Milestone | Content |
+|---|---|
+| **M0 Skeleton** | Workspace and crates, LICENSE (MIT), README (purpose and a quickstart stub), CI, `docs/DESIGN.md` (condensed from this prompt, kept up to date with decisions) |
+| **M1 Input** | Dialect and encoding detection, column loading, sampling, input hash; the `inspect` command |
+| **M2 Recipe + apply** | Data model, TOML I/O, validation, normalization, streaming apply, residual, report; the `apply` command. Works end to end with a hand-written recipe. **Pause and report.** |
+| **M3 Proposals** | Tokenizer, shapes, the shape/literal/category proposers, evaluation, filtering and deduplication, ranker; `ReviewSession` with all decisions and undo |
+| **M4 Review CLI** | `init`, project discovery and config, the interactive `review`, the decision log. **Pause and report**; try it on the user's example data if it is available. |
+| **M5 Evaluation** | The `test` command; determinism and performance checks |
+| **M6 Release** (optional) | Binaries for Linux, Windows and macOS on each git tag (e.g. with `dist` / cargo-dist); installation instructions in the README |
+
+## 12. MVP definition of done
+
+Using the user's example file `{{EXAMPLE_FILE}}` and a hand-made gold file of at least {{GOLD_ROWS | default: 200}} rows:
+
+- After at most {{MAX_DECISIONS | default: 15}} review decisions, `splitter test` reports at least {{MIN_ROW_ACCURACY | default: 90 %}} row accuracy over {{TARGET_COLUMNS | default: 5}} output columns.
+- Running `apply` again on the same file produces byte-identical output.
+- All the quality requirements in section 10 are met.
+
+## 13. Extension points: keep these possible, do not build them
+
+| Later feature | Where it plugs in |
+|---|---|
+| GUI (egui) | A new crate on top of `ReviewSession` (`preview` and `evaluate_pattern` already exist) |
+| ML ranking (gradient boosting) | A `Ranker` implementation trained on the decision logs |
+| LLM or other proposal sources | A `Proposer` implementation that returns regex candidates |
+| Normalization chain editor, more ops (unit conversion) | New `NormalizeOp` variants, plus a UI |
+| Fuzzy matching for typos (`Lenvo` → `Lenovo`) | A matching mode on `values` lists and a `fuzzy_map` op; both reuse the existing vocabulary and map formats |
+| Logic across fields, lookup enrichment (`i7-12700K` → 12 cores) | New step types (`expression`, `lookup`) |
+| A `model` step (a trained extractor) for fields regex + residual can't separate | New `Step` variant; only if real data proves it necessary, since it costs transparency |
+| Dummies, count columns, overrides (keyed by the key column or the original value) | New `Step` variants, with a `format_version` bump and a migration |
+| Git save/sync | A thin wrapper; project files are already text with stable IDs |
+| SQL export | Translate steps (regex + simple ops) into DuckDB SQL |
+| Data versioning | Raw inputs addressed by sha256 (already recorded in reports and logs) |
+
+## 14. Implementation decisions
+
+Decisions made while implementing, where the code deviates from or refines the sections above.
