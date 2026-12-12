@@ -110,6 +110,10 @@ impl Recipe {
         }
     }
 
+    pub fn has_named_residual(&self) -> bool {
+        self.output.residual_column != format!("{}{RESIDUAL_SUFFIX}", self.input.column)
+    }
+
     pub fn load(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path).map_err(|error| SplitterError::io(path, error))?;
         Self::from_toml(&text, path)
@@ -324,9 +328,16 @@ impl CompactLayout {
     }
 
     fn inline_table(item: &mut Item) {
-        if let Item::Table(table) = std::mem::take(item) {
-            *item = Item::Value(Value::InlineTable(table.into_inline_table()));
+        let Item::Table(table) = std::mem::take(item) else {
+            return;
+        };
+        let mut inline = table.into_inline_table();
+        for (_, value) in inline.iter_mut() {
+            if let Value::Array(array) = value {
+                array.fmt();
+            }
         }
+        *item = Item::Value(Value::InlineTable(inline));
     }
 
     fn inline_list(item: &mut Item) {

@@ -1,4 +1,4 @@
-use crate::identity::ProposalId;
+use crate::identity::{ProposalId, now_timestamp};
 use crate::normalize::NormalizeOp;
 use crate::rule::RuleDefinition;
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,36 @@ impl ProposalKind {
             Self::Category => "category",
             Self::Flag => "flag",
         }
+    }
+
+    pub fn step_kind(self) -> StepKind {
+        match self {
+            Self::Value | Self::Category => StepKind::ExtractValue,
+            Self::Flag => StepKind::ExtractFlag,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum StepKind {
+    ExtractValue,
+    ExtractFlag,
+    Ignore,
+}
+
+impl StepKind {
+    pub const ALL: [StepKind; 3] = [Self::ExtractValue, Self::ExtractFlag, Self::Ignore];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ExtractValue => "extract_value",
+            Self::ExtractFlag => "extract_flag",
+            Self::Ignore => "ignore",
+        }
+    }
+
+    pub fn produces_column(self) -> bool {
+        self != Self::Ignore
     }
 }
 
@@ -47,6 +77,18 @@ impl Step {
     ];
     const FLAG_KEYS: [&'static str; 3] = ["name", "true_value", "false_value"];
 
+    pub fn with_rule(kind: StepKind, name: &str, source: &str, rule: RuleDefinition) -> Self {
+        match kind {
+            StepKind::ExtractValue => Self::ExtractValue(ValueExtraction::new(name, source, rule)),
+            StepKind::ExtractFlag => Self::ExtractFlag(FlagExtraction::new(name, source, rule)),
+            StepKind::Ignore => Self::Ignore(NoiseRemoval {
+                source: source.to_string(),
+                rule,
+                provenance: Provenance::default(),
+            }),
+        }
+    }
+
     pub fn is_known_key(step_type: &str, key: &str) -> bool {
         let specific: &[&str] = match step_type {
             "extract_value" => &Self::VALUE_KEYS,
@@ -54,6 +96,21 @@ impl Step {
             _ => &[],
         };
         Self::COMMON_KEYS.contains(&key) || specific.contains(&key)
+    }
+
+    pub fn kind(&self) -> StepKind {
+        match self {
+            Self::ExtractValue(_) => StepKind::ExtractValue,
+            Self::ExtractFlag(_) => StepKind::ExtractFlag,
+            Self::Ignore(_) => StepKind::Ignore,
+        }
+    }
+
+    pub fn value_extraction_mut(&mut self) -> Option<&mut ValueExtraction> {
+        match self {
+            Self::ExtractValue(step) => Some(step),
+            Self::ExtractFlag(_) | Self::Ignore(_) => None,
+        }
     }
 
     pub fn output_column(&self) -> Option<&str> {
@@ -241,6 +298,22 @@ pub struct ValueRange {
 }
 
 impl ValueRange {
+    const LOWER_PERCENTILE: f64 = 0.01;
+    const UPPER_PERCENTILE: f64 = 0.99;
+
+    pub fn spanning_typical(mut numbers: Vec<f64>) -> Option<Self> {
+        if numbers.is_empty() {
+            return None;
+        }
+        numbers.sort_by(f64::total_cmp);
+        let last_index = (numbers.len() - 1) as f64;
+        let percentile = |share: f64| numbers[(last_index * share).round() as usize];
+        Some(Self {
+            min: percentile(Self::LOWER_PERCENTILE),
+            max: percentile(Self::UPPER_PERCENTILE),
+        })
+    }
+
     pub fn admits(&self, text: &str) -> bool {
         Self::parse_number(text).is_some_and(|number| self.min <= number && number <= self.max)
     }
@@ -272,6 +345,19 @@ pub struct Origin {
     pub proposal: Option<ProposalId>,
     pub by: String,
     pub at: String,
+}
+
+impl Origin {
+    pub const MANUAL_PROPOSER: &'static str = "manual";
+
+    pub fn now(proposer: &str, proposal: Option<ProposalId>, by: &str) -> Self {
+        Self {
+            proposer: proposer.to_string(),
+            proposal,
+            by: by.to_string(),
+            at: now_timestamp(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

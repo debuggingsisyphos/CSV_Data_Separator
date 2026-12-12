@@ -278,7 +278,7 @@ impl ApplyStatistics {
                     .filter(|(status, _)| status.has_value())
                     .map(|(_, tally)| tally.rows)
                     .sum();
-                let coverage = share(matched, self.rows);
+                let coverage = crate::share(matched, self.rows);
                 let drift = creation.map(|creation| coverage - creation);
                 if drift.is_some_and(|drift| drift < -options.drift_tolerance) {
                     warnings.push(format!(
@@ -337,13 +337,5 @@ impl ApplyStatistics {
             map_files: job.compiled.map_files().to_vec(),
             warnings,
         }
-    }
-}
-
-pub fn share(part: usize, total: usize) -> f64 {
-    if total == 0 {
-        0.0
-    } else {
-        part as f64 / total as f64
     }
 }

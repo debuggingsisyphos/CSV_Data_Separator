@@ -1,7 +1,7 @@
 use crate::error::Result;
 use crate::normalize::{FileFingerprint, NormalizationChain, NormalizedValue};
 use crate::recipe::Recipe;
-use crate::rule::CompiledRule;
+use crate::rule::{CompiledRule, RuleMatch};
 use crate::step::{FlagExtraction, OnMultiple, Step, ValueExtraction, ValueRange};
 use crate::text::{Span, SpanRelations, TextSignature, Tokenizer};
 use serde::Serialize;
@@ -67,20 +67,24 @@ impl FieldOutcome {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StepExtraction {
     pub field: Option<FieldOutcome>,
-    pub covered: Vec<Span>,
+    pub matches: Vec<RuleMatch>,
     pub rejected_by_range: Vec<Span>,
 }
 
 impl StepExtraction {
-    fn covering(field: Option<FieldOutcome>, covered: Vec<Span>) -> Self {
+    fn of_matches(field: Option<FieldOutcome>, matches: Vec<RuleMatch>) -> Self {
         Self {
             field,
-            covered,
+            matches,
             rejected_by_range: Vec::new(),
         }
+    }
+
+    pub fn covered(&self) -> impl Iterator<Item = Span> + '_ {
+        self.matches.iter().map(|found| found.span.clone())
     }
 }
 
@@ -154,7 +158,8 @@ impl CompiledRecipe {
     pub fn covered_spans(&self, cell: &str) -> Vec<Span> {
         self.steps
             .iter()
-            .flat_map(|step| step.extract(cell).covered)
+            .flat_map(|step| step.extract(cell).matches)
+            .map(|found| found.span)
             .collect()
     }
 
@@ -163,7 +168,7 @@ impl CompiledRecipe {
             self.steps.iter().map(|step| step.extract(cell)).collect();
         let covered: Vec<Span> = extractions
             .iter()
-            .flat_map(|extraction| extraction.covered.iter().cloned())
+            .flat_map(StepExtraction::covered)
             .collect();
         let residual = Residual::of(cell, &covered, &self.tokenizer);
         let residual_signature = TextSignature::of(residual.text());
@@ -204,13 +209,7 @@ impl CompiledStep {
         match self {
             Self::Value(step) => step.extract(cell),
             Self::Flag(step) => step.extract(cell),
-            Self::Noise(rule) => StepExtraction::covering(
-                None,
-                rule.find(cell)
-                    .into_iter()
-                    .map(|found| found.span)
-                    .collect(),
-            ),
+            Self::Noise(rule) => StepExtraction::of_matches(None, rule.find(cell)),
         }
     }
 
@@ -271,7 +270,7 @@ impl CompiledValueExtraction {
 
     fn extract(&self, cell: &str) -> StepExtraction {
         let mut admitted = Vec::new();
-        let mut covered = Vec::new();
+        let mut matches = Vec::new();
         let mut rejected_by_range = Vec::new();
         for found in self.rule.find(cell) {
             let value = self.normalization.normalize(&found.value);
@@ -279,12 +278,15 @@ impl CompiledValueExtraction {
                 rejected_by_range.push(found.span);
                 continue;
             }
-            covered.push(found.span);
+            matches.push(RuleMatch {
+                span: found.span,
+                value: value.text.clone(),
+            });
             admitted.push(value);
         }
         StepExtraction {
             field: Some(self.resolve(admitted, !rejected_by_range.is_empty())),
-            covered,
+            matches,
             rejected_by_range,
         }
     }
@@ -323,13 +325,8 @@ impl CompiledFlagExtraction {
     }
 
     fn extract(&self, cell: &str) -> StepExtraction {
-        let covered: Vec<Span> = self
-            .rule
-            .find(cell)
-            .into_iter()
-            .map(|found| found.span)
-            .collect();
-        let field = if covered.is_empty() {
+        let matches = self.rule.find(cell);
+        let field = if matches.is_empty() {
             FieldOutcome::missing(&self.absent_value, FieldStatus::NotMentioned)
         } else {
             FieldOutcome {
@@ -337,7 +334,7 @@ impl CompiledFlagExtraction {
                 status: FieldStatus::Matched,
             }
         };
-        StepExtraction::covering(Some(field), covered)
+        StepExtraction::of_matches(Some(field), matches)
     }
 }
 

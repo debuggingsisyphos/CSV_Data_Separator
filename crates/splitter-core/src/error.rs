@@ -46,6 +46,10 @@ impl SplitterError {
         }
     }
 
+    pub fn decision(message: impl Into<String>) -> Self {
+        Self::InvalidDecision(message.into())
+    }
+
     pub fn invalid_pattern(pattern: &str, reason: impl ToString) -> Self {
         Self::InvalidPattern {
             pattern: pattern.to_string(),

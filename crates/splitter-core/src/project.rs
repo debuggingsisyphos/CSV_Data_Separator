@@ -1,4 +1,5 @@
 use crate::error::{Result, SplitterError};
+use crate::identity::ContentHash;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -46,6 +47,16 @@ pub enum ValuePrivacy {
     Full,
     Hashed,
     None,
+}
+
+impl ValuePrivacy {
+    pub fn protect(self, value: &str) -> Option<String> {
+        match self {
+            Self::Full => Some(value.to_string()),
+            Self::Hashed => Some(ContentHash::of(value.as_bytes()).to_string()),
+            Self::None => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

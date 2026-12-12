@@ -619,3 +619,36 @@ Using the user's example file `{{EXAMPLE_FILE}}` and a hand-made gold file of at
 ## 14. Implementation decisions
 
 Decisions made while implementing, where the code deviates from or refines the sections above.
+
+**Recipes**
+
+- Step keys are checked against a list per step type, because serde's `deny_unknown_fields` does not work together with the flattened rule and provenance fields.
+- `group` is optional: when it is missing, the value is capture group 1 if the pattern has one, else the whole match.
+- `stats.signatures` stores the text signatures of the matched text (digits → `#`, letters lowercased, spaces dropped). `unrecognized?` fires when one of them occurs in the residual's signature.
+- Inline tables (`range`, `origin`, `stats`) and the `normalize` list are written compactly so that a step reads as one block; the output stays byte-stable.
+- `map` files are resolved relative to the project root (or the current directory outside a project).
+
+**Field statuses**
+
+- A value rejected by `range` whose text another step claims (e.g. `512GB` rejected by RAM, taken by SSD) counts as `not_mentioned`, not `out_of_range`.
+- `range` parses a decimal comma (`15,6`) as well as a decimal point.
+- `unmapped` is an extra status for `map` lookups without a match when `default = "error"`.
+- A non-empty residual is reported but is not a warning on its own.
+
+**Proposals**
+
+- The minimum support is max(20 rows, 1 %) but at most 5 % of the sample (and at least 2), so small samples still produce anchors and units.
+- Tokens that belong to a variable numeric shape (`24C`, `7700X3D`) are left to the shape proposer and never become flags or category members.
+- Category members are grouped greedily into cliques (every pair mutually exclusive, mean token index within 1.0 of each other) instead of connected components, which merged unrelated tokens through a shared partner. The token index replaces the relative position, which shifted with cell length.
+- A number followed by a symbol unit (`15,6"`) captures only the number, like a letter unit.
+
+**Review session**
+
+- Edits (`edit_pattern`, `set_unless`, `set_range`, `set_on_multiple`, `set_missing_value`, `keep_values`) apply to the current proposal only; accepted steps are changed in the recipe file or undone and redone.
+- Every decision, including skip, soft decline and naming the residual, is undoable; the session keeps a stack of states (recipe, soft declines, skip order).
+- The residual hint requires that no single leftover value accounts for more than 50 % of the non-empty residuals, instead of a distinct ratio ≥ 0.3: catalogs repeat a small set of models across many variants, and the ratio rejected exactly the case the hint is for.
+- `ProposalDraft` (the open proposal with the user's edits) and `WorkingSample` (the sample with the recipe applied so far) carry the logic; `ReviewSession` coordinates them, records the decision log and keeps the undo history.
+
+**Project**
+
+- The default locale is `de-DE`.

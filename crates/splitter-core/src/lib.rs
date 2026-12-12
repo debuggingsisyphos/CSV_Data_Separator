@@ -1,29 +1,57 @@
 pub mod apply;
 pub mod csv_source;
+pub mod decision_log;
+pub mod draft;
 pub mod error;
 pub mod identity;
 pub mod normalize;
 pub mod project;
+pub mod proposal;
+pub mod proposers;
 pub mod recipe;
 pub mod rule;
+pub mod session;
+pub mod shape;
 pub mod split;
 pub mod step;
 pub mod text;
+pub mod working_sample;
 
 pub use apply::{ApplyJob, ApplyOptions, ApplyReport, StepReport};
 pub use csv_source::{
     ColumnProfile, ColumnSample, CsvDialect, CsvSource, DialectOverrides, SourceProfile,
     TextEncoding,
 };
+pub use decision_log::{
+    Decision, DecisionDetails, DecisionLog, DecisionSink, DiscardingSink, JsonLinesFile, LogEvent,
+    LogRecord,
+};
+pub use draft::{ProposalDraft, VocabularyEntry};
 pub use error::{Result, SplitterError};
 pub use identity::{ContentHash, ProposalId, RecipeId, SessionId, StepId};
 pub use normalize::{MapLookup, NormalizeOp, UnmappedPolicy};
-pub use project::Locale;
-pub use recipe::{InputSettings, OutputSettings, Placement, Recipe};
+pub use project::{
+    ApplySettings, Locale, LogSettings, Project, ProjectConfig, ProposalSettings, ValuePrivacy,
+};
+pub use proposal::{
+    AnalyzedSample, Candidate, Example, PatternStats, Proposal, ProposalEngine, Ranker, ValueCount,
+};
+pub use proposers::{ProposalContext, Proposer};
+pub use recipe::{DeclinedProposal, InputSettings, OutputSettings, Placement, Recipe};
 pub use rule::{RuleDefinition, RuleMatch};
+pub use session::{ReviewSession, SessionInput};
 pub use split::{CompiledRecipe, FieldOutcome, FieldStatus, Residual, SplitRow};
 pub use step::{
     CreationStats, FlagExtraction, NoiseRemoval, OnMultiple, Origin, ProposalKind, Provenance,
-    Step, ValueExtraction, ValueRange,
+    Step, StepKind, ValueExtraction, ValueRange,
 };
 pub use text::{Span, TextSignature, Token, Tokenizer};
+pub use working_sample::{Preview, PreviewRow, ResidualHint, ResidualSummary, WorkingSample};
+
+pub(crate) fn share(part: usize, total: usize) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        part as f64 / total as f64
+    }
+}
