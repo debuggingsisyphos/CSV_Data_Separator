@@ -118,18 +118,20 @@ impl Shape {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct Spellings {
-    counts: BTreeMap<String, BTreeMap<String, usize>>,
+pub struct Spellings<'a> {
+    counts: BTreeMap<String, BTreeMap<&'a str, usize>>,
 }
 
-impl Spellings {
-    pub fn add(&mut self, text: &str) {
-        *self
+impl<'a> Spellings<'a> {
+    pub fn add(&mut self, folded: &str, spelling: &'a str) {
+        if !self.counts.contains_key(folded) {
+            self.counts.insert(folded.to_string(), BTreeMap::new());
+        }
+        let spellings = self
             .counts
-            .entry(text.to_lowercase())
-            .or_default()
-            .entry(text.to_string())
-            .or_default() += 1;
+            .get_mut(folded)
+            .expect("the entry for this folded text exists");
+        *spellings.entry(spelling).or_default() += 1;
     }
 
     pub fn canonical(&self, folded: &str) -> Option<String> {
@@ -138,7 +140,7 @@ impl Spellings {
         spellings
             .iter()
             .find(|(_, count)| *count == most_frequent)
-            .map(|(spelling, _)| spelling.clone())
+            .map(|(spelling, _)| spelling.to_string())
     }
 }
 
@@ -156,8 +158,9 @@ impl Anchors {
             for token in tokens {
                 for run in Run::scan(&token.text) {
                     if run.kind == RunKind::Letters {
-                        spellings.add(run.text);
-                        seen_in_row.insert(run.text.to_lowercase());
+                        let folded = run.text.to_lowercase();
+                        spellings.add(&folded, run.text);
+                        seen_in_row.insert(folded);
                     }
                 }
             }

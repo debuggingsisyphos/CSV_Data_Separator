@@ -1,5 +1,5 @@
 use crate::messages;
-use crate::render::{ApplySummary, ColumnDetails, InspectView};
+use crate::render::{ApplySummary, ColumnDetails, EvaluationSummary, InspectView};
 use crate::review::ReviewLoop;
 use crate::review_screen::ReviewSummary;
 use crate::terminal::Terminal;
@@ -8,7 +8,7 @@ use clap::{Args, Parser, Subcommand};
 use splitter_core::project::{Project, ProjectConfig};
 use splitter_core::{
     AnalyzedSample, ApplyJob, ApplyOptions, ColumnSample, CsvSource, DecisionLog, DialectOverrides,
-    InputSettings, Recipe, ReviewSession, SessionInput, TextEncoding, Tokenizer,
+    GoldStandard, InputSettings, Recipe, ReviewSession, SessionInput, TextEncoding, Tokenizer,
 };
 use std::fs::File;
 use std::io::BufWriter;
@@ -51,6 +51,8 @@ enum Command {
     Review(ReviewCommand),
     #[command(about = messages::ABOUT_APPLY)]
     Apply(ApplyCommand),
+    #[command(about = messages::ABOUT_TEST)]
+    Test(TestCommand),
 }
 
 pub enum Outcome {
@@ -80,6 +82,7 @@ impl Cli {
             Command::Inspect(command) => command.run(&self.dialect),
             Command::Review(command) => command.run(&self.dialect),
             Command::Apply(command) => command.run(&self.dialect),
+            Command::Test(command) => command.run(&self.dialect),
         }
     }
 }
@@ -356,6 +359,41 @@ impl ApplyCommand {
             Outcome::Warnings
         } else {
             Outcome::Success
+        })
+    }
+}
+
+#[derive(Args)]
+struct TestCommand {
+    #[arg(long)]
+    recipe: PathBuf,
+    #[arg(long, help = messages::HELP_GOLD)]
+    gold: PathBuf,
+    #[arg(long, default_value_t = TestCommand::DEFAULT_MIN_ROW_ACCURACY, help = messages::HELP_MIN_ROW_ACCURACY)]
+    min_row_accuracy: f64,
+}
+
+impl TestCommand {
+    const DEFAULT_MIN_ROW_ACCURACY: f64 = 0.9;
+
+    fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
+        let workspace = Workspace::locate()?;
+        let recipe = Recipe::load(&self.recipe)?;
+        let compiled = recipe.compile(workspace.base_dir())?;
+        let gold_source = workspace.open_csv(&self.gold, dialect)?;
+        let gold = GoldStandard::read(&gold_source, &recipe)?;
+        let report = gold.evaluate(&recipe, &compiled);
+        print!(
+            "{}",
+            EvaluationSummary {
+                report: &report,
+                min_row_accuracy: self.min_row_accuracy,
+            }
+        );
+        Ok(if report.meets(self.min_row_accuracy) {
+            Outcome::Success
+        } else {
+            Outcome::Failure
         })
     }
 }

@@ -176,3 +176,37 @@ fn review_outside_a_project_needs_an_explicit_recipe_path() {
         .stdout(contains("no decision log"));
     assert!(directory.path().join("cpus.toml").exists());
 }
+
+#[test]
+fn test_compares_with_the_gold_file_and_fails_below_the_minimum() {
+    splitter()
+        .arg("test")
+        .arg("--recipe")
+        .arg(demo("recipes/notebooks.toml"))
+        .arg("--gold")
+        .arg(demo("notebooks_de.gold.csv"))
+        .assert()
+        .success()
+        .stdout(contains("Row accuracy: 100.0 %"));
+
+    let directory = tempfile::tempdir().unwrap();
+    let recipe = std::fs::read_to_string(demo("recipes/notebooks.toml"))
+        .unwrap()
+        .replace(
+            "range = { min = 2, max = 128 }",
+            "range = { min = 2, max = 16 }",
+        );
+    let narrowed = directory.path().join("narrowed.toml");
+    std::fs::write(&narrowed, recipe).unwrap();
+    splitter()
+        .arg("test")
+        .arg("--recipe")
+        .arg(&narrowed)
+        .arg("--gold")
+        .arg(demo("notebooks_de.gold.csv"))
+        .args(["--min-row-accuracy", "0.99"])
+        .assert()
+        .code(1)
+        .stdout(contains("RAM_GB"))
+        .stdout(contains("Mismatches"));
+}

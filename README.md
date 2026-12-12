@@ -54,6 +54,15 @@ Apply the recipe to this or the next delivery. The output goes to `out/` togethe
 splitter apply ../delivery.csv --recipe recipes/supplier.toml --status-column --bom
 ```
 
+Check a recipe against a hand-made gold file: the original column plus one column per output column with
+the expected values (flags as 1/0, empty where no value is expected). The command reports the accuracy per
+column and the share of rows that are fully right, lists the mismatches, and exits with code 1 below
+`--min-row-accuracy` (default 0.9).
+
+```bash
+splitter test --recipe recipes/supplier.toml --gold tests/supplier.csv
+```
+
 Try it on the synthetic demo data in [`examples/demo`](examples/demo), e.g.
 `splitter review examples/demo/notebooks_de.csv --column Bezeichnung --recipe notebooks.toml`.
 
@@ -121,10 +130,22 @@ decision, including the statistics that led to it. This is training data for a l
 `[log] values = "hashed"` or `"none"` in `project.toml` to keep cell contents out of the logs, or
 `enabled = false` to switch logging off.
 
-## Status
+## Development
 
-All milestones of the MVP up to the interactive review are implemented. See
-[docs/DESIGN.md](docs/DESIGN.md) for the design and the implementation decisions.
+The workspace has two crates: `splitter-core` (all logic, no I/O beyond reading and writing files) and
+`splitter-cli` (the `splitter` binary). The design and the decisions taken while implementing it are in
+[docs/DESIGN.md](docs/DESIGN.md).
+
+```bash
+cargo test --workspace
+```
+
+The performance check generates 100 000 rows and asserts the time budget (first proposal < 3 s,
+recomputation after a decision < 0.5 s, `apply` with 10 steps < 3 s):
+
+```bash
+cargo test --release -p splitter-core --test evaluation_and_performance -- --ignored --nocapture
+```
 
 ## License
 

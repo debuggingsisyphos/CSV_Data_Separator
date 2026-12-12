@@ -1,9 +1,9 @@
 mod support;
 
 use splitter_core::{
-    ColumnSample, CsvSource, DecisionLog, DialectOverrides, InputSettings, OnMultiple,
-    ProjectConfig, ProposalId, Recipe, ReviewSession, SessionInput, StepKind, ValuePrivacy,
-    ValueRange,
+    ColumnSample, CsvSource, DecisionLog, DialectOverrides, GoldStandard, InputSettings,
+    OnMultiple, ProjectConfig, ProposalId, Recipe, ReviewSession, SessionInput, StepKind,
+    ValuePrivacy, ValueRange,
 };
 use std::path::Path;
 use support::{SEMICOLON, demo_path};
@@ -108,52 +108,30 @@ fn accept(session: &mut ReviewSession, display: &str, name: &str) {
     session.accept(name).unwrap();
 }
 
-fn expected_columns(gold_file: &str, columns: &[&str]) -> Vec<(String, Vec<String>)> {
-    let gold = CsvSource::open(
+fn column_accuracies(recipe: &Recipe, gold_file: &str) -> Vec<(String, f64)> {
+    let gold_source = CsvSource::open(
         &demo_path(gold_file),
         SEMICOLON,
         DialectOverrides::default(),
     )
     .unwrap();
-    let source_index = gold.column_index(SOURCE_COLUMN).unwrap();
-    let indices: Vec<usize> = columns
-        .iter()
-        .map(|column| gold.column_index(column).unwrap())
-        .collect();
-    gold.records()
-        .map(|record| {
-            let record = record.unwrap();
-            let expected = indices.iter().map(|index| record[*index].clone()).collect();
-            (record[source_index].clone(), expected)
-        })
+    let gold = GoldStandard::read(&gold_source, recipe).unwrap();
+    let compiled = recipe.compile(Path::new(".")).unwrap();
+    gold.evaluate(recipe, &compiled)
+        .columns
+        .into_iter()
+        .map(|column| (column.column, column.accuracy))
         .collect()
 }
 
-fn assert_recipe_reproduces(
-    recipe: &Recipe,
-    gold_file: &str,
-    columns: &[&str],
-    residual_is_model: bool,
-) {
-    let compiled = recipe.compile(Path::new(".")).unwrap();
-    let output_columns = compiled.output_columns();
-    for (cell, expected) in expected_columns(gold_file, columns) {
-        let split = compiled.split(&cell);
-        for (column, expected_value) in columns.iter().zip(&expected) {
-            let Some(position) = output_columns.iter().position(|name| name == column) else {
-                assert!(residual_is_model, "column {column} was never accepted");
-                assert_eq!(
-                    split.residual.text(),
-                    expected_value,
-                    "residual of '{cell}'"
-                );
-                continue;
-            };
-            assert_eq!(
-                &split.fields[position].value, expected_value,
-                "{column} of '{cell}'"
-            );
-        }
+fn assert_columns_match_gold(recipe: &Recipe, gold_file: &str, columns: &[&str]) {
+    let accuracies = column_accuracies(recipe, gold_file);
+    for column in columns {
+        let accuracy = accuracies
+            .iter()
+            .find(|(name, _)| name == column)
+            .map(|(_, accuracy)| *accuracy);
+        assert_eq!(accuracy, Some(1.0), "accuracy of {column}");
     }
 }
 
@@ -167,11 +145,10 @@ fn reviewing_the_processor_demo_reproduces_its_gold_file() {
     accept(&mut session, "[number] GHz", "Takt_GHz");
     accept(&mut session, "boxed | tray", "Verpackung");
     let recipe = session.finish().unwrap();
-    assert_recipe_reproduces(
+    assert_columns_match_gold(
         &recipe,
         "processors_de.gold.csv",
         &["Hersteller", "Kerne", "Threads", "Takt_GHz", "Verpackung"],
-        false,
     );
 }
 
@@ -206,11 +183,10 @@ fn reviewing_the_notebook_demo_leaves_the_model_name_as_residual() {
     session.name_residual("Modell").unwrap();
     assert!(session.residual_hint().is_none());
     let recipe = session.finish().unwrap();
-    assert_recipe_reproduces(
+    assert_columns_match_gold(
         &recipe,
         "notebooks_de.gold.csv",
         &["Hersteller", "CPU", "RAM_GB", "SSD_GB", "Modell"],
-        true,
     );
 }
 

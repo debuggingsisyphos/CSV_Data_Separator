@@ -1,7 +1,8 @@
 use crate::messages;
 use console::style;
 use splitter_core::{
-    AnalyzedSample, ApplyReport, ColumnSample, CsvSource, FieldStatus, SourceProfile, ValueCount,
+    AnalyzedSample, ApplyReport, ColumnSample, CsvSource, EvaluationReport, FieldStatus,
+    SourceProfile, ValueCount,
 };
 use std::fmt;
 use std::path::Path;
@@ -191,6 +192,82 @@ impl fmt::Display for ApplySummary<'_> {
             for warning in &report.warnings {
                 writeln!(formatter, "  {warning}")?;
             }
+        }
+        Ok(())
+    }
+}
+
+pub struct EvaluationSummary<'a> {
+    pub report: &'a EvaluationReport,
+    pub min_row_accuracy: f64,
+}
+
+impl EvaluationSummary<'_> {
+    const MISMATCHES_SHOWN: usize = 20;
+}
+
+impl fmt::Display for EvaluationSummary<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let report = self.report;
+        writeln!(formatter, "{:<8} {}", messages::LABEL_ROWS, report.rows)?;
+        let name_width = report
+            .columns
+            .iter()
+            .map(|column| column.column.chars().count())
+            .max()
+            .unwrap_or_default();
+        for column in &report.columns {
+            write!(
+                formatter,
+                "  {:<name_width$}  {:>8}",
+                column.column,
+                percent(column.accuracy)
+            )?;
+            if !column.produced {
+                write!(
+                    formatter,
+                    "  {}",
+                    style(messages::LABEL_NOT_PRODUCED).yellow()
+                )?;
+            }
+            writeln!(formatter)?;
+        }
+        let row_accuracy = format!(
+            "{}: {} ({} {})",
+            messages::LABEL_ROW_ACCURACY,
+            percent(report.row_accuracy),
+            messages::LABEL_MINIMUM,
+            percent(self.min_row_accuracy)
+        );
+        if report.meets(self.min_row_accuracy) {
+            writeln!(formatter, "{}", style(row_accuracy).green().bold())?;
+        } else {
+            writeln!(formatter, "{}", style(row_accuracy).red().bold())?;
+        }
+        if report.mismatches.is_empty() {
+            return Ok(());
+        }
+        writeln!(formatter, "{}", style(messages::LABEL_MISMATCHES).bold())?;
+        for mismatch in report.mismatches.iter().take(Self::MISMATCHES_SHOWN) {
+            writeln!(
+                formatter,
+                "  {} {} · {}: {} \"{}\", {} \"{}\"  ({})",
+                messages::LABEL_LINE,
+                mismatch.line,
+                mismatch.column,
+                messages::LABEL_EXPECTED,
+                mismatch.expected,
+                messages::LABEL_ACTUAL,
+                mismatch.actual,
+                style(&mismatch.original).dim()
+            )?;
+        }
+        let hidden = report
+            .mismatches
+            .len()
+            .saturating_sub(Self::MISMATCHES_SHOWN);
+        if hidden > 0 {
+            writeln!(formatter, "  … {hidden} {}", messages::LABEL_MORE)?;
         }
         Ok(())
     }

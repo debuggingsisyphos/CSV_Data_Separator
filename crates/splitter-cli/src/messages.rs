@@ -105,3 +105,17 @@ pub const LABEL_RESIDUAL: &str = "Residual";
 pub const LABEL_LEFTOVERS: &str = "Leftovers";
 pub const LABEL_ORIGINAL: &str = "Original";
 pub const LABEL_PROPOSED: &str = "(proposed)";
+
+pub const ABOUT_TEST: &str = "Compare the output of a recipe with a hand-made gold file";
+pub const HELP_GOLD: &str =
+    "CSV with the original column and the expected value of each output column";
+pub const HELP_MIN_ROW_ACCURACY: &str =
+    "Exit with code 1 when fewer rows than this share are fully right";
+pub const LABEL_ROW_ACCURACY: &str = "Row accuracy";
+pub const LABEL_MINIMUM: &str = "minimum";
+pub const LABEL_NOT_PRODUCED: &str = "not produced by the recipe";
+pub const LABEL_MISMATCHES: &str = "Mismatches";
+pub const LABEL_MORE: &str = "more";
+pub const LABEL_LINE: &str = "line";
+pub const LABEL_EXPECTED: &str = "expected";
+pub const LABEL_ACTUAL: &str = "got";

@@ -660,3 +660,13 @@ Decisions made while implementing, where the code deviates from or refines the s
 - The extra key `z` discards the edits of the current proposal. `e` and `m` show the statistics of a regex before it is used; `w`, `g` and `o` apply at once, and the screen shows the new statistics.
 - When standard input is not a terminal, every key and every answer is read as one line. This keeps the loop scriptable and testable with `assert_cmd`.
 - Undo covers the decisions of the running session; decisions saved by an earlier session are changed in the recipe file.
+
+**Evaluation**
+
+- Gold values and outputs are compared after trimming whitespace. Every gold column other than the source column is evaluated; a column the recipe does not produce counts as an empty output (and is marked in the report), so a missing step lowers the accuracy instead of being skipped. A gold column named like the residual column is compared with the residual.
+- Mismatches carry the file line number (the header is line 1).
+
+**Performance**
+
+- Each sample token is analysed once per session (case-folded text, generic and anchored shape, anchor spelling); proposers only read these. The literal statistics are collected once per proposal round and shared by the literal and category proposers. Row sets are sorted vectors filled in row order, and candidates are measured in parallel.
+- Measured with the `#[ignore]` check on 100 000 generated rows (release build, 4 cores): first proposal 0.48 s, recomputation after a decision 0.18 s, `apply` with 10 steps 0.98 s.

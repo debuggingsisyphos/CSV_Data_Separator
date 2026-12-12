@@ -6,7 +6,7 @@ use crate::proposers::{
     CategoryProposer, LiteralProposer, ProposalContext, Proposer, ShapeProposer,
 };
 use crate::rule::{RuleDefinition, RuleMatch};
-use crate::shape::{Anchors, UnitSuffixes};
+use crate::shape::{Anchors, Shape, UnitSuffixes};
 use crate::split::CompiledStep;
 use crate::step::{CreationStats, ProposalKind, Step};
 use crate::text::{Span, SpanRelations, TextSignature, Token, Tokenizer};
@@ -20,9 +20,33 @@ const EXAMPLES: usize = 8;
 const NON_MATCHING_EXAMPLES: usize = 5;
 const STORED_SIGNATURES: usize = 5;
 
+#[derive(Debug, Clone)]
+pub struct AnalyzedToken {
+    pub token: Token,
+    pub folded: String,
+    pub generic: Shape,
+    pub anchored: Shape,
+    pub anchor: Option<String>,
+}
+
+impl AnalyzedToken {
+    fn new(token: Token, anchors: &Anchors) -> Self {
+        Self {
+            folded: token.folded(),
+            generic: Shape::generic(&token.text),
+            anchored: Shape::anchored(&token.text, anchors),
+            anchor: token
+                .is_word()
+                .then(|| anchors.canonical(&token.text))
+                .flatten(),
+            token,
+        }
+    }
+}
+
 pub struct AnalyzedSample {
     cells: Vec<String>,
-    tokens: Vec<Vec<Token>>,
+    tokens: Vec<Vec<AnalyzedToken>>,
     anchors: Anchors,
     units: UnitSuffixes,
     min_support: usize,
@@ -37,15 +61,25 @@ impl AnalyzedSample {
     pub fn analyze(sample: &ColumnSample, tokenizer: &Tokenizer) -> Self {
         let cells = sample.cells().to_vec();
         let min_support = Self::min_support_for(cells.len());
-        let raw_tokens: Vec<Vec<Token>> =
-            cells.iter().map(|cell| tokenizer.tokenize(cell)).collect();
+        let raw_tokens: Vec<Vec<Token>> = cells
+            .par_iter()
+            .map(|cell| tokenizer.tokenize(cell))
+            .collect();
         let units = UnitSuffixes::learn(&cells, &raw_tokens, min_support);
-        let tokens: Vec<Vec<Token>> = cells
-            .iter()
+        let merged_tokens: Vec<Vec<Token>> = cells
+            .par_iter()
             .zip(raw_tokens)
             .map(|(cell, tokens)| units.merge(cell, tokens))
             .collect();
-        let anchors = Anchors::collect(&tokens, min_support);
+        let anchors = Anchors::collect(&merged_tokens, min_support);
+        let tokens = merged_tokens
+            .into_par_iter()
+            .map(|row| {
+                row.into_iter()
+                    .map(|token| AnalyzedToken::new(token, &anchors))
+                    .collect()
+            })
+            .collect();
         Self {
             cells,
             tokens,
@@ -68,7 +102,7 @@ impl AnalyzedSample {
         &self.cells
     }
 
-    pub fn tokens(&self, row: usize) -> &[Token] {
+    pub fn tokens(&self, row: usize) -> &[AnalyzedToken] {
         &self.tokens[row]
     }
 
@@ -95,7 +129,10 @@ impl AnalyzedSample {
     pub fn top_tokens(&self, limit: usize) -> Vec<ValueCount> {
         let mut rows_by_token: BTreeMap<&str, usize> = BTreeMap::new();
         for tokens in &self.tokens {
-            let distinct: BTreeSet<&str> = tokens.iter().map(|token| token.text.as_str()).collect();
+            let distinct: BTreeSet<&str> = tokens
+                .iter()
+                .map(|analyzed| analyzed.token.text.as_str())
+                .collect();
             for token in distinct {
                 *rows_by_token.entry(token).or_default() += 1;
             }
@@ -430,7 +467,7 @@ impl ProposalEngine {
         }
         self.fill_cache(&candidates, sample.cells());
         let mut proposals: Vec<Proposal> = candidates
-            .into_iter()
+            .into_par_iter()
             .filter_map(|(id, candidate)| {
                 let table = self.cache.get(&id)?;
                 let (stats, spans) = table.measure(sample.cells(), covered);
