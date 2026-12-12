@@ -210,7 +210,8 @@ impl Project {
             })
             .unwrap_or_else(|| Self::FALLBACK_NAME.to_string());
         let config = ProjectConfig::named(&name);
-        let text = toml::to_string_pretty(&config).expect("project config always serializes");
+        let text =
+            toml_edit::ser::to_string_pretty(&config).expect("project config always serializes");
         write_file(&config_path, &text)?;
         let gitignore = directory.join(Self::GITIGNORE);
         if !gitignore.exists() {
@@ -226,7 +227,8 @@ impl Project {
         let path = root.join(Self::CONFIG_FILE);
         let text =
             std::fs::read_to_string(&path).map_err(|error| SplitterError::io(&path, error))?;
-        let config = toml::from_str(&text).map_err(|error| SplitterError::parse(&path, error))?;
+        let config =
+            toml_edit::de::from_str(&text).map_err(|error| SplitterError::parse(&path, error))?;
         Ok(Self {
             root: root.to_path_buf(),
             config,

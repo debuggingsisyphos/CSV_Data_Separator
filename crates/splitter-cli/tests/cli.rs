@@ -1,6 +1,10 @@
-use assert_cmd::Command;
-use predicates::str::contains;
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+
+const SUCCESS: i32 = 0;
+const FAILURE: i32 = 1;
+const WARNINGS: i32 = 2;
 
 fn demo(file_name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -9,7 +13,58 @@ fn demo(file_name: &str) -> PathBuf {
 }
 
 fn splitter() -> Command {
-    Command::cargo_bin("splitter").expect("binary is built")
+    Command::new(env!("CARGO_BIN_EXE_splitter"))
+}
+
+trait Run {
+    fn run_with_input(&mut self, input: &str) -> Finished;
+
+    fn run(&mut self) -> Finished {
+        self.run_with_input("")
+    }
+}
+
+impl Run for Command {
+    fn run_with_input(&mut self, input: &str) -> Finished {
+        let mut child = self
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("splitter starts");
+        let mut stdin = child.stdin.take().expect("stdin is piped");
+        stdin
+            .write_all(input.as_bytes())
+            .expect("the input is written");
+        drop(stdin);
+        Finished(child.wait_with_output().expect("splitter finishes"))
+    }
+}
+
+struct Finished(Output);
+
+impl Finished {
+    fn code(self, expected: i32) -> Self {
+        let stderr = String::from_utf8_lossy(&self.0.stderr);
+        assert_eq!(self.0.status.code(), Some(expected), "stderr:\n{stderr}");
+        self
+    }
+
+    fn success(self) -> Self {
+        self.code(SUCCESS)
+    }
+
+    fn stdout_contains(self, text: &str) -> Self {
+        let stdout = String::from_utf8_lossy(&self.0.stdout);
+        assert!(stdout.contains(text), "stdout lacks {text:?}:\n{stdout}");
+        self
+    }
+
+    fn stderr_contains(self, text: &str) -> Self {
+        let stderr = String::from_utf8_lossy(&self.0.stderr);
+        assert!(stderr.contains(text), "stderr lacks {text:?}:\n{stderr}");
+        self
+    }
 }
 
 #[test]
@@ -18,12 +73,12 @@ fn inspect_shows_dialect_columns_and_sample_values() {
         .arg("inspect")
         .arg(demo("processors_de.csv"))
         .args(["--column", "Bezeichnung"])
-        .assert()
+        .run()
         .success()
-        .stdout(contains("utf-8"))
-        .stdout(contains("Bezeichnung"))
-        .stdout(contains("GHz"))
-        .stdout(contains("learned units: ghz"));
+        .stdout_contains("utf-8")
+        .stdout_contains("Bezeichnung")
+        .stdout_contains("GHz")
+        .stdout_contains("learned units: ghz");
 }
 
 #[test]
@@ -32,9 +87,9 @@ fn inspect_reports_unknown_column_as_error() {
         .arg("inspect")
         .arg(demo("processors_de.csv"))
         .args(["--column", "Nope"])
-        .assert()
-        .code(1)
-        .stderr(contains("Nope"));
+        .run()
+        .code(FAILURE)
+        .stderr_contains("Nope");
 }
 
 #[test]
@@ -50,9 +105,9 @@ fn apply_writes_output_and_report_and_strict_mode_signals_warnings() {
         .arg("--out")
         .arg(&output)
         .arg("--strict")
-        .assert()
+        .run()
         .success()
-        .stdout(contains("RAM_GB"));
+        .stdout_contains("RAM_GB");
     let written = std::fs::read_to_string(&output).unwrap();
     assert!(written.starts_with("Artikelnummer;Bezeichnung;Hersteller"));
     assert!(directory.path().join("notebooks.report.json").exists());
@@ -74,30 +129,25 @@ fn apply_writes_output_and_report_and_strict_mode_signals_warnings() {
         .arg("--out")
         .arg(&output)
         .arg("--strict")
-        .assert()
-        .code(2)
-        .stdout(contains("out_of_range"));
+        .run()
+        .code(WARNINGS)
+        .stdout_contains("out_of_range");
 }
 
 fn initialized_project() -> tempfile::TempDir {
     let directory = tempfile::tempdir().unwrap();
-    splitter()
-        .arg("init")
-        .arg(directory.path())
-        .assert()
-        .success();
+    splitter().arg("init").arg(directory.path()).run().success();
     directory
 }
 
-fn review(project: &std::path::Path, script: &str) -> assert_cmd::assert::Assert {
+fn review(project: &std::path::Path, script: &str) -> Finished {
     splitter()
         .current_dir(project)
         .arg("review")
         .arg(demo("processors_de.csv"))
         .args(["--column", "Bezeichnung", "--key-column", "Artikelnummer"])
         .args(["--name", "cpus"])
-        .write_stdin(script)
-        .assert()
+        .run_with_input(script)
 }
 
 #[test]
@@ -120,8 +170,8 @@ fn review_saves_the_recipe_and_logs_every_decision() {
     let project = initialized_project();
     review(project.path(), "a\nKerne\nx\nq\n")
         .success()
-        .stdout(contains("[number] C"))
-        .stdout(contains("Recipe saved"));
+        .stdout_contains("[number] C")
+        .stdout_contains("Recipe saved");
     let recipe = std::fs::read_to_string(project.path().join("recipes/cpus.toml")).unwrap();
     assert!(recipe.contains("name = \"Kerne\""));
     assert!(recipe.contains("[declined."));
@@ -132,7 +182,7 @@ fn review_saves_the_recipe_and_logs_every_decision() {
 
     review(project.path(), "u\nq\n")
         .success()
-        .stdout(contains("Proposal"));
+        .stdout_contains("Proposal");
     let resumed = std::fs::read_to_string(project.path().join("recipes/cpus.toml")).unwrap();
     assert!(
         resumed.contains("[declined."),
@@ -144,9 +194,9 @@ fn review_saves_the_recipe_and_logs_every_decision() {
         .arg("apply")
         .arg(demo("processors_de.csv"))
         .args(["--recipe", "recipes/cpus.toml"])
-        .assert()
+        .run()
         .success()
-        .stdout(contains("Kerne"));
+        .stdout_contains("Kerne");
     let outputs: Vec<_> = std::fs::read_dir(project.path().join("out"))
         .unwrap()
         .collect();
@@ -161,19 +211,17 @@ fn review_outside_a_project_needs_an_explicit_recipe_path() {
         .arg("review")
         .arg(demo("processors_de.csv"))
         .args(["--column", "Bezeichnung"])
-        .write_stdin("q\n")
-        .assert()
-        .code(1)
-        .stderr(contains("splitter init"));
+        .run_with_input("q\n")
+        .code(FAILURE)
+        .stderr_contains("splitter init");
     splitter()
         .current_dir(directory.path())
         .arg("review")
         .arg(demo("processors_de.csv"))
         .args(["--column", "Bezeichnung", "--recipe", "cpus.toml"])
-        .write_stdin("a\nKerne\nq\n")
-        .assert()
+        .run_with_input("a\nKerne\nq\n")
         .success()
-        .stdout(contains("no decision log"));
+        .stdout_contains("no decision log");
     assert!(directory.path().join("cpus.toml").exists());
 }
 
@@ -185,9 +233,9 @@ fn test_compares_with_the_gold_file_and_fails_below_the_minimum() {
         .arg(demo("recipes/notebooks.toml"))
         .arg("--gold")
         .arg(demo("notebooks_de.gold.csv"))
-        .assert()
+        .run()
         .success()
-        .stdout(contains("Row accuracy: 100.0 %"));
+        .stdout_contains("Row accuracy: 100.0 %");
 
     let directory = tempfile::tempdir().unwrap();
     let recipe = std::fs::read_to_string(demo("recipes/notebooks.toml"))
@@ -205,8 +253,8 @@ fn test_compares_with_the_gold_file_and_fails_below_the_minimum() {
         .arg("--gold")
         .arg(demo("notebooks_de.gold.csv"))
         .args(["--min-row-accuracy", "0.99"])
-        .assert()
-        .code(1)
-        .stdout(contains("RAM_GB"))
-        .stdout(contains("Mismatches"));
+        .run()
+        .code(FAILURE)
+        .stdout_contains("RAM_GB")
+        .stdout_contains("Mismatches");
 }

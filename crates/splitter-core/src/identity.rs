@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
+use std::hash::{BuildHasher, RandomState};
+use std::time::SystemTime;
 
 const ID_HEX_LENGTH: usize = 12;
 const SHORT_HASH_LENGTH: usize = 8;
@@ -35,7 +37,8 @@ impl fmt::Display for ContentHash {
 }
 
 fn random_id_part() -> String {
-    uuid::Uuid::new_v4().simple().to_string()[..ID_HEX_LENGTH].to_string()
+    let random = RandomState::new().hash_one(SystemTime::now());
+    format!("{random:0ID_HEX_LENGTH$x}")[..ID_HEX_LENGTH].to_string()
 }
 
 macro_rules! prefixed_id {

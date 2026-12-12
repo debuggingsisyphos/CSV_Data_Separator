@@ -574,7 +574,7 @@ Check this with an `#[ignore]` test or a small benchmark on a generated file.
 - **Determinism:** two runs give identical proposals and byte-identical output.
 - **Gold evaluation.**
 
-**CLI integration tests** (`assert_cmd`) cover `init`, `inspect`, `apply` and `test`. The interactive loop stays thin: its logic lives in the session and is tested there.
+**CLI integration tests** (the built binary run with `std::process::Command`) cover `init`, `inspect`, `apply` and `test`. The interactive loop stays thin: its logic lives in the session and is tested there.
 
 **Fixtures:** generate a **synthetic** CSV of German product names, around 300 processor and notebook names, `;`-delimited, with one copy in UTF-8 and one in Windows-1252, plus a matching gold file. The user's real example data goes into `examples/private/`, which is gitignored. Never commit real data unless the user explicitly says to.
 
@@ -658,7 +658,7 @@ Decisions made while implementing, where the code deviates from or refines the s
 - `review` takes `--key-column` for new recipes, and `--column` may be left out when resuming. Without `--recipe` or `--name`, the recipe is named after the CSV file.
 - Outside a project, `review` needs `--recipe PATH` and writes no decision log (it says so); inside a project the log goes to `log/`.
 - The extra key `z` discards the edits of the current proposal. `e` and `m` show the statistics of a regex before it is used; `w`, `g` and `o` apply at once, and the screen shows the new statistics.
-- When standard input is not a terminal, every key and every answer is read as one line. This keeps the loop scriptable and testable with `assert_cmd`.
+- When standard input is not a terminal, every key and every answer is read as one line. This keeps the loop scriptable and testable by piping answers into the binary.
 - Undo covers the decisions of the running session; decisions saved by an earlier session are changed in the recipe file.
 
 **Evaluation**
@@ -669,7 +669,15 @@ Decisions made while implementing, where the code deviates from or refines the s
 **Performance**
 
 - Each sample token is analysed once per session (case-folded text, generic and anchored shape, anchor spelling); proposers only read these. The literal statistics are collected once per proposal round and shared by the literal and category proposers. Row sets are sorted vectors filled in row order, and candidates are measured in parallel.
-- Measured with the `#[ignore]` check on 100 000 generated rows (release build, 4 cores): first proposal 0.48 s, recomputation after a decision 0.18 s, `apply` with 10 steps 0.98 s.
+- Measured with the `#[ignore]` check on 100 000 generated rows (release build, 4 cores): first proposal 0.46 s, recomputation after a decision 0.17 s, `apply` with 10 steps 0.82 s.
+
+**Dependencies**
+
+- `toml_edit` (with its `serde` feature) reads and writes recipes and `project.toml`; it is needed anyway for the compact recipe layout, so the separate `toml` crate is not used.
+- IDs are 12 hex characters from the standard library's randomly seeded `RandomState` instead of `uuid`; they need to be unique, not secret.
+- `jiff` is built without its time-zone features: only UTC timestamps are written, and this keeps the bundled time-zone database out of the Windows binary.
+- CLI integration tests run the built binary with `std::process::Command` (Cargo provides its path), instead of `assert_cmd` and `predicates`.
+- Kept on purpose: `encoding_rs` (Windows-1252 decoding and, in tests, encoding), `sha2`, `thiserror`, `rayon` (the time budget relies on it), `anyhow`, `clap`, `console` and `tempfile`. Replacing any of them would mean noticeably more or harder code.
 
 **CI and release**
 

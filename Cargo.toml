@@ -16,19 +16,15 @@ encoding_rs = "0.8"
 regex = "1.13"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-toml = "1.2"
-toml_edit = "0.25"
+toml_edit = { version = "0.25", features = ["serde"] }
 sha2 = "0.11"
-uuid = { version = "1.29", features = ["v4"] }
-jiff = "1.1"
+jiff = { version = "1.1", default-features = false, features = ["std"] }
 thiserror = "2.0"
 rayon = "1.11"
 anyhow = "1.0"
 clap = { version = "4.5", features = ["derive"] }
 console = "0.16"
-assert_cmd = "2.0"
 tempfile = "3.20"
-predicates = "3.1"
 
 [profile.release]
 lto = true

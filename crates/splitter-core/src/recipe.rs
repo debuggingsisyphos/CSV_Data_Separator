@@ -120,12 +120,12 @@ impl Recipe {
     }
 
     pub fn from_toml(text: &str, origin: &Path) -> Result<Self> {
-        let table: toml::Table =
-            toml::from_str(text).map_err(|error| SplitterError::parse(origin, error))?;
-        let table = RecipeMigration::upgrade(table)?;
-        RecipeMigration::check_step_keys(&table)?;
-        let recipe: Self = table
-            .try_into()
+        let document: DocumentMut = text
+            .parse()
+            .map_err(|error| SplitterError::parse(origin, error))?;
+        let document = RecipeMigration::upgrade(document)?;
+        RecipeMigration::check_step_keys(&document)?;
+        let recipe: Self = toml_edit::de::from_document(document)
             .map_err(|error| SplitterError::parse(origin, error))?;
         recipe.validate_structure()?;
         Ok(recipe)
@@ -140,7 +140,8 @@ impl Recipe {
     }
 
     pub fn to_toml(&self) -> String {
-        let plain = toml::to_string_pretty(self).expect("a recipe always serializes to TOML");
+        let plain =
+            toml_edit::ser::to_string_pretty(self).expect("a recipe always serializes to TOML");
         CompactLayout::apply(&plain)
     }
 
@@ -250,10 +251,10 @@ impl RecipeMigration {
     const FORMAT_VERSION_KEY: &'static str = "format_version";
     const OLDEST_SUPPORTED_VERSION: u32 = 1;
 
-    fn upgrade(table: toml::Table) -> Result<toml::Table> {
-        let found = table
+    fn upgrade(document: DocumentMut) -> Result<DocumentMut> {
+        let found = document
             .get(Self::FORMAT_VERSION_KEY)
-            .and_then(toml::Value::as_integer)
+            .and_then(Item::as_integer)
             .and_then(|version| u32::try_from(version).ok())
             .ok_or_else(|| invalid("`format_version` is missing or not a number"))?;
         if found > RECIPE_FORMAT_VERSION {
@@ -265,22 +266,20 @@ impl RecipeMigration {
         if found < Self::OLDEST_SUPPORTED_VERSION {
             return Err(invalid(&format!("format version {found} is not supported")));
         }
-        Ok(table)
+        Ok(document)
     }
 
-    fn check_step_keys(table: &toml::Table) -> Result<()> {
-        let Some(steps) = table.get("steps").and_then(toml::Value::as_table) else {
+    fn check_step_keys(document: &DocumentMut) -> Result<()> {
+        let Some(steps) = document.get("steps").and_then(Item::as_table_like) else {
             return Ok(());
         };
-        for (id, step) in steps {
-            let Some(step) = step.as_table() else {
+        for (id, step) in steps.iter() {
+            let Some(step) = step.as_table_like() else {
                 continue;
             };
-            let step_type = step
-                .get("type")
-                .and_then(toml::Value::as_str)
-                .unwrap_or_default();
-            if let Some(unknown) = step.keys().find(|key| !Step::is_known_key(step_type, key)) {
+            let step_type = step.get("type").and_then(Item::as_str).unwrap_or_default();
+            let mut keys = step.iter().map(|(key, _)| key);
+            if let Some(unknown) = keys.find(|key| !Step::is_known_key(step_type, key)) {
                 return Err(invalid(&format!(
                     "step {id}: unknown key `{unknown}` for a step of type '{step_type}'"
                 )));
