@@ -652,3 +652,11 @@ Decisions made while implementing, where the code deviates from or refines the s
 **Project**
 
 - The default locale is `de-DE`.
+
+**CLI**
+
+- `review` takes `--key-column` for new recipes, and `--column` may be left out when resuming. Without `--recipe` or `--name`, the recipe is named after the CSV file.
+- Outside a project, `review` needs `--recipe PATH` and writes no decision log (it says so); inside a project the log goes to `log/`.
+- The extra key `z` discards the edits of the current proposal. `e` and `m` show the statistics of a regex before it is used; `w`, `g` and `o` apply at once, and the screen shows the new statistics.
+- When standard input is not a terminal, every key and every answer is read as one line. This keeps the loop scriptable and testable with `assert_cmd`.
+- Undo covers the decisions of the running session; decisions saved by an earlier session are changed in the recipe file.

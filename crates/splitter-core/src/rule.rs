@@ -64,6 +64,16 @@ impl RuleDefinition {
         }
     }
 
+    pub fn effective_pattern(&self) -> Result<String> {
+        match (&self.pattern, &self.values) {
+            (Some(pattern), _) => Ok(pattern.clone()),
+            (None, Some(values)) => Ok(Vocabulary::new(values)?.pattern()),
+            (None, None) => Err(SplitterError::InvalidRecipe(
+                "a rule needs exactly one of `pattern` or `values`".to_string(),
+            )),
+        }
+    }
+
     pub fn compile(&self) -> Result<CompiledRule> {
         let (pattern, vocabulary) = match (&self.pattern, &self.values) {
             (Some(pattern), None) => (pattern.clone(), None),

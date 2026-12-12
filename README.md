@@ -11,9 +11,120 @@ no rule covers ends up in a residual column.
 
 The tool is domain-agnostic: it has no built-in knowledge about products or any other domain.
 
+## Install
+
+Build from source with a current stable Rust toolchain (<https://rustup.rs>):
+
+```bash
+cargo install --git https://github.com/debuggingsisyphos/CSV_Data_Separator splitter-cli
+```
+
+This installs a single binary called `splitter`.
+
+## Quickstart
+
+Create a project folder. It holds the recipes, gold files for tests, the decision logs and the outputs, and
+can be versioned with git.
+
+```bash
+splitter init my-supplier
+```
+
+```bash
+cd my-supplier
+```
+
+Look at the file first: detected encoding and delimiter, fill rate per column, sample values and the most
+frequent tokens of a column.
+
+```bash
+splitter inspect ../delivery.csv --column Bezeichnung
+```
+
+Review proposals for the column. The recipe is saved after every decision, so you can stop at any time and
+continue later with the same command.
+
+```bash
+splitter review ../delivery.csv --column Bezeichnung --key-column Artikelnummer --name supplier
+```
+
+Apply the recipe to this or the next delivery. The output goes to `out/` together with a JSON report.
+
+```bash
+splitter apply ../delivery.csv --recipe recipes/supplier.toml --status-column --bom
+```
+
+Try it on the synthetic demo data in [`examples/demo`](examples/demo), e.g.
+`splitter review examples/demo/notebooks_de.csv --column Bezeichnung --recipe notebooks.toml`.
+
+## The review screen
+
+```
+Proposal · 11 open · VALUE · shape    coverage 100.0 % · unique 100.0 % · 7 distinct · 0 ambiguous
+Pattern   [number] C
+Regex     (?i)\b{start-half}(\d+(?:[.,]\d+)*)\s?C\b{end-half}
+Top       8 (29) · 16 (27) · 10 (26) · 4 (25) · 24 (20) · 12 (18)
+Examples
+  Intel Core i3-13400F, 4C/8T, 4,50GHz, boxed ohne Kühler  →  4
+Residual  100.0 % of rows non-empty → 100.0 % if accepted
+```
+
+The matched text is highlighted in each example. Single keys decide:
+
+| Key | Action |
+|---|---|
+| `a` | accept: asks for the column name |
+| `i` | ignore: the matched text is noise and is removed from the residual |
+| `x` | hard decline: never propose this again for this recipe |
+| `d` | soft decline: hide it for the rest of this session |
+| `s` | skip: no decision, move it to the end of the queue |
+| `e` | edit the regex (with live statistics before you confirm) |
+| `m` | add a step with your own regex |
+| `n` | switch to an alternative pattern for the same text |
+| `w` | set an *unless* pattern: matches overlapping it are dropped (`ohne Kühler`) |
+| `v` | choose which values of a category to keep |
+| `g` | set a numeric range, e.g. RAM 2–128 so that `512GB` goes to the storage column |
+| `o` | choose what happens with several values in one cell: none (default), first, last, join |
+| `z` | discard your edits of the current proposal |
+| `p` | preview table: original, accepted columns, the proposal (dimmed) and the residual |
+| `u` | undo the last decision |
+| `r` | name the residual as a column |
+| `q` | quit and save |
+
+When everything except one field has been extracted, the review notices that the residual looks like a
+single field (for example the model name) and offers to name it. Where the data has clear delimiters, a
+manual regex between two anchors does the same, e.g. everything after the brand up to the first comma:
+`(?i)(?:Lenovo|HP|Dell)\s+([^,]+)`.
+
+When standard input is not a terminal, the review reads one key or answer per line, so a session can be
+scripted.
+
+## Recipes
+
+A recipe is a TOML file with one step per output column. Every step is a regex over the original cell,
+optionally with an `unless` exclusion, a `values` list, a `range`, `on_multiple`, `missing_value` and
+normalization operations (`trim`, `lowercase`, `uppercase`, `replace`, `regex_replace`, `map`). See
+[`examples/demo/recipes/notebooks.toml`](examples/demo/recipes/notebooks.toml) and
+[docs/DESIGN.md](docs/DESIGN.md#recipe).
+
+Each field gets a status: `matched`, `not_mentioned`, `ambiguous`, `out_of_range`, `unrecognized?`
+(the field is empty but text of its shape remains in the residual) or `unmapped`. `apply` counts them in
+the report, and `--status-column` adds a column listing the problems per row, so you can filter the rows
+that need attention in a spreadsheet.
+
+**Exit codes:** 0 = OK, 1 = error, 2 = finished with warnings (only with `--strict`).
+
+## Decision log
+
+Every review session writes `log/<time>_<user>_<session>.jsonl` with the proposals shown and every
+decision, including the statistics that led to it. This is training data for a later ranking model. Set
+`[log] values = "hashed"` or `"none"` in `project.toml` to keep cell contents out of the logs, or
+`enabled = false` to switch logging off.
+
 ## Status
 
-Work in progress. See [docs/DESIGN.md](docs/DESIGN.md) for the design.
+All milestones of the MVP up to the interactive review are implemented. See
+[docs/DESIGN.md](docs/DESIGN.md) for the design and the implementation decisions.
 
 ## License
 

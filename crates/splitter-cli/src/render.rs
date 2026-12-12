@@ -1,16 +1,29 @@
 use crate::messages;
 use console::style;
-use splitter_core::{ApplyReport, ColumnSample, CsvSource, FieldStatus, SourceProfile};
+use splitter_core::{
+    AnalyzedSample, ApplyReport, ColumnSample, CsvSource, FieldStatus, SourceProfile, ValueCount,
+};
 use std::fmt;
 use std::path::Path;
 
 const PERCENT: f64 = 100.0;
+pub const VALUE_SEPARATOR: &str = " · ";
+pub const TOP_TOKENS_SHOWN: usize = 12;
+
+pub fn counts(values: &[ValueCount], limit: usize) -> String {
+    values
+        .iter()
+        .take(limit)
+        .map(|count| format!("{} ({})", count.value, count.rows))
+        .collect::<Vec<_>>()
+        .join(VALUE_SEPARATOR)
+}
 
 pub fn percent(share: f64) -> String {
     format!("{:.1} %", share * PERCENT)
 }
 
-fn share(part: usize, total: usize) -> f64 {
+pub fn share(part: usize, total: usize) -> f64 {
     if total == 0 {
         0.0
     } else {
@@ -21,7 +34,12 @@ fn share(part: usize, total: usize) -> f64 {
 pub struct InspectView<'a> {
     pub source: &'a CsvSource,
     pub profile: &'a SourceProfile,
-    pub sample: Option<&'a ColumnSample>,
+    pub column: Option<ColumnDetails<'a>>,
+}
+
+pub struct ColumnDetails<'a> {
+    pub sample: &'a ColumnSample,
+    pub analyzed: &'a AnalyzedSample,
 }
 
 impl fmt::Display for InspectView<'_> {
@@ -68,18 +86,47 @@ impl fmt::Display for InspectView<'_> {
                 percent(share(column.filled_rows, self.profile.rows)),
             )?;
         }
-        if let Some(sample) = self.sample {
-            writeln!(
-                formatter,
-                "{} '{}'",
-                style(messages::LABEL_SAMPLE_VALUES).bold(),
-                sample.column()
-            )?;
-            for cell in sample.cells() {
-                writeln!(formatter, "  {cell}")?;
-            }
+        if let Some(column) = &self.column {
+            write!(formatter, "{column}")?;
         }
         Ok(())
+    }
+}
+
+impl fmt::Display for ColumnDetails<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(
+            formatter,
+            "{} '{}'",
+            style(messages::LABEL_SAMPLE_VALUES).bold(),
+            self.sample.column()
+        )?;
+        for cell in self.sample.cells() {
+            writeln!(formatter, "  {cell}")?;
+        }
+        writeln!(formatter, "{}", style(messages::LABEL_TOKENS).bold())?;
+        writeln!(
+            formatter,
+            "  {} {:.1}",
+            messages::LABEL_TOKENS_PER_CELL,
+            self.analyzed.average_tokens()
+        )?;
+        let units: Vec<&str> = self.analyzed.units().units().map(String::as_str).collect();
+        writeln!(
+            formatter,
+            "  {} {}",
+            messages::LABEL_LEARNED_UNITS,
+            units.join(VALUE_SEPARATOR)
+        )?;
+        writeln!(
+            formatter,
+            "  {} {}",
+            messages::LABEL_FREQUENT_TOKENS,
+            counts(
+                &self.analyzed.top_tokens(TOP_TOKENS_SHOWN),
+                TOP_TOKENS_SHOWN
+            )
+        )
     }
 }
 

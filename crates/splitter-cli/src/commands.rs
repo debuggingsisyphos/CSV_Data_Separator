@@ -1,17 +1,22 @@
-use crate::render::{ApplySummary, InspectView};
-use anyhow::Context;
+use crate::messages;
+use crate::render::{ApplySummary, ColumnDetails, InspectView};
+use crate::review::ReviewLoop;
+use crate::review_screen::ReviewSummary;
+use crate::terminal::Terminal;
+use anyhow::{Context, ensure};
 use clap::{Args, Parser, Subcommand};
 use splitter_core::project::{Project, ProjectConfig};
-use splitter_core::{ApplyJob, ApplyOptions, CsvSource, DialectOverrides, Recipe, TextEncoding};
+use splitter_core::{
+    AnalyzedSample, ApplyJob, ApplyOptions, ColumnSample, CsvSource, DecisionLog, DialectOverrides,
+    InputSettings, Recipe, ReviewSession, SessionInput, TextEncoding, Tokenizer,
+};
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const INSPECT_SAMPLE_SIZE: usize = 10;
-
 #[derive(Parser)]
-#[command(name = "splitter", version, about = crate::messages::ABOUT)]
+#[command(name = "splitter", version, about = messages::ABOUT)]
 pub struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -21,9 +26,9 @@ pub struct Cli {
 
 #[derive(Args)]
 struct DialectArgs {
-    #[arg(long, global = true, value_parser = parse_delimiter, help = crate::messages::HELP_DELIMITER)]
+    #[arg(long, global = true, value_parser = parse_delimiter, help = messages::HELP_DELIMITER)]
     delimiter: Option<u8>,
-    #[arg(long, global = true, help = crate::messages::HELP_ENCODING)]
+    #[arg(long, global = true, help = messages::HELP_ENCODING)]
     encoding: Option<TextEncoding>,
 }
 
@@ -38,9 +43,13 @@ impl DialectArgs {
 
 #[derive(Subcommand)]
 enum Command {
-    #[command(about = crate::messages::ABOUT_INSPECT)]
+    #[command(about = messages::ABOUT_INIT)]
+    Init(InitCommand),
+    #[command(about = messages::ABOUT_INSPECT)]
     Inspect(InspectCommand),
-    #[command(about = crate::messages::ABOUT_APPLY)]
+    #[command(about = messages::ABOUT_REVIEW)]
+    Review(ReviewCommand),
+    #[command(about = messages::ABOUT_APPLY)]
     Apply(ApplyCommand),
 }
 
@@ -67,7 +76,9 @@ impl Outcome {
 impl Cli {
     pub fn run(&self) -> anyhow::Result<Outcome> {
         match &self.command {
+            Command::Init(command) => command.run(),
             Command::Inspect(command) => command.run(&self.dialect),
+            Command::Review(command) => command.run(&self.dialect),
             Command::Apply(command) => command.run(&self.dialect),
         }
     }
@@ -110,7 +121,51 @@ impl Workspace {
     fn open_csv(&self, path: &Path, dialect: &DialectArgs) -> anyhow::Result<CsvSource> {
         let preferred = self.config().locale.preferred_delimiter();
         CsvSource::open(path, preferred, dialect.overrides())
-            .with_context(|| format!("{} {}", crate::messages::READING, path.display()))
+            .with_context(|| format!("{} {}", messages::READING, path.display()))
+    }
+
+    fn sample(&self, source: &CsvSource, column: &str) -> anyhow::Result<(ColumnSample, usize)> {
+        let values = source.column_values(column)?;
+        let rows = values.len();
+        let sample_size = self.config().proposals.sample_size;
+        Ok((
+            ColumnSample::evenly_spaced(column, values, sample_size),
+            rows,
+        ))
+    }
+
+    fn decision_log(&self, recipe: &Recipe) -> anyhow::Result<DecisionLog> {
+        let settings = self.config().log;
+        Ok(match &self.project {
+            Some(project) => DecisionLog::in_directory(&project.log_dir(), &settings, &recipe.id)?,
+            None => DecisionLog::discarding(&settings, &recipe.id),
+        })
+    }
+}
+
+fn file_stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+#[derive(Args)]
+struct InitCommand {
+    directory: Option<PathBuf>,
+}
+
+impl InitCommand {
+    const CURRENT_DIRECTORY: &'static str = ".";
+
+    fn run(&self) -> anyhow::Result<Outcome> {
+        let directory = self
+            .directory
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(Self::CURRENT_DIRECTORY));
+        let project = Project::init(&directory)?;
+        println!("{} {}", messages::PROJECT_CREATED, project.root().display());
+        println!("{}", messages::NEXT_STEP);
+        Ok(Outcome::Success)
     }
 }
 
@@ -118,7 +173,7 @@ fn parse_delimiter(text: &str) -> Result<u8, String> {
     match text {
         "\\t" | "tab" => Ok(b'\t'),
         single if single.len() == 1 && single.is_ascii() => Ok(single.as_bytes()[0]),
-        _ => Err(crate::messages::INVALID_DELIMITER.to_string()),
+        _ => Err(messages::INVALID_DELIMITER.to_string()),
     }
 }
 
@@ -130,11 +185,23 @@ struct InspectCommand {
 }
 
 impl InspectCommand {
+    const SAMPLE_VALUES_SHOWN: usize = 10;
+
     fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
-        let source = Workspace::locate()?.open_csv(&self.csv, dialect)?;
+        let workspace = Workspace::locate()?;
+        let source = workspace.open_csv(&self.csv, dialect)?;
         let profile = source.profile()?;
-        let sample = match &self.column {
-            Some(column) => Some(source.sample(column, INSPECT_SAMPLE_SIZE)?),
+        let column_sample = match &self.column {
+            Some(column) => {
+                let (sample, _) = workspace.sample(&source, column)?;
+                let analyzed = AnalyzedSample::analyze(&sample, &Tokenizer::default());
+                let shown = ColumnSample::evenly_spaced(
+                    column,
+                    sample.cells().to_vec(),
+                    Self::SAMPLE_VALUES_SHOWN,
+                );
+                Some((shown, analyzed))
+            }
             None => None,
         };
         print!(
@@ -142,10 +209,96 @@ impl InspectCommand {
             InspectView {
                 source: &source,
                 profile: &profile,
-                sample: sample.as_ref(),
+                column: column_sample
+                    .as_ref()
+                    .map(|(sample, analyzed)| ColumnDetails { sample, analyzed }),
             }
         );
         Ok(Outcome::Success)
+    }
+}
+
+#[derive(Args)]
+struct ReviewCommand {
+    csv: PathBuf,
+    #[arg(long, help = messages::HELP_COLUMN)]
+    column: Option<String>,
+    #[arg(long, help = messages::HELP_RECIPE_PATH, conflicts_with = "name")]
+    recipe: Option<PathBuf>,
+    #[arg(long, help = messages::HELP_RECIPE_NAME)]
+    name: Option<String>,
+    #[arg(long, help = messages::HELP_KEY_COLUMN)]
+    key_column: Option<String>,
+}
+
+impl ReviewCommand {
+    fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
+        let workspace = Workspace::locate()?;
+        let config = workspace.config();
+        let source = workspace.open_csv(&self.csv, dialect)?;
+        let recipe_path = self.recipe_path(&workspace)?;
+        let recipe = self.open_or_create_recipe(&recipe_path, &source)?;
+        let (sample, rows) = workspace.sample(&source, &recipe.input.column)?;
+        let log = workspace.decision_log(&recipe)?;
+        if workspace.project.is_none() {
+            println!("{}", messages::NO_DECISION_LOG);
+        }
+        let session = ReviewSession::start(
+            &sample,
+            SessionInput::describe(&source, rows),
+            recipe,
+            &config,
+            workspace.base_dir(),
+            log,
+        )?;
+        let session = ReviewLoop::new(session, Terminal::detect(), recipe_path.clone()).run()?;
+        let decisions = session.decisions();
+        let log_path = session.log().path().map(Path::to_path_buf);
+        let recipe = session.finish()?;
+        print!(
+            "{}",
+            ReviewSummary {
+                recipe: &recipe,
+                recipe_path: &recipe_path,
+                decisions,
+                log_path: log_path.as_deref(),
+            }
+        );
+        Ok(Outcome::Success)
+    }
+
+    fn recipe_path(&self, workspace: &Workspace) -> anyhow::Result<PathBuf> {
+        if let Some(path) = &self.recipe {
+            return Ok(path.clone());
+        }
+        let project = workspace
+            .project
+            .as_ref()
+            .context(messages::PROJECT_REQUIRED)?;
+        let name = self.name.clone().unwrap_or_else(|| file_stem(&self.csv));
+        Ok(project.recipe_path(&name))
+    }
+
+    fn open_or_create_recipe(&self, path: &Path, source: &CsvSource) -> anyhow::Result<Recipe> {
+        if path.exists() {
+            let recipe = Recipe::load(path)?;
+            if let Some(column) = &self.column {
+                ensure!(
+                    *column == recipe.input.column,
+                    "{}: '{}'",
+                    messages::OTHER_COLUMN,
+                    recipe.input.column
+                );
+            }
+            return Ok(recipe);
+        }
+        let column = self.column.as_deref().context(messages::COLUMN_REQUIRED)?;
+        source.column_index(column)?;
+        if let Some(key_column) = &self.key_column {
+            source.column_index(key_column)?;
+        }
+        let input = InputSettings::new(column, self.key_column.clone(), source.dialect());
+        Ok(Recipe::new(&file_stem(path), input))
     }
 }
 
@@ -156,11 +309,11 @@ struct ApplyCommand {
     recipe: PathBuf,
     #[arg(long)]
     out: Option<PathBuf>,
-    #[arg(long, help = crate::messages::HELP_STRICT)]
+    #[arg(long, help = messages::HELP_STRICT)]
     strict: bool,
-    #[arg(long, help = crate::messages::HELP_BOM)]
+    #[arg(long, help = messages::HELP_BOM)]
     bom: bool,
-    #[arg(long, help = crate::messages::HELP_STATUS_COLUMN)]
+    #[arg(long, help = messages::HELP_STATUS_COLUMN)]
     status_column: bool,
 }
 

@@ -152,6 +152,12 @@ impl ReviewSession {
         self.show_front()
     }
 
+    pub fn discard_edits(&mut self) -> Result<()> {
+        self.require_draft()?;
+        self.draft = self.fresh_draft();
+        Ok(())
+    }
+
     pub fn evaluate_pattern(&self, kind: StepKind, pattern: &str) -> Result<PatternStats> {
         let step = self.manual_step(kind, "", pattern);
         Ok(self.sample.measure(&step)?.0)
@@ -403,14 +409,19 @@ impl ReviewSession {
     }
 
     fn show_front(&mut self) -> Result<()> {
-        let source = &self.state.recipe.input.column;
-        self.draft = self
-            .queue
-            .front()
-            .map(|queued| queued.draft(source, &self.settings.missing_value));
+        self.draft = self.fresh_draft();
         match &self.draft {
             Some(draft) => self.log.proposal_shown(draft),
             None => Ok(()),
         }
+    }
+
+    fn fresh_draft(&self) -> Option<ProposalDraft> {
+        self.queue.front().map(|queued| {
+            queued.draft(
+                &self.state.recipe.input.column,
+                &self.settings.missing_value,
+            )
+        })
     }
 }

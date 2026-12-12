@@ -1,6 +1,9 @@
 mod commands;
 mod messages;
 mod render;
+mod review;
+mod review_screen;
+mod terminal;
 
 use clap::Parser;
 use commands::Cli;
