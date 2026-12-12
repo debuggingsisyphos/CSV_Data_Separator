@@ -670,3 +670,8 @@ Decisions made while implementing, where the code deviates from or refines the s
 
 - Each sample token is analysed once per session (case-folded text, generic and anchored shape, anchor spelling); proposers only read these. The literal statistics are collected once per proposal round and shared by the literal and category proposers. Row sets are sorted vectors filled in row order, and candidates are measured in parallel.
 - Measured with the `#[ignore]` check on 100 000 generated rows (release build, 4 cores): first proposal 0.48 s, recomputation after a decision 0.18 s, `apply` with 10 steps 0.98 s.
+
+**CI and release**
+
+- The repository uses SHA-256 object ids, which `actions/checkout` cannot fetch. The workflows check out with plain git in the object format of the triggering commit (64 hex characters → `sha256`).
+- Releases are built by a plain matrix workflow (`.github/workflows/release.yml`) instead of cargo-dist: Linux x86_64, Windows x86_64, macOS arm64 and x86_64, packed with README and LICENSE, plus `SHA256SUMS.txt`.

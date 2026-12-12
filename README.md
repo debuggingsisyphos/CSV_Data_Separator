@@ -13,13 +13,20 @@ The tool is domain-agnostic: it has no built-in knowledge about products or any 
 
 ## Install
 
-Build from source with a current stable Rust toolchain (<https://rustup.rs>):
+Download the archive for your system from the
+[Releases page](https://github.com/debuggingsisyphos/CSV_Data_Separator/releases) (Linux x86_64, Windows
+x86_64, macOS Apple Silicon and Intel), unpack it and put `splitter` (`splitter.exe` on Windows) into a
+folder on your `PATH`. `SHA256SUMS.txt` lists the checksums of the archives.
+
+- **macOS:** the binaries are not signed. If macOS refuses to open it, allow it once with
+  `xattr -d com.apple.quarantine splitter`.
+- **Windows:** SmartScreen may warn about an unknown publisher; choose "More info" and "Run anyway".
+
+Or build it from source with a current stable Rust toolchain (<https://rustup.rs>):
 
 ```bash
 cargo install --git https://github.com/debuggingsisyphos/CSV_Data_Separator splitter-cli
 ```
-
-This installs a single binary called `splitter`.
 
 ## Quickstart
 
@@ -139,6 +146,9 @@ The workspace has two crates: `splitter-core` (all logic, no I/O beyond reading 
 ```bash
 cargo test --workspace
 ```
+
+Pushing a tag `vX.Y.Z` (matching the version in `Cargo.toml`) builds the binaries and publishes them as
+a GitHub release.
 
 The performance check generates 100 000 rows and asserts the time budget (first proposal < 3 s,
 recomputation after a decision < 0.5 s, `apply` with 10 steps < 3 s):
