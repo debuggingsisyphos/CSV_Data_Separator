@@ -1,0 +1,70 @@
+format_version = 1
+engine_version = "0.1.0"
+id = "rcp_demonotebook"
+name = "notebooks"
+created = "2026-12-11T12:00:00Z"
+order = [
+    "stp_brand",
+    "stp_cpu",
+    "stp_ram",
+    "stp_ssd",
+    "stp_display",
+    "stp_os",
+]
+
+[input]
+column = "Bezeichnung"
+key_column = "Artikelnummer"
+delimiter = ";"
+encoding = "utf-8"
+
+[output]
+placement = "after_source"
+residual_column = "Modell"
+
+[steps.stp_brand]
+type = "extract_value"
+name = "Hersteller"
+source = "Bezeichnung"
+values = ["Lenovo", "HP", "Dell"]
+
+[steps.stp_cpu]
+type = "extract_value"
+name = "CPU"
+source = "Bezeichnung"
+pattern = '(?i)\b{start-half}(i\d-\d+\p{L}*)\b{end-half}'
+
+[steps.stp_ram]
+type = "extract_value"
+name = "RAM_GB"
+source = "Bezeichnung"
+pattern = '(?i)\b{start-half}(\d+)\s?GB(?:\s+RAM)?\b{end-half}'
+range = { min = 2, max = 128 }
+missing_value = "NA"
+stats = { coverage = 0.5, uniqueness = 1.0, signatures = ["#gbram"] }
+
+[steps.stp_ssd]
+type = "extract_value"
+name = "SSD_GB"
+source = "Bezeichnung"
+pattern = '(?i)\b{start-half}(\d+)\s?GB(?:\s+SSD)?\b{end-half}'
+range = { min = 129, max = 8192 }
+missing_value = "NA"
+
+[steps.stp_display]
+type = "extract_value"
+name = "Display_Zoll"
+source = "Bezeichnung"
+pattern = '(?i)\b{start-half}(\d+(?:[.,]\d+)?)"\b{end-half}'
+normalize = [
+    { op = "replace", from = ",", to = "." },
+]
+
+[steps.stp_os]
+type = "extract_value"
+name = "Betriebssystem"
+source = "Bezeichnung"
+pattern = '(?i)\b{start-half}(Win(?:dows)?\s?1[01](?:\s?(?:Pro|Home))?|ohne\s+Betriebssystem)\b{end-half}'
+normalize = [
+    { op = "map", table = { "Win11 Pro" = "Windows 11 Pro", "Win11 Home" = "Windows 11 Home", "ohne Betriebssystem" = "none" } },
+]

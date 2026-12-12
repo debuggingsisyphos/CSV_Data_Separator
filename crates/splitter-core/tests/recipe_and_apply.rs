@@ -1,0 +1,277 @@
+mod support;
+
+use splitter_core::{
+    ApplyJob, ApplyOptions, CompiledRecipe, CsvSource, DialectOverrides, FieldStatus,
+    FlagExtraction, InputSettings, OnMultiple, Placement, Recipe, RuleDefinition, SplitterError,
+    Step, ValueExtraction, ValueRange,
+};
+use std::path::Path;
+use support::{SEMICOLON, demo_path, demo_text};
+
+fn demo_recipe() -> Recipe {
+    Recipe::load(&demo_path("recipes/notebooks.toml")).expect("demo recipe loads")
+}
+
+fn source(text: &str) -> CsvSource {
+    CsvSource::from_bytes(
+        "test.csv",
+        text.as_bytes(),
+        SEMICOLON,
+        DialectOverrides::default(),
+    )
+    .unwrap()
+}
+
+fn options() -> ApplyOptions {
+    ApplyOptions {
+        status_column: true,
+        byte_order_mark: false,
+        drift_tolerance: 0.05,
+    }
+}
+
+fn run(recipe: &Recipe, input: &CsvSource) -> (String, splitter_core::ApplyReport) {
+    let compiled = recipe.compile(Path::new(".")).unwrap();
+    let mut output = Vec::new();
+    let report = ApplyJob::new(recipe, &compiled, input)
+        .unwrap()
+        .run(&mut output, &options())
+        .unwrap();
+    (String::from_utf8(output).unwrap(), report)
+}
+
+fn single_step_recipe(step: Step) -> Recipe {
+    let input = source("Bezeichnung\nx\n");
+    let mut recipe = Recipe::new(
+        "test",
+        InputSettings::new("Bezeichnung", None, input.dialect()),
+    );
+    recipe.add_step(step);
+    recipe
+}
+
+fn split_one(recipe: &Recipe, cell: &str) -> splitter_core::SplitRow {
+    recipe.compile(Path::new(".")).unwrap().split(cell)
+}
+
+fn value_step(name: &str, body: &str) -> ValueExtraction {
+    ValueExtraction::new(
+        name,
+        "Bezeichnung",
+        RuleDefinition::pattern(RuleDefinition::token_pattern(body)),
+    )
+}
+
+#[test]
+fn recipe_round_trips_through_toml_byte_stably() {
+    let recipe = demo_recipe();
+    let text = recipe.to_toml();
+    let reloaded = Recipe::from_toml(&text, Path::new("x.toml")).unwrap();
+    assert_eq!(reloaded, recipe);
+    assert_eq!(reloaded.to_toml(), text);
+    assert!(text.contains("range = { min = 2.0, max = 128.0 }"));
+}
+
+#[test]
+fn unknown_step_keys_are_rejected() {
+    let text = demo_text("recipes/notebooks.toml")
+        .replace("missing_value = \"NA\"", "missing_valeu = \"NA\"");
+    let error = Recipe::from_toml(&text, Path::new("x.toml")).unwrap_err();
+    assert!(error.to_string().contains("missing_valeu"));
+}
+
+#[test]
+fn newer_format_versions_are_rejected() {
+    let text =
+        demo_text("recipes/notebooks.toml").replace("format_version = 1", "format_version = 99");
+    assert!(matches!(
+        Recipe::from_toml(&text, Path::new("x.toml")),
+        Err(SplitterError::UnsupportedFormat { found: 99, .. })
+    ));
+}
+
+#[test]
+fn order_must_list_every_step() {
+    let text = demo_text("recipes/notebooks.toml").replace("    \"stp_os\",\n", "");
+    assert!(Recipe::from_toml(&text, Path::new("x.toml")).is_err());
+}
+
+#[test]
+fn output_columns_must_not_exist_in_the_input() {
+    let recipe = demo_recipe();
+    let input = source("Artikelnummer;Bezeichnung;CPU\n1;x;y\n");
+    let compiled = recipe.compile(Path::new(".")).unwrap();
+    assert!(ApplyJob::new(&recipe, &compiled, &input).is_err());
+}
+
+#[test]
+fn notebooks_with_every_combination_of_missing_fields_match_the_gold_file() {
+    let recipe = demo_recipe();
+    let compiled = recipe.compile(Path::new(".")).unwrap();
+    let gold = source(&demo_text("notebooks_de.gold.csv"));
+    let headers = gold.headers().to_vec();
+    for record in gold.records() {
+        let record = record.unwrap();
+        let split = compiled.split(&record[0]);
+        let mut actual: Vec<String> = split
+            .fields
+            .iter()
+            .map(|field| field.value.clone())
+            .collect();
+        actual.push(split.residual.text().to_string());
+        assert_eq!(
+            actual,
+            record[1..],
+            "row '{}' ({:?})",
+            record[0],
+            &headers[1..]
+        );
+    }
+}
+
+#[test]
+fn apply_inserts_new_columns_after_the_source_and_reports_statuses() {
+    let (output, report) = run(&demo_recipe(), &source(&demo_text("notebooks_de.csv")));
+    let header = output.lines().next().unwrap();
+    assert_eq!(
+        header,
+        "Artikelnummer;Bezeichnung;Hersteller;CPU;RAM_GB;SSD_GB;Display_Zoll;Betriebssystem;Modell;Bezeichnung_Status"
+    );
+    assert_eq!(report.rows, 160);
+    let ram = report
+        .steps
+        .iter()
+        .find(|step| step.column == "RAM_GB")
+        .unwrap();
+    assert_eq!(ram.rows_with(FieldStatus::Matched), 80);
+    assert_eq!(ram.rows_with(FieldStatus::NotMentioned), 80);
+    assert!((ram.coverage - 0.5).abs() < f64::EPSILON);
+}
+
+#[test]
+fn apply_output_is_deterministic() {
+    let input = source(&demo_text("notebooks_de.csv"));
+    assert_eq!(run(&demo_recipe(), &input).0, run(&demo_recipe(), &input).0);
+}
+
+#[test]
+fn placement_end_appends_new_columns() {
+    let mut recipe = demo_recipe();
+    recipe.output.placement = Placement::End;
+    let (output, _) = run(&recipe, &source("Bezeichnung;Artikelnummer\nHP x;1\n"));
+    assert!(output.starts_with("Bezeichnung;Artikelnummer;Hersteller"));
+}
+
+#[test]
+fn ambiguous_matches_leave_the_field_empty_by_default() {
+    let recipe = single_step_recipe(Step::ExtractValue(value_step("RAM", r"(\d+)\s?GB")));
+    let field = &split_one(&recipe, "16GB, 512GB").fields[0];
+    assert_eq!(
+        (field.value.as_str(), field.status),
+        ("", FieldStatus::Ambiguous)
+    );
+}
+
+#[test]
+fn on_multiple_options_choose_first_last_or_join() {
+    let expectations = [
+        (OnMultiple::First, "16"),
+        (OnMultiple::Last, "512"),
+        (OnMultiple::Join, "16|512"),
+    ];
+    for (on_multiple, expected) in expectations {
+        let mut step = value_step("RAM", r"(\d+)\s?GB");
+        step.on_multiple = on_multiple;
+        let recipe = single_step_recipe(Step::ExtractValue(step));
+        assert_eq!(split_one(&recipe, "16GB, 512GB").fields[0].value, expected);
+    }
+}
+
+#[test]
+fn range_resolves_ambiguity_and_reports_out_of_range() {
+    let mut step = value_step("RAM", r"(\d+)\s?GB");
+    step.range = Some(ValueRange {
+        min: 2.0,
+        max: 256.0,
+    });
+    step.missing_value = "NA".into();
+    let recipe = single_step_recipe(Step::ExtractValue(step));
+    assert_eq!(split_one(&recipe, "16GB, 512GB").fields[0].value, "16");
+    let field = &split_one(&recipe, "512GB").fields[0];
+    assert_eq!(
+        (field.value.as_str(), field.status),
+        ("NA", FieldStatus::OutOfRange)
+    );
+}
+
+#[test]
+fn range_accepts_german_decimal_commas() {
+    assert!(ValueRange { min: 0.5, max: 7.0 }.admits("3,60"));
+    assert!(!ValueRange { min: 0.5, max: 7.0 }.admits("abc"));
+}
+
+#[test]
+fn unrecognized_marks_empty_fields_whose_shape_remains_in_the_residual() {
+    let mut step = value_step("RAM", r"(\d+)\s?GB\s+RAM");
+    step.provenance.stats = Some(splitter_core::CreationStats {
+        coverage: 1.0,
+        uniqueness: 1.0,
+        signatures: vec!["#gb".into()],
+    });
+    let recipe = single_step_recipe(Step::ExtractValue(step));
+    assert_eq!(
+        split_one(&recipe, "8GB DDR4 RAM").fields[0].status,
+        FieldStatus::Unrecognized
+    );
+    assert_eq!(
+        split_one(&recipe, "Notebook").fields[0].status,
+        FieldStatus::NotMentioned
+    );
+}
+
+#[test]
+fn flags_distinguish_not_mentioned_from_explicit_absence() {
+    let mut flag = FlagExtraction::new(
+        "mit_Kuehler",
+        "Bezeichnung",
+        RuleDefinition::pattern(RuleDefinition::literal_token_pattern("Kühler"))
+            .with_unless(Some(r"(?i)\bohne\s+Kühler".into())),
+    );
+    flag.false_value = Some(String::new());
+    let recipe = single_step_recipe(Step::ExtractFlag(flag));
+    assert_eq!(split_one(&recipe, "boxed mit Kühler").fields[0].value, "1");
+    assert_eq!(split_one(&recipe, "boxed ohne Kühler").fields[0].value, "");
+    assert_eq!(split_one(&recipe, "tray").fields[0].value, "");
+    assert_eq!(
+        split_one(&recipe, "boxed ohne Kühler").residual.text(),
+        "boxed ohne Kühler"
+    );
+}
+
+#[test]
+fn residual_collapses_separators_and_keeps_decimal_commas() {
+    let recipe = single_step_recipe(Step::ExtractValue(value_step(
+        "Takt",
+        r"(\d+(?:[.,]\d+)?)\s?GHz",
+    )));
+    let split = split_one(&recipe, "Intel, 3,60GHz, Preis 3,5 / boxed");
+    assert_eq!(split.residual.text(), "Intel Preis 3,5 boxed");
+    assert!(!split.residual.is_contiguous());
+    let tail = split_one(&recipe, "ThinkPad X1 Carbon, 3,60GHz");
+    assert!(tail.residual.is_contiguous());
+}
+
+#[test]
+fn status_column_lists_fields_needing_attention() {
+    let recipe = single_step_recipe(Step::ExtractValue(value_step("RAM", r"(\d+)\s?GB")));
+    let (output, report) = run(&recipe, &source("Bezeichnung\n\"16GB, 32GB\"\n8GB\n"));
+    assert!(output.contains(";RAM:ambiguous"));
+    assert!(report.has_warnings());
+}
+
+#[test]
+fn compiled_recipe_exposes_covered_spans_for_previews() {
+    let compiled: CompiledRecipe = demo_recipe().compile(Path::new(".")).unwrap();
+    let spans = compiled.covered_spans("HP ProBook 450 G10, 16GB RAM");
+    assert!(spans.iter().any(|span| span.start == 0));
+}

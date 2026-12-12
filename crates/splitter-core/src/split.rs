@@ -1,0 +1,394 @@
+use crate::error::Result;
+use crate::normalize::{FileFingerprint, NormalizationChain, NormalizedValue};
+use crate::recipe::Recipe;
+use crate::rule::CompiledRule;
+use crate::step::{FlagExtraction, OnMultiple, Step, ValueExtraction, ValueRange};
+use crate::text::{Span, SpanRelations, TextSignature, Tokenizer};
+use serde::Serialize;
+use std::path::Path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldStatus {
+    Matched,
+    NotMentioned,
+    Ambiguous,
+    OutOfRange,
+    #[serde(rename = "unrecognized?")]
+    Unrecognized,
+    Unmapped,
+}
+
+impl FieldStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Matched => "matched",
+            Self::NotMentioned => "not_mentioned",
+            Self::Ambiguous => "ambiguous",
+            Self::OutOfRange => "out_of_range",
+            Self::Unrecognized => "unrecognized?",
+            Self::Unmapped => "unmapped",
+        }
+    }
+
+    pub fn has_value(self) -> bool {
+        matches!(self, Self::Matched | Self::Unmapped)
+    }
+
+    pub fn needs_attention(self) -> bool {
+        !matches!(self, Self::Matched | Self::NotMentioned)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldOutcome {
+    pub value: String,
+    pub status: FieldStatus,
+}
+
+impl FieldOutcome {
+    fn found(value: NormalizedValue) -> Self {
+        let status = if value.unmapped {
+            FieldStatus::Unmapped
+        } else {
+            FieldStatus::Matched
+        };
+        Self {
+            value: value.text,
+            status,
+        }
+    }
+
+    fn missing(missing_value: &str, status: FieldStatus) -> Self {
+        Self {
+            value: missing_value.to_string(),
+            status,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepExtraction {
+    pub field: Option<FieldOutcome>,
+    pub covered: Vec<Span>,
+    pub rejected_by_range: Vec<Span>,
+}
+
+impl StepExtraction {
+    fn covering(field: Option<FieldOutcome>, covered: Vec<Span>) -> Self {
+        Self {
+            field,
+            covered,
+            rejected_by_range: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct CompiledRecipe {
+    steps: Vec<CompiledStep>,
+    tokenizer: Tokenizer,
+    map_files: Vec<FileFingerprint>,
+}
+
+#[derive(Debug, Clone)]
+pub enum CompiledStep {
+    Value(CompiledValueExtraction),
+    Flag(CompiledFlagExtraction),
+    Noise(CompiledRule),
+}
+
+#[derive(Debug, Clone)]
+pub struct CompiledValueExtraction {
+    name: String,
+    rule: CompiledRule,
+    on_multiple: OnMultiple,
+    join_separator: String,
+    normalization: NormalizationChain,
+    range: Option<ValueRange>,
+    missing_value: String,
+    signatures: Vec<TextSignature>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CompiledFlagExtraction {
+    name: String,
+    rule: CompiledRule,
+    present_value: String,
+    absent_value: String,
+}
+
+impl CompiledRecipe {
+    pub fn new(recipe: &Recipe, base_dir: &Path) -> Result<Self> {
+        let steps = recipe
+            .ordered_steps()
+            .map(|(_, step)| CompiledStep::new(step, base_dir))
+            .collect::<Result<Vec<_>>>()?;
+        let map_files = steps
+            .iter()
+            .flat_map(CompiledStep::map_files)
+            .cloned()
+            .collect();
+        Ok(Self {
+            steps,
+            tokenizer: Tokenizer::default(),
+            map_files,
+        })
+    }
+
+    pub fn output_columns(&self) -> Vec<&str> {
+        self.steps
+            .iter()
+            .filter_map(CompiledStep::output_column)
+            .collect()
+    }
+
+    pub fn map_files(&self) -> &[FileFingerprint] {
+        &self.map_files
+    }
+
+    pub fn tokenizer(&self) -> &Tokenizer {
+        &self.tokenizer
+    }
+
+    pub fn covered_spans(&self, cell: &str) -> Vec<Span> {
+        self.steps
+            .iter()
+            .flat_map(|step| step.extract(cell).covered)
+            .collect()
+    }
+
+    pub fn split(&self, cell: &str) -> SplitRow {
+        let extractions: Vec<StepExtraction> =
+            self.steps.iter().map(|step| step.extract(cell)).collect();
+        let covered: Vec<Span> = extractions
+            .iter()
+            .flat_map(|extraction| extraction.covered.iter().cloned())
+            .collect();
+        let residual = Residual::of(cell, &covered, &self.tokenizer);
+        let residual_signature = TextSignature::of(residual.text());
+        let fields = self
+            .steps
+            .iter()
+            .zip(extractions)
+            .filter_map(|(step, extraction)| {
+                let field = extraction.field?;
+                let rejected_text_is_claimed = extraction
+                    .rejected_by_range
+                    .iter()
+                    .all(|span| span.lies_within_any(&covered));
+                let field = match field.status {
+                    FieldStatus::OutOfRange if rejected_text_is_claimed => FieldOutcome {
+                        status: FieldStatus::NotMentioned,
+                        ..field
+                    },
+                    _ => field,
+                };
+                Some(step.refine_with_residual(field, &residual_signature))
+            })
+            .collect();
+        SplitRow { fields, residual }
+    }
+}
+
+impl CompiledStep {
+    pub fn new(step: &Step, base_dir: &Path) -> Result<Self> {
+        Ok(match step {
+            Step::ExtractValue(step) => Self::Value(CompiledValueExtraction::new(step, base_dir)?),
+            Step::ExtractFlag(step) => Self::Flag(CompiledFlagExtraction::new(step)?),
+            Step::Ignore(step) => Self::Noise(step.rule.compile()?),
+        })
+    }
+
+    pub fn extract(&self, cell: &str) -> StepExtraction {
+        match self {
+            Self::Value(step) => step.extract(cell),
+            Self::Flag(step) => step.extract(cell),
+            Self::Noise(rule) => StepExtraction::covering(
+                None,
+                rule.find(cell)
+                    .into_iter()
+                    .map(|found| found.span)
+                    .collect(),
+            ),
+        }
+    }
+
+    fn output_column(&self) -> Option<&str> {
+        match self {
+            Self::Value(step) => Some(&step.name),
+            Self::Flag(step) => Some(&step.name),
+            Self::Noise(_) => None,
+        }
+    }
+
+    fn map_files(&self) -> &[FileFingerprint] {
+        match self {
+            Self::Value(step) => step.normalization.map_files(),
+            Self::Flag(_) | Self::Noise(_) => &[],
+        }
+    }
+
+    fn refine_with_residual(&self, field: FieldOutcome, residual: &TextSignature) -> FieldOutcome {
+        match self {
+            Self::Value(step)
+                if field.status == FieldStatus::NotMentioned
+                    && step
+                        .signatures
+                        .iter()
+                        .any(|signature| signature.occurs_in(residual)) =>
+            {
+                FieldOutcome {
+                    status: FieldStatus::Unrecognized,
+                    ..field
+                }
+            }
+            _ => field,
+        }
+    }
+}
+
+impl CompiledValueExtraction {
+    fn new(step: &ValueExtraction, base_dir: &Path) -> Result<Self> {
+        let signatures = step
+            .provenance
+            .stats
+            .iter()
+            .flat_map(|stats| stats.signatures.iter())
+            .map(TextSignature::from_stored)
+            .collect();
+        Ok(Self {
+            name: step.name.clone(),
+            rule: step.rule.compile()?,
+            on_multiple: step.on_multiple,
+            join_separator: step.join_separator().to_string(),
+            normalization: NormalizationChain::compile(&step.normalize, base_dir)?,
+            range: step.range,
+            missing_value: step.missing_value.clone(),
+            signatures,
+        })
+    }
+
+    fn extract(&self, cell: &str) -> StepExtraction {
+        let mut admitted = Vec::new();
+        let mut covered = Vec::new();
+        let mut rejected_by_range = Vec::new();
+        for found in self.rule.find(cell) {
+            let value = self.normalization.normalize(&found.value);
+            if self.range.is_some_and(|range| !range.admits(&value.text)) {
+                rejected_by_range.push(found.span);
+                continue;
+            }
+            covered.push(found.span);
+            admitted.push(value);
+        }
+        StepExtraction {
+            field: Some(self.resolve(admitted, !rejected_by_range.is_empty())),
+            covered,
+            rejected_by_range,
+        }
+    }
+
+    fn resolve(&self, mut values: Vec<NormalizedValue>, any_rejected: bool) -> FieldOutcome {
+        match (values.len(), self.on_multiple) {
+            (0, _) if any_rejected => {
+                FieldOutcome::missing(&self.missing_value, FieldStatus::OutOfRange)
+            }
+            (0, _) => FieldOutcome::missing(&self.missing_value, FieldStatus::NotMentioned),
+            (1, _) | (_, OnMultiple::First) => FieldOutcome::found(values.swap_remove(0)),
+            (_, OnMultiple::Last) => FieldOutcome::found(values.pop().expect("several values")),
+            (_, OnMultiple::Join) => FieldOutcome::found(NormalizedValue {
+                unmapped: values.iter().any(|value| value.unmapped),
+                text: values
+                    .iter()
+                    .map(|value| value.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(&self.join_separator),
+            }),
+            (_, OnMultiple::LeaveEmpty) => {
+                FieldOutcome::missing(&self.missing_value, FieldStatus::Ambiguous)
+            }
+        }
+    }
+}
+
+impl CompiledFlagExtraction {
+    fn new(step: &FlagExtraction) -> Result<Self> {
+        Ok(Self {
+            name: step.name.clone(),
+            rule: step.rule.compile()?,
+            present_value: step.present_value().to_string(),
+            absent_value: step.absent_value().to_string(),
+        })
+    }
+
+    fn extract(&self, cell: &str) -> StepExtraction {
+        let covered: Vec<Span> = self
+            .rule
+            .find(cell)
+            .into_iter()
+            .map(|found| found.span)
+            .collect();
+        let field = if covered.is_empty() {
+            FieldOutcome::missing(&self.absent_value, FieldStatus::NotMentioned)
+        } else {
+            FieldOutcome {
+                value: self.present_value.clone(),
+                status: FieldStatus::Matched,
+            }
+        };
+        StepExtraction::covering(Some(field), covered)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitRow {
+    pub fields: Vec<FieldOutcome>,
+    pub residual: Residual,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Residual {
+    text: String,
+    contiguous: bool,
+}
+
+impl Residual {
+    pub fn of(cell: &str, covered: &[Span], tokenizer: &Tokenizer) -> Self {
+        let mut text = String::new();
+        let mut gap_pending = false;
+        let mut kept: Option<Span> = None;
+        for (index, character) in cell.char_indices() {
+            let is_covered = covered.iter().any(|span| span.contains(&index));
+            if is_covered || tokenizer.is_separator_at(cell, index) {
+                gap_pending = true;
+                continue;
+            }
+            if gap_pending && !text.is_empty() {
+                text.push(' ');
+            }
+            gap_pending = false;
+            text.push(character);
+            let end = index + character.len_utf8();
+            kept = Some(kept.map_or(index..end, |span| span.start..end));
+        }
+        let contiguous = kept.is_some_and(|kept| {
+            !covered
+                .iter()
+                .any(|span| span.start < kept.end && kept.start < span.end)
+        });
+        Self { text, contiguous }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    pub fn is_contiguous(&self) -> bool {
+        self.contiguous
+    }
+}

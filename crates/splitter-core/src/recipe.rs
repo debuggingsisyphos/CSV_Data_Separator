@@ -1,0 +1,344 @@
+use crate::csv_source::{CsvDialect, TextEncoding};
+use crate::error::{Result, SplitterError};
+use crate::identity::{ProposalId, RecipeId, StepId, now_timestamp};
+use crate::rule::RuleDefinition;
+use crate::split::CompiledRecipe;
+use crate::step::{ProposalKind, Step};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use toml_edit::{DocumentMut, Item, Value};
+
+pub const RECIPE_FORMAT_VERSION: u32 = 1;
+pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
+const RESIDUAL_SUFFIX: &str = "_Rest";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recipe {
+    pub format_version: u32,
+    pub engine_version: String,
+    pub id: RecipeId,
+    pub name: String,
+    pub created: String,
+    pub order: Vec<StepId>,
+    pub input: InputSettings,
+    pub output: OutputSettings,
+    #[serde(default)]
+    pub steps: BTreeMap<StepId, Step>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub declined: BTreeMap<ProposalId, DeclinedProposal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputSettings {
+    pub column: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_column: Option<String>,
+    pub delimiter: char,
+    pub encoding: TextEncoding,
+    #[serde(default = "has_header_by_default")]
+    pub has_header: bool,
+}
+
+fn has_header_by_default() -> bool {
+    true
+}
+
+impl InputSettings {
+    pub fn new(column: &str, key_column: Option<String>, dialect: CsvDialect) -> Self {
+        Self {
+            column: column.to_string(),
+            key_column,
+            delimiter: dialect.delimiter as char,
+            encoding: dialect.encoding,
+            has_header: true,
+        }
+    }
+
+    pub fn dialect(&self) -> CsvDialect {
+        CsvDialect {
+            delimiter: self.delimiter as u8,
+            encoding: self.encoding,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputSettings {
+    #[serde(default)]
+    pub placement: Placement,
+    pub residual_column: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Placement {
+    #[default]
+    AfterSource,
+    End,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeclinedProposal {
+    pub kind: ProposalKind,
+    #[serde(flatten)]
+    pub rule: RuleDefinition,
+    pub by: String,
+    pub at: String,
+}
+
+impl Recipe {
+    pub fn new(name: &str, input: InputSettings) -> Self {
+        let residual_column = format!("{}{RESIDUAL_SUFFIX}", input.column);
+        Self {
+            format_version: RECIPE_FORMAT_VERSION,
+            engine_version: ENGINE_VERSION.to_string(),
+            id: RecipeId::generate(),
+            name: name.to_string(),
+            created: now_timestamp(),
+            order: Vec::new(),
+            input,
+            output: OutputSettings {
+                placement: Placement::default(),
+                residual_column,
+            },
+            steps: BTreeMap::new(),
+            declined: BTreeMap::new(),
+        }
+    }
+
+    pub fn load(path: &Path) -> Result<Self> {
+        let text = std::fs::read_to_string(path).map_err(|error| SplitterError::io(path, error))?;
+        Self::from_toml(&text, path)
+    }
+
+    pub fn from_toml(text: &str, origin: &Path) -> Result<Self> {
+        let table: toml::Table =
+            toml::from_str(text).map_err(|error| SplitterError::parse(origin, error))?;
+        let table = RecipeMigration::upgrade(table)?;
+        RecipeMigration::check_step_keys(&table)?;
+        let recipe: Self = table
+            .try_into()
+            .map_err(|error| SplitterError::parse(origin, error))?;
+        recipe.validate_structure()?;
+        Ok(recipe)
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(directory) = path.parent() {
+            std::fs::create_dir_all(directory)
+                .map_err(|error| SplitterError::io(directory, error))?;
+        }
+        std::fs::write(path, self.to_toml()).map_err(|error| SplitterError::io(path, error))
+    }
+
+    pub fn to_toml(&self) -> String {
+        let plain = toml::to_string_pretty(self).expect("a recipe always serializes to TOML");
+        CompactLayout::apply(&plain)
+    }
+
+    pub fn ordered_steps(&self) -> impl Iterator<Item = (&StepId, &Step)> {
+        self.order
+            .iter()
+            .filter_map(|id| self.steps.get(id).map(|step| (id, step)))
+    }
+
+    pub fn add_step(&mut self, step: Step) -> StepId {
+        let id = StepId::generate();
+        self.steps.insert(id.clone(), step);
+        self.order.push(id.clone());
+        id
+    }
+
+    pub fn output_columns(&self) -> Vec<&str> {
+        self.ordered_steps()
+            .filter_map(|(_, step)| step.output_column())
+            .collect()
+    }
+
+    pub fn decline(&mut self, id: ProposalId, declined: DeclinedProposal) {
+        self.declined.insert(id, declined);
+    }
+
+    pub fn is_declined(&self, id: &ProposalId) -> bool {
+        self.declined.contains_key(id)
+    }
+
+    pub fn compile(&self, base_dir: &Path) -> Result<CompiledRecipe> {
+        self.validate_structure()?;
+        CompiledRecipe::new(self, base_dir)
+    }
+
+    pub fn validate_structure(&self) -> Result<()> {
+        let ordered: BTreeSet<&StepId> = self.order.iter().collect();
+        let stored: BTreeSet<&StepId> = self.steps.keys().collect();
+        if ordered.len() != self.order.len() || ordered != stored {
+            return Err(invalid("`order` must list every step exactly once"));
+        }
+        let mut names = BTreeSet::new();
+        for (id, step) in self.ordered_steps() {
+            if step.source() != self.input.column {
+                return Err(invalid(&format!(
+                    "step {id} reads column '{}', but the recipe's input column is '{}'",
+                    step.source(),
+                    self.input.column
+                )));
+            }
+            if matches!(step, Step::ExtractFlag(_) | Step::Ignore(_))
+                && step.rule().values.is_some()
+            {
+                return Err(invalid(&format!(
+                    "step {id}: `values` is only allowed on extract_value steps"
+                )));
+            }
+            if let Some(name) = step.output_column() {
+                if name.trim().is_empty() {
+                    return Err(invalid(&format!("step {id} has an empty name")));
+                }
+                if !names.insert(name) || name == self.output.residual_column {
+                    return Err(invalid(&format!(
+                        "the output column '{name}' is defined twice"
+                    )));
+                }
+            }
+        }
+        if self.output.residual_column.trim().is_empty() {
+            return Err(invalid("the residual column needs a name"));
+        }
+        Ok(())
+    }
+
+    pub fn validate_against(&self, headers: &[String]) -> Result<()> {
+        let has_header = |name: &str| headers.iter().any(|header| header == name);
+        if !has_header(&self.input.column) {
+            return Err(SplitterError::MissingColumn(self.input.column.clone()));
+        }
+        if let Some(key) = &self.input.key_column {
+            if !has_header(key) {
+                return Err(SplitterError::MissingColumn(key.clone()));
+            }
+        }
+        let new_columns = self
+            .output_columns()
+            .into_iter()
+            .chain([self.output.residual_column.as_str()]);
+        for name in new_columns {
+            if has_header(name) {
+                return Err(invalid(&format!(
+                    "the output column '{name}' already exists in the input"
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn invalid(message: &str) -> SplitterError {
+    SplitterError::InvalidRecipe(message.to_string())
+}
+
+struct RecipeMigration;
+
+impl RecipeMigration {
+    const FORMAT_VERSION_KEY: &'static str = "format_version";
+    const OLDEST_SUPPORTED_VERSION: u32 = 1;
+
+    fn upgrade(table: toml::Table) -> Result<toml::Table> {
+        let found = table
+            .get(Self::FORMAT_VERSION_KEY)
+            .and_then(toml::Value::as_integer)
+            .and_then(|version| u32::try_from(version).ok())
+            .ok_or_else(|| invalid("`format_version` is missing or not a number"))?;
+        if found > RECIPE_FORMAT_VERSION {
+            return Err(SplitterError::UnsupportedFormat {
+                found,
+                supported: RECIPE_FORMAT_VERSION,
+            });
+        }
+        if found < Self::OLDEST_SUPPORTED_VERSION {
+            return Err(invalid(&format!("format version {found} is not supported")));
+        }
+        Ok(table)
+    }
+
+    fn check_step_keys(table: &toml::Table) -> Result<()> {
+        let Some(steps) = table.get("steps").and_then(toml::Value::as_table) else {
+            return Ok(());
+        };
+        for (id, step) in steps {
+            let Some(step) = step.as_table() else {
+                continue;
+            };
+            let step_type = step
+                .get("type")
+                .and_then(toml::Value::as_str)
+                .unwrap_or_default();
+            if let Some(unknown) = step.keys().find(|key| !Step::is_known_key(step_type, key)) {
+                return Err(invalid(&format!(
+                    "step {id}: unknown key `{unknown}` for a step of type '{step_type}'"
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+struct CompactLayout;
+
+impl CompactLayout {
+    const INLINE_KEYS: [&'static str; 3] = ["range", "origin", "stats"];
+    const LIST_KEY: &'static str = "normalize";
+    const LIST_INDENT: &'static str = "\n    ";
+    const KEY_SUFFIX: &'static str = " ";
+
+    fn apply(plain: &str) -> String {
+        let mut document: DocumentMut = plain.parse().expect("serialized recipes are valid TOML");
+        if let Some(steps) = document.get_mut("steps").and_then(Item::as_table_mut) {
+            for (_, step) in steps.iter_mut() {
+                if let Some(step) = step.as_table_mut() {
+                    for key in Self::INLINE_KEYS {
+                        if let Some(item) = step.get_mut(key) {
+                            Self::inline_table(item);
+                        }
+                    }
+                    if let Some(item) = step.get_mut(Self::LIST_KEY) {
+                        Self::inline_list(item);
+                    }
+                    Self::space_before_equals(step);
+                }
+            }
+        }
+        document.to_string()
+    }
+
+    fn space_before_equals(step: &mut toml_edit::Table) {
+        let keys: Vec<String> = step.iter().map(|(key, _)| key.to_string()).collect();
+        for key in keys {
+            if let Some(mut key) = step.key_mut(&key) {
+                key.leaf_decor_mut().set_suffix(Self::KEY_SUFFIX);
+            }
+        }
+    }
+
+    fn inline_table(item: &mut Item) {
+        if let Item::Table(table) = std::mem::take(item) {
+            *item = Item::Value(Value::InlineTable(table.into_inline_table()));
+        }
+    }
+
+    fn inline_list(item: &mut Item) {
+        let Item::ArrayOfTables(tables) = std::mem::take(item) else {
+            return;
+        };
+        let mut list = tables.into_array();
+        for entry in list.iter_mut() {
+            entry.decor_mut().set_prefix(Self::LIST_INDENT);
+        }
+        list.set_trailing("\n");
+        list.set_trailing_comma(true);
+        *item = Item::Value(Value::Array(list));
+    }
+}
