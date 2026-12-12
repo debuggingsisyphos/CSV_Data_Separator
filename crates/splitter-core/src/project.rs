@@ -104,13 +104,20 @@ pub struct ProposalSettings {
     pub ask_missing_value: bool,
 }
 
+impl ProposalSettings {
+    const DEFAULT_SAMPLE_SIZE: usize = 20_000;
+    const DEFAULT_MIN_COVERAGE: f64 = 0.02;
+    const DEFAULT_FLAG_MIN: f64 = 0.02;
+    const DEFAULT_FLAG_MAX: f64 = 0.98;
+}
+
 impl Default for ProposalSettings {
     fn default() -> Self {
         Self {
-            sample_size: 20_000,
-            min_coverage: 0.02,
-            flag_min: 0.02,
-            flag_max: 0.98,
+            sample_size: Self::DEFAULT_SAMPLE_SIZE,
+            min_coverage: Self::DEFAULT_MIN_COVERAGE,
+            flag_min: Self::DEFAULT_FLAG_MIN,
+            flag_max: Self::DEFAULT_FLAG_MAX,
             missing_value: String::new(),
             ask_missing_value: false,
         }
@@ -123,10 +130,14 @@ pub struct ApplySettings {
     pub drift_tolerance: f64,
 }
 
+impl ApplySettings {
+    const DEFAULT_DRIFT_TOLERANCE: f64 = 0.05;
+}
+
 impl Default for ApplySettings {
     fn default() -> Self {
         Self {
-            drift_tolerance: 0.05,
+            drift_tolerance: Self::DEFAULT_DRIFT_TOLERANCE,
         }
     }
 }

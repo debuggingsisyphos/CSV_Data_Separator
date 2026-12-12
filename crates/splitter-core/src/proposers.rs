@@ -71,7 +71,6 @@ impl<'a> DistinctValues<'a> {
 }
 
 pub trait Proposer: Send + Sync {
-    fn name(&self) -> &'static str;
     fn propose(&self, context: &ProposalContext) -> Vec<Candidate>;
 }
 
@@ -225,10 +224,6 @@ impl ShapeProposer {
 }
 
 impl Proposer for ShapeProposer {
-    fn name(&self) -> &'static str {
-        Self::NAME
-    }
-
     fn propose(&self, context: &ProposalContext) -> Vec<Candidate> {
         let min_support = context.sample.min_support();
         let groups = Self::collect_groups(context);
@@ -336,10 +331,6 @@ impl LiteralProposer {
 }
 
 impl Proposer for LiteralProposer {
-    fn name(&self) -> &'static str {
-        Self::NAME
-    }
-
     fn propose(&self, context: &ProposalContext) -> Vec<Candidate> {
         let literals = context.literals();
         literals
@@ -419,10 +410,6 @@ impl CategoryProposer {
 }
 
 impl Proposer for CategoryProposer {
-    fn name(&self) -> &'static str {
-        Self::NAME
-    }
-
     fn propose(&self, context: &ProposalContext) -> Vec<Candidate> {
         let literals = context.literals();
         Self::group(literals, context)

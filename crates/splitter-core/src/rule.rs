@@ -65,28 +65,24 @@ impl RuleDefinition {
     }
 
     pub fn effective_pattern(&self) -> Result<String> {
+        Ok(self.pattern_and_vocabulary()?.0)
+    }
+
+    fn pattern_and_vocabulary(&self) -> Result<(String, Option<Vocabulary>)> {
         match (&self.pattern, &self.values) {
-            (Some(pattern), _) => Ok(pattern.clone()),
-            (None, Some(values)) => Ok(Vocabulary::new(values)?.pattern()),
-            (None, None) => Err(SplitterError::InvalidRecipe(
+            (Some(pattern), None) => Ok((pattern.clone(), None)),
+            (None, Some(values)) => {
+                let vocabulary = Vocabulary::new(values)?;
+                Ok((vocabulary.pattern(), Some(vocabulary)))
+            }
+            _ => Err(SplitterError::InvalidRecipe(
                 "a rule needs exactly one of `pattern` or `values`".to_string(),
             )),
         }
     }
 
     pub fn compile(&self) -> Result<CompiledRule> {
-        let (pattern, vocabulary) = match (&self.pattern, &self.values) {
-            (Some(pattern), None) => (pattern.clone(), None),
-            (None, Some(values)) => {
-                let vocabulary = Vocabulary::new(values)?;
-                (vocabulary.pattern(), Some(vocabulary))
-            }
-            _ => {
-                return Err(SplitterError::InvalidRecipe(
-                    "a rule needs exactly one of `pattern` or `values`".to_string(),
-                ));
-            }
-        };
+        let (pattern, vocabulary) = self.pattern_and_vocabulary()?;
         let regex = compile_regex(&pattern)?;
         let exclusion = self.unless.as_deref().map(compile_regex).transpose()?;
         let value_group = self

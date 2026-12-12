@@ -4,7 +4,7 @@ use crate::proposal::{PatternStats, Proposal, RowSpans};
 use crate::recipe::DeclinedProposal;
 use crate::rule::RuleDefinition;
 use crate::step::{
-    OnMultiple, Origin, ProposalKind, Provenance, Step, ValueExtraction, ValueRange,
+    OnMultiple, Origin, ProposalKind, Provenance, Step, StepKind, ValueExtraction, ValueRange,
 };
 use crate::working_sample::WorkingSample;
 
@@ -31,6 +31,10 @@ impl ProposalDraft {
 
     pub fn kind(&self) -> ProposalKind {
         self.proposal.candidate.kind
+    }
+
+    pub fn extracts_values(&self) -> bool {
+        self.step.kind() == StepKind::ExtractValue
     }
 
     pub fn rank(&self) -> usize {

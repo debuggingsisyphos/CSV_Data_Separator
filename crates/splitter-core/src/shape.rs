@@ -1,3 +1,4 @@
+use crate::proposal::RowTally;
 use crate::text::{Run, RunKind, Token};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -127,11 +128,9 @@ impl<'a> Spellings<'a> {
         if !self.counts.contains_key(folded) {
             self.counts.insert(folded.to_string(), BTreeMap::new());
         }
-        let spellings = self
-            .counts
-            .get_mut(folded)
-            .expect("the entry for this folded text exists");
-        *spellings.entry(spelling).or_default() += 1;
+        if let Some(spellings) = self.counts.get_mut(folded) {
+            *spellings.entry(spelling).or_default() += 1;
+        }
     }
 
     pub fn canonical(&self, folded: &str) -> Option<String> {
@@ -152,29 +151,24 @@ pub struct Anchors {
 impl Anchors {
     pub fn collect(rows: &[Vec<Token>], min_support: usize) -> Self {
         let mut spellings = Spellings::default();
-        let mut row_counts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut rows_by_word = RowTally::default();
         for tokens in rows {
-            let mut seen_in_row = BTreeSet::new();
-            for token in tokens {
-                for run in Run::scan(&token.text) {
-                    if run.kind == RunKind::Letters {
-                        let folded = run.text.to_lowercase();
-                        spellings.add(&folded, run.text);
-                        seen_in_row.insert(folded);
-                    }
-                }
-            }
-            for folded in seen_in_row {
-                *row_counts.entry(folded).or_default() += 1;
-            }
+            let words: Vec<String> = tokens
+                .iter()
+                .flat_map(|token| Run::scan(&token.text))
+                .filter(|run| run.kind == RunKind::Letters)
+                .map(|run| {
+                    let folded = run.text.to_lowercase();
+                    spellings.add(&folded, run.text);
+                    folded
+                })
+                .collect();
+            rows_by_word.count_row(words.iter().map(String::as_str));
         }
-        let canonical_by_folded = row_counts
-            .into_iter()
+        let canonical_by_folded = rows_by_word
+            .counts()
             .filter(|&(_, rows)| rows >= min_support)
-            .filter_map(|(folded, _)| {
-                let canonical = spellings.canonical(&folded)?;
-                Some((folded, canonical))
-            })
+            .filter_map(|(folded, _)| Some((folded.to_string(), spellings.canonical(folded)?)))
             .collect();
         Self {
             canonical_by_folded,

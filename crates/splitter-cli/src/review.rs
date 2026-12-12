@@ -27,80 +27,44 @@ pub enum Action {
     Quit,
 }
 
+type KeyBinding = (Action, char, &'static str);
+
 impl Action {
-    const ALL: [Action; 17] = [
-        Self::Accept,
-        Self::Ignore,
-        Self::HardDecline,
-        Self::SoftDecline,
-        Self::Skip,
-        Self::EditPattern,
-        Self::Manual,
-        Self::NextAlternative,
-        Self::Unless,
-        Self::Vocabulary,
-        Self::Range,
-        Self::OnMultiple,
-        Self::DiscardEdits,
-        Self::Preview,
-        Self::Undo,
-        Self::NameResidual,
-        Self::Quit,
+    const KEY_BINDINGS: [KeyBinding; 17] = [
+        (Self::Accept, 'a', messages::ACTION_ACCEPT),
+        (Self::Ignore, 'i', messages::ACTION_IGNORE),
+        (Self::HardDecline, 'x', messages::ACTION_HARD_DECLINE),
+        (Self::SoftDecline, 'd', messages::ACTION_SOFT_DECLINE),
+        (Self::Skip, 's', messages::ACTION_SKIP),
+        (Self::EditPattern, 'e', messages::ACTION_EDIT_PATTERN),
+        (Self::Manual, 'm', messages::ACTION_MANUAL),
+        (
+            Self::NextAlternative,
+            'n',
+            messages::ACTION_NEXT_ALTERNATIVE,
+        ),
+        (Self::Unless, 'w', messages::ACTION_UNLESS),
+        (Self::Vocabulary, 'v', messages::ACTION_VOCABULARY),
+        (Self::Range, 'g', messages::ACTION_RANGE),
+        (Self::OnMultiple, 'o', messages::ACTION_ON_MULTIPLE),
+        (Self::DiscardEdits, 'z', messages::ACTION_DISCARD_EDITS),
+        (Self::Preview, 'p', messages::ACTION_PREVIEW),
+        (Self::Undo, 'u', messages::ACTION_UNDO),
+        (Self::NameResidual, 'r', messages::ACTION_NAME_RESIDUAL),
+        (Self::Quit, 'q', messages::ACTION_QUIT),
     ];
     const MENU_ITEMS_PER_LINE: usize = 7;
 
-    fn key(self) -> char {
-        match self {
-            Self::Accept => 'a',
-            Self::Ignore => 'i',
-            Self::HardDecline => 'x',
-            Self::SoftDecline => 'd',
-            Self::Skip => 's',
-            Self::EditPattern => 'e',
-            Self::Manual => 'm',
-            Self::NextAlternative => 'n',
-            Self::Unless => 'w',
-            Self::Vocabulary => 'v',
-            Self::Range => 'g',
-            Self::OnMultiple => 'o',
-            Self::DiscardEdits => 'z',
-            Self::Preview => 'p',
-            Self::Undo => 'u',
-            Self::NameResidual => 'r',
-            Self::Quit => 'q',
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Accept => messages::ACTION_ACCEPT,
-            Self::Ignore => messages::ACTION_IGNORE,
-            Self::HardDecline => messages::ACTION_HARD_DECLINE,
-            Self::SoftDecline => messages::ACTION_SOFT_DECLINE,
-            Self::Skip => messages::ACTION_SKIP,
-            Self::EditPattern => messages::ACTION_EDIT_PATTERN,
-            Self::Manual => messages::ACTION_MANUAL,
-            Self::NextAlternative => messages::ACTION_NEXT_ALTERNATIVE,
-            Self::Unless => messages::ACTION_UNLESS,
-            Self::Vocabulary => messages::ACTION_VOCABULARY,
-            Self::Range => messages::ACTION_RANGE,
-            Self::OnMultiple => messages::ACTION_ON_MULTIPLE,
-            Self::DiscardEdits => messages::ACTION_DISCARD_EDITS,
-            Self::Preview => messages::ACTION_PREVIEW,
-            Self::Undo => messages::ACTION_UNDO,
-            Self::NameResidual => messages::ACTION_NAME_RESIDUAL,
-            Self::Quit => messages::ACTION_QUIT,
-        }
-    }
-
     fn from_key(key: char) -> Option<Self> {
         let key = key.to_ascii_lowercase();
-        Self::ALL.into_iter().find(|action| action.key() == key)
+        Self::KEY_BINDINGS
+            .into_iter()
+            .find(|&(_, bound, _)| bound == key)
+            .map(|(action, _, _)| action)
     }
 
     fn is_available(self, session: &ReviewSession) -> bool {
         let draft = session.current();
-        let extracts_values = draft.is_some_and(|draft| draft.kind() != ProposalKind::Flag);
         match self {
             Self::Accept
             | Self::Ignore
@@ -111,7 +75,7 @@ impl Action {
             | Self::Unless => draft.is_some(),
             Self::NextAlternative => !session.alternatives().is_empty(),
             Self::Vocabulary => draft.is_some_and(|draft| draft.kind() == ProposalKind::Category),
-            Self::Range | Self::OnMultiple => extracts_values,
+            Self::Range | Self::OnMultiple => draft.is_some_and(ProposalDraft::extracts_values),
             Self::DiscardEdits => draft.is_some_and(ProposalDraft::is_edited),
             Self::Undo => session.can_undo(),
             Self::Manual | Self::Preview | Self::NameResidual | Self::Quit => true,
@@ -119,10 +83,10 @@ impl Action {
     }
 
     fn menu(session: &ReviewSession) -> String {
-        let items: Vec<String> = Self::ALL
+        let items: Vec<String> = Self::KEY_BINDINGS
             .into_iter()
-            .filter(|action| action.is_available(session))
-            .map(|action| format!("[{}] {}", style(action.key()).bold(), action.label()))
+            .filter(|(action, _, _)| action.is_available(session))
+            .map(|(_, key, label)| format!("[{}] {label}", style(key).bold()))
             .collect();
         items
             .chunks(Self::MENU_ITEMS_PER_LINE)
@@ -215,7 +179,7 @@ impl ReviewLoop {
         let extracts_values = self
             .session
             .current()
-            .is_some_and(|draft| draft.kind() != ProposalKind::Flag);
+            .is_some_and(ProposalDraft::extracts_values);
         if extracts_values && self.session.settings().ask_missing_value {
             let missing_value = self.terminal.line(messages::PROMPT_MISSING_VALUE)?;
             self.session.set_missing_value(&missing_value)?;

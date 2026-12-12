@@ -144,6 +144,12 @@ pub struct SourceProfile {
     pub columns: Vec<ColumnProfile>,
 }
 
+impl SourceProfile {
+    pub fn filled_share(&self, column: &ColumnProfile) -> f64 {
+        crate::share(column.filled_rows, self.rows)
+    }
+}
+
 impl CsvSource {
     pub fn open(path: &Path, preferred_delimiter: u8, overrides: DialectOverrides) -> Result<Self> {
         let bytes = std::fs::read(path).map_err(|error| SplitterError::io(path, error))?;

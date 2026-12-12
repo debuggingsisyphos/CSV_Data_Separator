@@ -11,6 +11,7 @@ use crate::split::CompiledStep;
 use crate::step::{CreationStats, ProposalKind, Step};
 use crate::text::{Span, SpanRelations, TextSignature, Token, Tokenizer};
 use rayon::prelude::*;
+use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -127,22 +128,11 @@ impl AnalyzedSample {
     }
 
     pub fn top_tokens(&self, limit: usize) -> Vec<ValueCount> {
-        let mut rows_by_token: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut tally = RowTally::default();
         for tokens in &self.tokens {
-            let distinct: BTreeSet<&str> = tokens
-                .iter()
-                .map(|analyzed| analyzed.token.text.as_str())
-                .collect();
-            for token in distinct {
-                *rows_by_token.entry(token).or_default() += 1;
-            }
+            tally.count_row(tokens.iter().map(|analyzed| analyzed.token.text.as_str()));
         }
-        ValueCount::top(
-            rows_by_token
-                .into_iter()
-                .map(|(value, rows)| (value.to_string(), rows)),
-            limit,
-        )
+        tally.top(limit)
     }
 
     pub fn average_tokens(&self) -> f64 {
@@ -169,30 +159,75 @@ impl Candidate {
     }
 
     pub fn provisional_step(&self, source: &str, missing_value: &str) -> Step {
-        let mut step = Step::with_rule(self.kind.step_kind(), "", source, self.rule.clone());
-        if let Some(extraction) = step.value_extraction_mut() {
-            extraction.missing_value = missing_value.to_string();
-        }
-        step
+        Step::with_rule(self.kind.step_kind(), "", source, self.rule.clone())
+            .with_missing_value(missing_value)
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ValueCount {
     pub value: String,
     pub rows: usize,
 }
 
-impl ValueCount {
-    pub fn top(counts: impl Iterator<Item = (String, usize)>, limit: usize) -> Vec<Self> {
-        let mut counts: Vec<Self> = counts.map(|(value, rows)| Self { value, rows }).collect();
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RowTally {
+    rows_by_value: BTreeMap<String, usize>,
+}
+
+impl RowTally {
+    pub fn count(&mut self, value: &str) {
+        match self.rows_by_value.get_mut(value) {
+            Some(rows) => *rows += 1,
+            None => {
+                self.rows_by_value.insert(value.to_string(), 1);
+            }
+        }
+    }
+
+    pub fn count_row<'v>(&mut self, values: impl IntoIterator<Item = &'v str>) {
+        let distinct: BTreeSet<&str> = values.into_iter().collect();
+        for value in distinct {
+            self.count(value);
+        }
+    }
+
+    pub fn distinct(&self) -> usize {
+        self.rows_by_value.len()
+    }
+
+    pub fn counts(&self) -> impl Iterator<Item = (&str, usize)> {
+        self.rows_by_value
+            .iter()
+            .map(|(value, rows)| (value.as_str(), *rows))
+    }
+
+    pub fn most_frequent(&self) -> usize {
+        self.rows_by_value
+            .values()
+            .copied()
+            .max()
+            .unwrap_or_default()
+    }
+
+    pub fn top(self, limit: usize) -> Vec<ValueCount> {
+        let mut ranked = self.ranked();
+        ranked.truncate(limit);
+        ranked
+    }
+
+    pub fn ranked(self) -> Vec<ValueCount> {
+        let mut counts: Vec<ValueCount> = self
+            .rows_by_value
+            .into_iter()
+            .map(|(value, rows)| ValueCount { value, rows })
+            .collect();
         counts.sort_by(|first, second| {
             second
                 .rows
                 .cmp(&first.rows)
                 .then_with(|| first.value.cmp(&second.value))
         });
-        counts.truncate(limit);
         counts
     }
 }
@@ -268,8 +303,8 @@ impl MatchTable {
     pub fn measure(&self, cells: &[String], covered: &[Vec<Span>]) -> (PatternStats, RowSpans) {
         let mut stats = PatternStats::default();
         let mut spans = RowSpans::new();
-        let mut value_rows: BTreeMap<String, usize> = BTreeMap::new();
-        let mut signatures: BTreeMap<String, usize> = BTreeMap::new();
+        let mut values = RowTally::default();
+        let mut signatures = RowTally::default();
         let mut rows_with_new_values = Vec::new();
         let mut rows_with_repeated_values = Vec::new();
         let mut example_values = BTreeSet::new();
@@ -288,16 +323,9 @@ impl MatchTable {
             if open.len() > 1 {
                 stats.ambiguous_rows += 1;
             }
-            let row_values: BTreeSet<&str> =
-                open.iter().map(|found| found.value.as_str()).collect();
-            for value in row_values {
-                *value_rows.entry(value.to_string()).or_default() += 1;
-            }
+            values.count_row(open.iter().map(|found| found.value.as_str()));
             for found in &open {
-                let signature = TextSignature::of(&cells[row][found.span.clone()]);
-                *signatures
-                    .entry(signature.as_str().to_string())
-                    .or_default() += 1;
+                signatures.count(TextSignature::of(&cells[row][found.span.clone()]).as_str());
                 spans.push((row, found.span.clone()));
             }
             if example_values.insert(open[0].value.clone()) {
@@ -317,9 +345,10 @@ impl MatchTable {
             stats.matched_rows - stats.ambiguous_rows,
             stats.matched_rows,
         );
-        stats.distinct_values = value_rows.len();
-        stats.top_values = ValueCount::top(value_rows.into_iter(), TOP_VALUES);
-        stats.signatures = ValueCount::top(signatures.into_iter(), STORED_SIGNATURES)
+        stats.distinct_values = values.distinct();
+        stats.top_values = values.top(TOP_VALUES);
+        stats.signatures = signatures
+            .top(STORED_SIGNATURES)
             .into_iter()
             .map(|count| count.value)
             .collect();
@@ -327,18 +356,16 @@ impl MatchTable {
     }
 
     pub fn value_counts(&self, covered: &[Vec<Span>]) -> Vec<ValueCount> {
-        let mut value_rows: BTreeMap<String, usize> = BTreeMap::new();
+        let mut values = RowTally::default();
         for (row, matches) in self.rows.iter().enumerate() {
-            let row_values: BTreeSet<&str> = matches
-                .open(&covered[row])
-                .into_iter()
-                .map(|found| found.value.as_str())
-                .collect();
-            for value in row_values {
-                *value_rows.entry(value.to_string()).or_default() += 1;
-            }
+            values.count_row(
+                matches
+                    .open(&covered[row])
+                    .into_iter()
+                    .map(|found| found.value.as_str()),
+            );
         }
-        ValueCount::top(value_rows.into_iter(), usize::MAX)
+        values.ranked()
     }
 
     fn example(&self, row: usize, cell: &str, covered: &[Span]) -> Example {

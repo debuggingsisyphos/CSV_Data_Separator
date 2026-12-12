@@ -1,7 +1,7 @@
 use crate::csv_source::CsvSource;
 use crate::error::{Result, SplitterError};
 use crate::recipe::Recipe;
-use crate::split::CompiledRecipe;
+use crate::split::{CompiledRecipe, SplitRow};
 use serde::Serialize;
 
 const FIRST_DATA_LINE: usize = 2;
@@ -80,11 +80,9 @@ impl GoldStandard {
             let split = compiled.split(&row.original);
             let mut row_is_correct = true;
             for (index, expected) in row.expected.iter().enumerate() {
-                let actual = match &produced[index] {
-                    Some(ProducedColumn::Field(position)) => split.fields[*position].value.as_str(),
-                    Some(ProducedColumn::Residual) => split.residual.text(),
-                    None => "",
-                };
+                let actual = produced[index]
+                    .as_ref()
+                    .map_or("", |column| column.value_in(&split));
                 if actual.trim() == expected.trim() {
                     correct_per_column[index] += 1;
                     continue;
@@ -140,6 +138,13 @@ impl ProducedColumn {
             .iter()
             .position(|name| *name == column)
             .map(Self::Field)
+    }
+
+    fn value_in<'a>(&self, split: &'a SplitRow) -> &'a str {
+        match self {
+            Self::Field(position) => &split.fields[*position].value,
+            Self::Residual => split.residual.text(),
+        }
     }
 }
 

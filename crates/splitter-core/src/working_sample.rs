@@ -1,7 +1,7 @@
 use crate::error::Result;
 use crate::identity::ProposalId;
 use crate::proposal::{
-    AnalyzedSample, PatternStats, Proposal, ProposalEngine, RowSpans, ValueCount,
+    AnalyzedSample, PatternStats, Proposal, ProposalEngine, RowSpans, RowTally, ValueCount,
 };
 use crate::recipe::Recipe;
 use crate::split::{CompiledRecipe, CompiledStep, Residual};
@@ -84,22 +84,13 @@ impl WorkingSample {
     }
 
     pub fn residual_summary(&self) -> ResidualSummary {
-        let mut rows_by_token: BTreeMap<String, usize> = BTreeMap::new();
+        let mut tokens = RowTally::default();
         for residual in &self.residuals {
-            let tokens: BTreeSet<String> = self
-                .compiled
-                .tokenizer()
-                .tokenize(residual.text())
-                .into_iter()
-                .map(|token| token.text)
-                .collect();
-            for token in tokens {
-                *rows_by_token.entry(token).or_default() += 1;
-            }
+            residual.count_tokens(&mut tokens, self.compiled.tokenizer());
         }
         ResidualSummary {
             non_empty_share: self.non_empty_residual_share(),
-            top_tokens: ValueCount::top(rows_by_token.into_iter(), Self::TOP_RESIDUAL_TOKENS),
+            top_tokens: tokens.top(Self::TOP_RESIDUAL_TOKENS),
         }
     }
 
@@ -198,11 +189,10 @@ impl ResidualHint {
             .iter()
             .filter(|residual| residual.is_contiguous())
             .count();
-        let mut rows_by_text: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut texts = RowTally::default();
         for residual in &non_empty {
-            *rows_by_text.entry(residual.text()).or_default() += 1;
+            texts.count(residual.text());
         }
-        let most_frequent = rows_by_text.values().copied().max().unwrap_or_default();
         let mut seen = BTreeSet::new();
         let examples = non_empty
             .iter()
@@ -214,7 +204,7 @@ impl ResidualHint {
         let hint = Self {
             non_empty_share: crate::share(non_empty.len(), residuals.len()),
             contiguous_share: crate::share(contiguous, non_empty.len()),
-            dominant_share: crate::share(most_frequent, non_empty.len()),
+            dominant_share: crate::share(texts.most_frequent(), non_empty.len()),
             examples,
         };
         let looks_like_one_field = hint.non_empty_share >= Self::MIN_NON_EMPTY_SHARE

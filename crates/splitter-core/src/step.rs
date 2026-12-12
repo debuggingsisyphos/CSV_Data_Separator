@@ -106,6 +106,13 @@ impl Step {
         }
     }
 
+    pub fn with_missing_value(mut self, missing_value: &str) -> Self {
+        if let Self::ExtractValue(extraction) = &mut self {
+            extraction.missing_value = missing_value.to_string();
+        }
+        self
+    }
+
     pub fn value_extraction_mut(&mut self) -> Option<&mut ValueExtraction> {
         match self {
             Self::ExtractValue(step) => Some(step),

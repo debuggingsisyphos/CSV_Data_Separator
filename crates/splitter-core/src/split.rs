@@ -1,5 +1,6 @@
 use crate::error::Result;
 use crate::normalize::{FileFingerprint, NormalizationChain, NormalizedValue};
+use crate::proposal::RowTally;
 use crate::recipe::Recipe;
 use crate::rule::{CompiledRule, RuleMatch};
 use crate::step::{FlagExtraction, OnMultiple, Step, ValueExtraction, ValueRange};
@@ -387,5 +388,10 @@ impl Residual {
 
     pub fn is_contiguous(&self) -> bool {
         self.contiguous
+    }
+
+    pub(crate) fn count_tokens(&self, tally: &mut RowTally, tokenizer: &Tokenizer) {
+        let tokens = tokenizer.tokenize(&self.text);
+        tally.count_row(tokens.iter().map(|token| token.text.as_str()));
     }
 }

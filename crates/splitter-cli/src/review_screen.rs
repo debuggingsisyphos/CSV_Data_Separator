@@ -1,5 +1,5 @@
 use crate::messages;
-use crate::render::{TOP_TOKENS_SHOWN, VALUE_SEPARATOR, counts, percent};
+use crate::render::{LabeledWrite, TOP_TOKENS_SHOWN, VALUE_SEPARATOR, counts, percent};
 use console::{Alignment, style};
 use splitter_core::{
     FieldStatus, PatternStats, Preview, ProposalDraft, Recipe, ReviewSession, Span, Step,
@@ -9,8 +9,6 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::Path;
 
-const LABEL_WIDTH: usize = 10;
-const SUMMARY_LABEL_WIDTH: usize = 14;
 const TOP_VALUES_SHOWN: usize = 6;
 const MAX_CELL_WIDTH: usize = 30;
 const ELLIPSIS: &str = "…";
@@ -51,31 +49,11 @@ pub struct ReviewSummary<'a> {
 
 impl fmt::Display for ReviewSummary<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(
-            formatter,
-            "{:<SUMMARY_LABEL_WIDTH$}{}",
-            messages::RECIPE_SAVED,
-            self.recipe_path.display()
-        )?;
-        writeln!(
-            formatter,
-            "{:<SUMMARY_LABEL_WIDTH$}{}",
-            messages::LABEL_STEPS,
-            self.recipe.steps.len()
-        )?;
-        writeln!(
-            formatter,
-            "{:<SUMMARY_LABEL_WIDTH$}{}",
-            messages::LABEL_DECISIONS,
-            self.decisions
-        )?;
+        formatter.writeln_labeled(messages::RECIPE_SAVED, self.recipe_path.display())?;
+        formatter.writeln_labeled(messages::LABEL_STEPS, self.recipe.steps.len())?;
+        formatter.writeln_labeled(messages::LABEL_DECISIONS, self.decisions)?;
         if let Some(log_path) = self.log_path {
-            writeln!(
-                formatter,
-                "{:<SUMMARY_LABEL_WIDTH$}{}",
-                messages::LABEL_DECISION_LOG,
-                log_path.display()
-            )?;
+            formatter.writeln_labeled(messages::LABEL_DECISION_LOG, log_path.display())?;
         }
         Ok(())
     }
@@ -151,47 +129,24 @@ impl<'a> ReviewScreen<'a> {
             candidate.proposer,
             StatsLine(stats),
         )?;
-        write!(
-            formatter,
-            "{:<LABEL_WIDTH$}{}",
-            messages::LABEL_PATTERN,
-            candidate.display
-        )?;
+        formatter.write_labeled(messages::LABEL_PATTERN, &candidate.display)?;
         if draft.is_edited() {
             write!(formatter, " {}", style(messages::LABEL_EDITED).yellow())?;
         }
         writeln!(formatter)?;
         let rule = draft.step().rule();
         if let Ok(pattern) = rule.effective_pattern() {
-            writeln!(
-                formatter,
-                "{:<LABEL_WIDTH$}{}",
-                messages::LABEL_REGEX,
-                style(pattern).dim()
-            )?;
+            formatter.writeln_labeled(messages::LABEL_REGEX, style(pattern).dim())?;
         }
         if let Some(unless) = &rule.unless {
-            writeln!(
-                formatter,
-                "{:<LABEL_WIDTH$}{unless}",
-                messages::LABEL_UNLESS
-            )?;
+            formatter.writeln_labeled(messages::LABEL_UNLESS, unless)?;
         }
         let settings = Self::settings(draft.step());
         if !settings.is_empty() {
-            writeln!(
-                formatter,
-                "{:<LABEL_WIDTH$}{}",
-                messages::LABEL_SETTINGS,
-                settings.join(VALUE_SEPARATOR)
-            )?;
+            formatter.writeln_labeled(messages::LABEL_SETTINGS, settings.join(VALUE_SEPARATOR))?;
         }
-        writeln!(
-            formatter,
-            "{:<LABEL_WIDTH$}{}",
-            messages::LABEL_TOP,
-            counts(&stats.top_values, TOP_VALUES_SHOWN)
-        )?;
+        let top_values = counts(&stats.top_values, TOP_VALUES_SHOWN);
+        formatter.writeln_labeled(messages::LABEL_TOP, top_values)?;
         writeln!(formatter, "{}", style(messages::LABEL_EXAMPLES).bold())?;
         for example in &stats.examples {
             writeln!(
@@ -213,12 +168,8 @@ impl<'a> ReviewScreen<'a> {
                 .iter()
                 .map(|alternative| alternative.candidate.display.as_str())
                 .collect();
-            writeln!(
-                formatter,
-                "{:<LABEL_WIDTH$}{}",
-                messages::LABEL_ALTERNATIVES,
-                displays.join(VALUE_SEPARATOR)
-            )?;
+            formatter
+                .writeln_labeled(messages::LABEL_ALTERNATIVES, displays.join(VALUE_SEPARATOR))?;
         }
         Ok(())
     }
@@ -255,23 +206,15 @@ impl<'a> ReviewScreen<'a> {
 
     fn write_residual(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let summary = self.session.residual_summary();
-        write!(
-            formatter,
-            "{:<LABEL_WIDTH$}{} {}",
-            messages::LABEL_RESIDUAL,
-            percent(summary.non_empty_share),
-            messages::OF_ROWS_NON_EMPTY
-        )?;
+        let non_empty = percent(summary.non_empty_share);
+        let non_empty = format!("{non_empty} {}", messages::OF_ROWS_NON_EMPTY);
+        formatter.write_labeled(messages::LABEL_RESIDUAL, non_empty)?;
         match self.session.residual_share_if_accepted() {
             Some(share) => writeln!(formatter, " → {} {}", percent(share), messages::IF_ACCEPTED),
             None => {
+                let leftovers = counts(&summary.top_tokens, TOP_TOKENS_SHOWN);
                 writeln!(formatter)?;
-                writeln!(
-                    formatter,
-                    "{:<LABEL_WIDTH$}{}",
-                    messages::LABEL_LEFTOVERS,
-                    counts(&summary.top_tokens, TOP_TOKENS_SHOWN)
-                )
+                formatter.writeln_labeled(messages::LABEL_LEFTOVERS, leftovers)
             }
         }
     }
@@ -294,6 +237,10 @@ pub struct VocabularyList<'a> {
 }
 
 impl<'a> VocabularyList<'a> {
+    const KEPT: &'static str = "[x]";
+    const DROPPED: &'static str = "[ ]";
+    const NUMBER_WIDTH: usize = 3;
+
     pub fn new(entries: &'a [VocabularyEntry], kept: &'a BTreeSet<usize>) -> Self {
         Self { entries, kept }
     }
@@ -303,16 +250,17 @@ impl fmt::Display for VocabularyList<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (index, entry) in self.entries.iter().enumerate() {
             let marker = if self.kept.contains(&index) {
-                "[x]"
+                Self::KEPT
             } else {
-                "[ ]"
+                Self::DROPPED
             };
             writeln!(
                 formatter,
-                "  {:>3} {marker} {} ({})",
+                "  {:>width$} {marker} {} ({})",
                 index + 1,
                 entry.value,
-                entry.rows
+                entry.rows,
+                width = Self::NUMBER_WIDTH
             )?;
         }
         Ok(())

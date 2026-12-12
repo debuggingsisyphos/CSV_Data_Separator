@@ -8,8 +8,25 @@ use std::fmt;
 use std::path::Path;
 
 const PERCENT: f64 = 100.0;
+const LABEL_WIDTH: usize = 14;
+const NUMBER_WIDTH: usize = 8;
 pub const VALUE_SEPARATOR: &str = " · ";
 pub const TOP_TOKENS_SHOWN: usize = 12;
+
+pub trait LabeledWrite {
+    fn write_labeled(&mut self, label: &str, value: impl fmt::Display) -> fmt::Result;
+    fn writeln_labeled(&mut self, label: &str, value: impl fmt::Display) -> fmt::Result;
+}
+
+impl LabeledWrite for fmt::Formatter<'_> {
+    fn write_labeled(&mut self, label: &str, value: impl fmt::Display) -> fmt::Result {
+        write!(self, "{label:<LABEL_WIDTH$}{value}")
+    }
+
+    fn writeln_labeled(&mut self, label: &str, value: impl fmt::Display) -> fmt::Result {
+        writeln!(self, "{label:<LABEL_WIDTH$}{value}")
+    }
+}
 
 pub fn counts(values: &[ValueCount], limit: usize) -> String {
     values
@@ -24,12 +41,11 @@ pub fn percent(share: f64) -> String {
     format!("{:.1} %", share * PERCENT)
 }
 
-pub fn share(part: usize, total: usize) -> f64 {
-    if total == 0 {
-        0.0
-    } else {
-        part as f64 / total as f64
-    }
+fn widest<'a>(names: impl Iterator<Item = &'a str>) -> usize {
+    names
+        .map(|name| name.chars().count())
+        .max()
+        .unwrap_or_default()
 }
 
 pub struct InspectView<'a> {
@@ -46,45 +62,24 @@ pub struct ColumnDetails<'a> {
 impl fmt::Display for InspectView<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let dialect = self.source.dialect();
-        writeln!(
-            formatter,
-            "{:<10} {}",
-            messages::LABEL_FILE,
-            self.source.file_name()
-        )?;
-        writeln!(
-            formatter,
-            "{:<10} {}",
-            messages::LABEL_ENCODING,
-            dialect.encoding.label()
-        )?;
-        writeln!(
-            formatter,
-            "{:<10} {}",
-            messages::LABEL_DELIMITER,
-            dialect.delimiter_label()
-        )?;
-        writeln!(
-            formatter,
-            "{:<10} {}",
-            messages::LABEL_ROWS,
-            self.profile.rows
-        )?;
+        formatter.writeln_labeled(messages::LABEL_FILE, self.source.file_name())?;
+        formatter.writeln_labeled(messages::LABEL_ENCODING, dialect.encoding.label())?;
+        formatter.writeln_labeled(messages::LABEL_DELIMITER, dialect.delimiter_label())?;
+        formatter.writeln_labeled(messages::LABEL_ROWS, self.profile.rows)?;
         writeln!(formatter, "{}", style(messages::LABEL_COLUMNS).bold())?;
-        let name_width = self
-            .profile
-            .columns
-            .iter()
-            .map(|column| column.name.chars().count())
-            .max()
-            .unwrap_or_default();
+        let name_width = widest(
+            self.profile
+                .columns
+                .iter()
+                .map(|column| column.name.as_str()),
+        );
         for column in &self.profile.columns {
             writeln!(
                 formatter,
-                "  {:<name_width$}  {:>8}  {}",
+                "  {:<name_width$}  {:>NUMBER_WIDTH$}  {}",
                 column.name,
                 column.filled_rows,
-                percent(share(column.filled_rows, self.profile.rows)),
+                percent(self.profile.filled_share(column)),
             )?;
         }
         if let Some(column) = &self.column {
@@ -119,14 +114,12 @@ impl fmt::Display for ColumnDetails<'_> {
             messages::LABEL_LEARNED_UNITS,
             units.join(VALUE_SEPARATOR)
         )?;
+        let top_tokens = self.analyzed.top_tokens(TOP_TOKENS_SHOWN);
         writeln!(
             formatter,
             "  {} {}",
             messages::LABEL_FREQUENT_TOKENS,
-            counts(
-                &self.analyzed.top_tokens(TOP_TOKENS_SHOWN),
-                TOP_TOKENS_SHOWN
-            )
+            counts(&top_tokens, TOP_TOKENS_SHOWN)
         )
     }
 }
@@ -140,25 +133,10 @@ pub struct ApplySummary<'a> {
 impl fmt::Display for ApplySummary<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let report = self.report;
-        writeln!(formatter, "{:<8} {}", messages::LABEL_ROWS, report.rows)?;
-        writeln!(
-            formatter,
-            "{:<8} {}",
-            messages::LABEL_OUTPUT,
-            self.output.display()
-        )?;
-        writeln!(
-            formatter,
-            "{:<8} {}",
-            messages::LABEL_REPORT,
-            self.report_path.display()
-        )?;
-        let name_width = report
-            .steps
-            .iter()
-            .map(|step| step.column.chars().count())
-            .max()
-            .unwrap_or_default();
+        formatter.writeln_labeled(messages::LABEL_ROWS, report.rows)?;
+        formatter.writeln_labeled(messages::LABEL_OUTPUT, self.output.display())?;
+        formatter.writeln_labeled(messages::LABEL_REPORT, self.report_path.display())?;
+        let name_width = widest(report.steps.iter().map(|step| step.column.as_str()));
         for step in &report.steps {
             let problems: Vec<String> = step
                 .statuses
@@ -168,7 +146,7 @@ impl fmt::Display for ApplySummary<'_> {
                 .collect();
             writeln!(
                 formatter,
-                "  {:<name_width$}  {} {:>8}  {} {}  {}",
+                "  {:<name_width$}  {} {:>NUMBER_WIDTH$}  {} {}  {}",
                 step.column,
                 messages::LABEL_COVERAGE,
                 percent(step.coverage),
@@ -209,17 +187,12 @@ impl EvaluationSummary<'_> {
 impl fmt::Display for EvaluationSummary<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let report = self.report;
-        writeln!(formatter, "{:<8} {}", messages::LABEL_ROWS, report.rows)?;
-        let name_width = report
-            .columns
-            .iter()
-            .map(|column| column.column.chars().count())
-            .max()
-            .unwrap_or_default();
+        formatter.writeln_labeled(messages::LABEL_ROWS, report.rows)?;
+        let name_width = widest(report.columns.iter().map(|column| column.column.as_str()));
         for column in &report.columns {
             write!(
                 formatter,
-                "  {:<name_width$}  {:>8}",
+                "  {:<name_width$}  {:>NUMBER_WIDTH$}",
                 column.column,
                 percent(column.accuracy)
             )?;
@@ -239,11 +212,12 @@ impl fmt::Display for EvaluationSummary<'_> {
             messages::LABEL_MINIMUM,
             percent(self.min_row_accuracy)
         );
-        if report.meets(self.min_row_accuracy) {
-            writeln!(formatter, "{}", style(row_accuracy).green().bold())?;
+        let row_accuracy = if report.meets(self.min_row_accuracy) {
+            style(row_accuracy).green()
         } else {
-            writeln!(formatter, "{}", style(row_accuracy).red().bold())?;
-        }
+            style(row_accuracy).red()
+        };
+        writeln!(formatter, "{}", row_accuracy.bold())?;
         if report.mismatches.is_empty() {
             return Ok(());
         }

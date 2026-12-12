@@ -164,18 +164,15 @@ impl ReviewSession {
     }
 
     pub fn edit_pattern(&mut self, pattern: &str) -> Result<()> {
-        let (draft, sample) = self.draft_and_sample()?;
-        draft.edit_pattern(sample, pattern)
+        self.edit_draft(|draft, sample| draft.edit_pattern(sample, pattern))
     }
 
     pub fn set_unless(&mut self, unless: Option<&str>) -> Result<()> {
-        let (draft, sample) = self.draft_and_sample()?;
-        draft.set_unless(sample, unless)
+        self.edit_draft(|draft, sample| draft.set_unless(sample, unless))
     }
 
     pub fn set_range(&mut self, range: Option<ValueRange>) -> Result<()> {
-        let (draft, sample) = self.draft_and_sample()?;
-        draft.set_range(sample, range)
+        self.edit_draft(|draft, sample| draft.set_range(sample, range))
     }
 
     pub fn suggested_range(&self) -> Result<Option<ValueRange>> {
@@ -183,13 +180,11 @@ impl ReviewSession {
     }
 
     pub fn set_on_multiple(&mut self, mode: OnMultiple) -> Result<()> {
-        let (draft, sample) = self.draft_and_sample()?;
-        draft.set_on_multiple(sample, mode)
+        self.edit_draft(|draft, sample| draft.set_on_multiple(sample, mode))
     }
 
     pub fn set_missing_value(&mut self, value: &str) -> Result<()> {
-        let (draft, sample) = self.draft_and_sample()?;
-        draft.set_missing_value(sample, value)
+        self.edit_draft(|draft, sample| draft.set_missing_value(sample, value))
     }
 
     pub fn vocabulary(&self) -> Result<Vec<VocabularyEntry>> {
@@ -197,23 +192,21 @@ impl ReviewSession {
     }
 
     pub fn keep_values(&mut self, keep: &[String]) -> Result<()> {
-        let (draft, sample) = self.draft_and_sample()?;
-        draft.keep_values(sample, keep)
+        self.edit_draft(|draft, sample| draft.keep_values(sample, keep))
     }
 
     pub fn accept(&mut self, name: &str) -> Result<StepId> {
         let draft = self.require_draft()?.clone();
         let name = self.checked_column_name(name)?;
         let step = draft.finished_step(&name, self.log.user());
-        self.remember();
-        let step_id = self.state.recipe.add_step(step);
-        let details = DecisionDetails {
-            edited_pattern: draft.edited_pattern(),
-            step_id: Some(step_id.clone()),
-            column_name: Some(name),
-        };
-        self.conclude(Decision::Accept, Some(&draft), details)?;
-        Ok(step_id)
+        let edited_pattern = draft.edited_pattern();
+        self.record_step(
+            Decision::Accept,
+            Some(&draft),
+            step,
+            edited_pattern,
+            Some(name),
+        )
     }
 
     pub fn ignore(&mut self) -> Result<StepId> {
@@ -221,47 +214,29 @@ impl ReviewSession {
         let step = draft
             .finished_step("", self.log.user())
             .into_noise_removal();
-        self.remember();
-        let step_id = self.state.recipe.add_step(step);
-        let details = DecisionDetails {
-            edited_pattern: draft.edited_pattern(),
-            step_id: Some(step_id.clone()),
-            column_name: None,
-        };
-        self.conclude(Decision::Ignore, Some(&draft), details)?;
-        Ok(step_id)
+        let edited_pattern = draft.edited_pattern();
+        self.record_step(Decision::Ignore, Some(&draft), step, edited_pattern, None)
     }
 
     pub fn hard_decline(&mut self) -> Result<()> {
-        let draft = self.require_draft()?.clone();
-        let declined = draft.declined_by(self.log.user());
-        self.remember();
-        self.state
-            .recipe
-            .decline(draft.proposal().id.clone(), declined);
-        self.conclude(
-            Decision::HardDecline,
-            Some(&draft),
-            DecisionDetails::default(),
-        )
+        let user = self.log.user().to_string();
+        self.decide_on_draft(Decision::HardDecline, |state, draft| {
+            state
+                .recipe
+                .decline(draft.proposal().id.clone(), draft.declined_by(&user));
+        })
     }
 
     pub fn soft_decline(&mut self) -> Result<()> {
-        let draft = self.require_draft()?.clone();
-        self.remember();
-        self.state.soft_declined.insert(draft.proposal().id.clone());
-        self.conclude(
-            Decision::SoftDecline,
-            Some(&draft),
-            DecisionDetails::default(),
-        )
+        self.decide_on_draft(Decision::SoftDecline, |state, draft| {
+            state.soft_declined.insert(draft.proposal().id.clone());
+        })
     }
 
     pub fn skip(&mut self) -> Result<()> {
-        let draft = self.require_draft()?.clone();
-        self.remember();
-        self.state.skip(&draft.proposal().id);
-        self.conclude(Decision::Skip, Some(&draft), DecisionDetails::default())
+        self.decide_on_draft(Decision::Skip, |state, draft| {
+            state.skip(&draft.proposal().id)
+        })
     }
 
     pub fn add_manual(&mut self, kind: StepKind, name: &str, pattern: &str) -> Result<StepId> {
@@ -275,15 +250,8 @@ impl ReviewSession {
             origin: Some(Origin::now(Origin::MANUAL_PROPOSER, None, self.log.user())),
             stats: Some(stats.creation_stats()),
         };
-        self.remember();
-        let step_id = self.state.recipe.add_step(step);
-        let details = DecisionDetails {
-            edited_pattern: Some(pattern.to_string()),
-            step_id: Some(step_id.clone()),
-            column_name,
-        };
-        self.conclude(Decision::Manual, None, details)?;
-        Ok(step_id)
+        let edited_pattern = Some(pattern.to_string());
+        self.record_step(Decision::Manual, None, step, edited_pattern, column_name)
     }
 
     pub fn name_residual(&mut self, name: &str) -> Result<()> {
@@ -337,16 +305,9 @@ impl ReviewSession {
     }
 
     fn manual_step(&self, kind: StepKind, name: &str, pattern: &str) -> Step {
-        let mut step = Step::with_rule(
-            kind,
-            name,
-            &self.state.recipe.input.column,
-            RuleDefinition::pattern(pattern),
-        );
-        if let Some(extraction) = step.value_extraction_mut() {
-            extraction.missing_value = self.settings.missing_value.clone();
-        }
-        step
+        let source = &self.state.recipe.input.column;
+        Step::with_rule(kind, name, source, RuleDefinition::pattern(pattern))
+            .with_missing_value(&self.settings.missing_value)
     }
 
     fn checked_column_name(&self, name: &str) -> Result<String> {
@@ -372,17 +333,49 @@ impl ReviewSession {
     }
 
     fn require_draft(&self) -> Result<&ProposalDraft> {
-        self.draft
-            .as_ref()
-            .ok_or_else(|| SplitterError::decision("there is no open proposal"))
+        self.draft.as_ref().ok_or_else(Self::no_open_proposal)
     }
 
-    fn draft_and_sample(&mut self) -> Result<(&mut ProposalDraft, &WorkingSample)> {
-        let draft = self
-            .draft
-            .as_mut()
-            .ok_or_else(|| SplitterError::decision("there is no open proposal"))?;
-        Ok((draft, &self.sample))
+    fn edit_draft(
+        &mut self,
+        edit: impl FnOnce(&mut ProposalDraft, &WorkingSample) -> Result<()>,
+    ) -> Result<()> {
+        let draft = self.draft.as_mut().ok_or_else(Self::no_open_proposal)?;
+        edit(draft, &self.sample)
+    }
+
+    fn no_open_proposal() -> SplitterError {
+        SplitterError::decision("there is no open proposal")
+    }
+
+    fn record_step(
+        &mut self,
+        decision: Decision,
+        draft: Option<&ProposalDraft>,
+        step: Step,
+        edited_pattern: Option<String>,
+        column_name: Option<String>,
+    ) -> Result<StepId> {
+        self.remember();
+        let step_id = self.state.recipe.add_step(step);
+        let details = DecisionDetails {
+            edited_pattern,
+            step_id: Some(step_id.clone()),
+            column_name,
+        };
+        self.conclude(decision, draft, details)?;
+        Ok(step_id)
+    }
+
+    fn decide_on_draft(
+        &mut self,
+        decision: Decision,
+        change: impl FnOnce(&mut SessionState, &ProposalDraft),
+    ) -> Result<()> {
+        let draft = self.require_draft()?.clone();
+        self.remember();
+        change(&mut self.state, &draft);
+        self.conclude(decision, Some(&draft), DecisionDetails::default())
     }
 
     fn remember(&mut self) {

@@ -2,6 +2,7 @@ use crate::csv_source::{CsvSource, TextEncoding};
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
 use crate::normalize::FileFingerprint;
+use crate::proposal::{RowTally, ValueCount};
 use crate::recipe::{ENGINE_VERSION, Placement, Recipe};
 use crate::split::{CompiledRecipe, FieldStatus, SplitRow};
 use serde::Serialize;
@@ -178,13 +179,7 @@ pub struct StatusTally {
 #[derive(Debug, Clone, Serialize)]
 pub struct ResidualReport {
     pub non_empty_rows: usize,
-    pub top_tokens: Vec<TokenCount>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct TokenCount {
-    pub token: String,
-    pub rows: usize,
+    pub top_tokens: Vec<ValueCount>,
 }
 
 impl ApplyReport {
@@ -210,7 +205,7 @@ struct ApplyStatistics {
     creation_coverage: Vec<Option<f64>>,
     statuses: Vec<BTreeMap<FieldStatus, StatusTally>>,
     residual_rows: usize,
-    residual_tokens: BTreeMap<String, usize>,
+    residual_tokens: RowTally,
     seen_keys: BTreeSet<String>,
     duplicate_keys: usize,
 }
@@ -233,7 +228,7 @@ impl ApplyStatistics {
             columns,
             creation_coverage,
             residual_rows: 0,
-            residual_tokens: BTreeMap::new(),
+            residual_tokens: RowTally::default(),
             seen_keys: BTreeSet::new(),
             duplicate_keys: 0,
         }
@@ -253,15 +248,9 @@ impl ApplyStatistics {
         }
         if !split.residual.is_empty() {
             self.residual_rows += 1;
-            let tokens: BTreeSet<String> = compiled
-                .tokenizer()
-                .tokenize(split.residual.text())
-                .into_iter()
-                .map(|token| token.text)
-                .collect();
-            for token in tokens {
-                *self.residual_tokens.entry(token).or_default() += 1;
-            }
+            split
+                .residual
+                .count_tokens(&mut self.residual_tokens, compiled.tokenizer());
         }
     }
 
@@ -310,18 +299,6 @@ impl ApplyStatistics {
         if job.source.dialect() != job.recipe.input.dialect() {
             warnings.push("the input's delimiter or encoding differs from the recipe".to_string());
         }
-        let mut top_tokens: Vec<TokenCount> = self
-            .residual_tokens
-            .into_iter()
-            .map(|(token, rows)| TokenCount { token, rows })
-            .collect();
-        top_tokens.sort_by(|first, second| {
-            second
-                .rows
-                .cmp(&first.rows)
-                .then_with(|| first.token.cmp(&second.token))
-        });
-        top_tokens.truncate(TOP_RESIDUAL_TOKENS);
         ApplyReport {
             recipe: job.recipe.name.clone(),
             engine_version: ENGINE_VERSION.to_string(),
@@ -332,7 +309,7 @@ impl ApplyStatistics {
             steps,
             residual: ResidualReport {
                 non_empty_rows: self.residual_rows,
-                top_tokens,
+                top_tokens: self.residual_tokens.top(TOP_RESIDUAL_TOKENS),
             },
             map_files: job.compiled.map_files().to_vec(),
             warnings,
