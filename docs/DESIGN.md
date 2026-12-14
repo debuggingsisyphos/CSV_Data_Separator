@@ -41,7 +41,6 @@ The original column is always kept. Any text that no accepted rule covers goes i
 
 ### Out of scope: design so these can be added later, but do not build them
 
-- GUI
 - ML ranking and LLM proposals
 - Git integration and sync
 - a data versioning store
@@ -85,6 +84,7 @@ crates/
     eval/        evaluation against a gold file
     project/     project discovery + config
   splitter-cli/       binary `splitter`: clap commands, terminal review loop, formatting
+  splitter-gui/       binary `splitter-gui`: egui review screen (added after the MVP, see 14)
 ```
 
 Rules:
@@ -604,7 +604,7 @@ Using the user's example file `{{EXAMPLE_FILE}}` and a hand-made gold file of at
 
 | Later feature | Where it plugs in |
 |---|---|
-| GUI (egui) | A new crate on top of `ReviewSession` (`preview` and `evaluate_pattern` already exist) |
+| GUI (egui) | Built: `splitter-gui`, see 14 |
 | ML ranking (gradient boosting) | A `Ranker` implementation trained on the decision logs |
 | LLM or other proposal sources | A `Proposer` implementation that returns regex candidates |
 | Normalization chain editor, more ops (unit conversion) | New `NormalizeOp` variants, plus a UI |
@@ -679,7 +679,16 @@ Decisions made while implementing, where the code deviates from or refines the s
 - CLI integration tests run the built binary with `std::process::Command` (Cargo provides its path), instead of `assert_cmd` and `predicates`.
 - Kept on purpose: `encoding_rs` (Windows-1252 decoding and, in tests, encoding), `sha2`, `thiserror`, `rayon` (the time budget relies on it), `anyhow`, `clap`, `console` and `tempfile`. Replacing any of them would mean noticeably more or harder code.
 
+**GUI**
+
+- `splitter-gui` is a separate binary on top of `ReviewSession`, so the CLI stays free of graphics libraries. It uses `eframe` with the OpenGL (`glow`) renderer instead of the default `wgpu`: 139 instead of 262 crates on Linux and a smaller binary. AccessKit (screen readers) is left out for now; it would add about 60 crates on Linux and can be switched on with eframe's `accesskit` feature.
+- File dialogs come from `rfd` (native dialogs; on Linux through the XDG desktop portal). Paths can also be typed, dropped onto the window or passed on the command line.
+- `Workspace` (project discovery or a plain folder, sampling, starting a review, apply, evaluation) moved from the CLI into core, so both front ends share it. Without a project the GUI saves the recipe as `<csv name>.toml` next to the CSV file; the project is looked up from the CSV file's folder, not the working directory.
+- The screen is a set of panels (proposal, recipe and leftover text, preview, decision bar) plus windows for a manual rule, apply and gold-file tests. Widgets turn clicks into a `Command`; the screen executes it on the session, saves the recipe when the number of decisions changed and rebuilds a cached `SessionView` (editor buffers, vocabulary, preview, leftover statistics), so nothing expensive runs per frame. A changed regex is measured only when its text changes.
+- Work runs on the UI thread; with the measured times (under 1 s for 100 000 rows) a background thread would add more complexity than it saves.
+- The crate needs Rust 1.95 (eframe 0.38); core and CLI keep their lower minimum.
+
 **CI and release**
 
 - The repository uses SHA-256 object ids, which `actions/checkout` cannot fetch. The workflows check out with plain git in the object format of the triggering commit (64 hex characters → `sha256`).
-- Releases are built by a plain matrix workflow (`.github/workflows/release.yml`) instead of cargo-dist: Linux x86_64, Windows x86_64, macOS arm64 and x86_64, packed with README and LICENSE, plus `SHA256SUMS.txt`.
+- Releases are built by a plain matrix workflow (`.github/workflows/release.yml`) instead of cargo-dist: Linux x86_64, Windows x86_64, macOS arm64 and x86_64, each archive with `splitter`, `splitter-gui`, README and LICENSE, plus `SHA256SUMS.txt`.

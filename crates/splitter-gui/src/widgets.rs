@@ -1,0 +1,225 @@
+use crate::messages;
+use eframe::egui::text::LayoutJob;
+use eframe::egui::{Grid, Key, RichText, ScrollArea, TextEdit, TextFormat, TextStyle, Ui};
+use splitter_core::{FieldStatus, PatternStats, Preview, Span, ValueCount};
+use std::path::{Path, PathBuf};
+
+const PERCENT: f64 = 100.0;
+const ELLIPSIS: char = '…';
+pub const VALUE_SEPARATOR: &str = " · ";
+
+pub fn percent(share: f64) -> String {
+    format!("{:.1} %", share * PERCENT)
+}
+
+pub fn value_counts(values: &[ValueCount], limit: usize) -> String {
+    values
+        .iter()
+        .take(limit)
+        .map(|count| format!("{} ({})", count.value, count.rows))
+        .collect::<Vec<_>>()
+        .join(VALUE_SEPARATOR)
+}
+
+pub fn shortened(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let mut short: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+    short.push(ELLIPSIS);
+    short
+}
+
+pub fn stats_summary(stats: &PatternStats) -> String {
+    let mut parts = vec![
+        format!("{} {}", messages::COVERAGE, percent(stats.coverage)),
+        format!("{} {}", messages::UNIQUE, percent(stats.uniqueness)),
+        format!("{} {}", stats.distinct_values, messages::DISTINCT),
+        format!(
+            "{} {}",
+            stats.ambiguous_rows,
+            FieldStatus::Ambiguous.label()
+        ),
+    ];
+    if stats.out_of_range_rows > 0 {
+        parts.push(format!(
+            "{} {}",
+            stats.out_of_range_rows,
+            FieldStatus::OutOfRange.label()
+        ));
+    }
+    parts.join(VALUE_SEPARATOR)
+}
+
+pub fn highlighted(ui: &Ui, cell: &str, spans: &[Span]) -> LayoutJob {
+    let visuals = ui.visuals();
+    let plain = TextFormat {
+        font_id: TextStyle::Body.resolve(ui.style()),
+        color: visuals.text_color(),
+        ..Default::default()
+    };
+    let marked = TextFormat {
+        background: visuals.selection.bg_fill,
+        color: visuals.strong_text_color(),
+        ..plain.clone()
+    };
+    let mut ordered = spans.to_vec();
+    ordered.sort_by_key(|span| span.start);
+    let mut job = LayoutJob::default();
+    let mut position = 0;
+    for span in ordered {
+        if span.start < position {
+            continue;
+        }
+        job.append(&cell[position..span.start], 0.0, plain.clone());
+        job.append(&cell[span.clone()], 0.0, marked.clone());
+        position = span.end;
+    }
+    job.append(&cell[position..], 0.0, plain);
+    job
+}
+
+pub fn entered(response: &eframe::egui::Response, ui: &Ui) -> bool {
+    response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter))
+}
+
+#[derive(Clone, Copy)]
+pub enum FileChoice {
+    OpenCsv,
+    SaveCsv,
+    SaveRecipe,
+}
+
+impl FileChoice {
+    const CSV_EXTENSIONS: [&'static str; 3] = ["csv", "tsv", "txt"];
+    const RECIPE_EXTENSIONS: [&'static str; 1] = ["toml"];
+    const FIELD_WIDTH: f32 = 520.0;
+
+    pub fn field(self, ui: &mut Ui, path: &mut String) -> bool {
+        ui.horizontal(|ui| {
+            let edit = ui.add(TextEdit::singleline(path).desired_width(Self::FIELD_WIDTH));
+            let browsed = ui.button(messages::BROWSE).clicked() && self.ask(path);
+            entered(&edit, ui) || browsed
+        })
+        .inner
+    }
+
+    fn ask(self, path: &mut String) -> bool {
+        let current = Path::new(path.as_str());
+        let mut dialog = rfd::FileDialog::new();
+        if let Some(directory) = current.parent().filter(|directory| directory.is_dir()) {
+            dialog = dialog.set_directory(directory);
+        }
+        if let Some(name) = current.file_name() {
+            dialog = dialog.set_file_name(name.to_string_lossy());
+        }
+        let chosen = match self {
+            Self::OpenCsv => dialog
+                .add_filter(messages::CSV_FILES, &Self::CSV_EXTENSIONS)
+                .pick_file(),
+            Self::SaveCsv => dialog
+                .add_filter(messages::CSV_FILES, &Self::CSV_EXTENSIONS)
+                .save_file(),
+            Self::SaveRecipe => dialog
+                .add_filter(messages::RECIPE_FILES, &Self::RECIPE_EXTENSIONS)
+                .save_file(),
+        };
+        chosen.is_some_and(|chosen| {
+            *path = chosen.display().to_string();
+            true
+        })
+    }
+
+    pub fn pick_folder(start: &Path) -> Option<PathBuf> {
+        rfd::FileDialog::new().set_directory(start).pick_folder()
+    }
+}
+
+enum Notice {
+    Info(String),
+    Error(String),
+}
+
+#[derive(Default)]
+pub struct StatusLine {
+    notice: Option<Notice>,
+}
+
+impl StatusLine {
+    pub fn info(&mut self, text: impl Into<String>) {
+        self.notice = Some(Notice::Info(text.into()));
+    }
+
+    pub fn error(&mut self, error: impl Into<anyhow::Error>) {
+        self.notice = Some(Notice::Error(format!("{:#}", error.into())));
+    }
+
+    pub fn clear(&mut self) {
+        self.notice = None;
+    }
+
+    pub fn report<T, E: Into<anyhow::Error>>(&mut self, result: Result<T, E>) -> Option<T> {
+        result.map_err(|error| self.error(error)).ok()
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        let Some(notice) = &self.notice else {
+            return;
+        };
+        let text = match notice {
+            Notice::Info(text) => RichText::new(text).strong(),
+            Notice::Error(text) => RichText::new(text).color(ui.visuals().error_fg_color),
+        };
+        let dismissed = ui
+            .horizontal_wrapped(|ui| {
+                let dismissed = ui.small_button(messages::DISMISS).clicked();
+                ui.label(text);
+                dismissed
+            })
+            .inner;
+        if dismissed {
+            self.clear();
+        }
+    }
+}
+
+pub struct PreviewTable<'a>(pub &'a Preview);
+
+impl PreviewTable<'_> {
+    const MAX_CELL_CHARS: usize = 48;
+
+    pub fn show(&self, ui: &mut Ui) {
+        let preview = self.0;
+        ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+            Grid::new("preview_table").striped(true).show(ui, |ui| {
+                ui.strong(messages::ORIGINAL);
+                for column in &preview.columns {
+                    ui.strong(column);
+                }
+                ui.strong(messages::PROPOSED);
+                ui.strong(&preview.residual_column);
+                ui.end_row();
+                for row in &preview.rows {
+                    Self::cell(ui, &row.original, RichText::into);
+                    for value in &row.values {
+                        Self::cell(ui, value, RichText::into);
+                    }
+                    let proposed = row.proposed.as_deref().unwrap_or_default();
+                    Self::cell(ui, proposed, RichText::strong);
+                    Self::cell(ui, &row.residual, RichText::weak);
+                    ui.end_row();
+                }
+            });
+        });
+    }
+
+    fn cell(ui: &mut Ui, text: &str, emphasis: impl FnOnce(RichText) -> RichText) {
+        let label = ui.label(emphasis(RichText::new(shortened(
+            text,
+            Self::MAX_CELL_CHARS,
+        ))));
+        if text.chars().count() > Self::MAX_CELL_CHARS {
+            label.on_hover_text(text);
+        }
+    }
+}

@@ -47,15 +47,18 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - name: Build
-        run: cargo build --release --locked --package splitter-cli --target ${{ matrix.target }}
+        run: cargo build --release --locked --package splitter-cli --package splitter-gui --target ${{ matrix.target }}
       - name: Package
         shell: bash
         run: |
           name="splitter-${GITHUB_REF_NAME}-${{ matrix.target }}"
           mkdir "$name"
-          binary="target/${{ matrix.target }}/release/splitter"
-          if [ -f "$binary.exe" ]; then binary="$binary.exe"; fi
-          cp "$binary" README.md LICENSE "$name/"
+          for binary in splitter splitter-gui; do
+            path="target/${{ matrix.target }}/release/$binary"
+            if [ -f "$path.exe" ]; then path="$path.exe"; fi
+            cp "$path" "$name/"
+          done
+          cp README.md LICENSE "$name/"
           if [ "${{ matrix.archive }}" = "zip" ]; then
             7z a -bso0 "$name.zip" "$name"
           else

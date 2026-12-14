@@ -159,6 +159,8 @@ pub struct EvaluationReport {
 }
 
 impl EvaluationReport {
+    pub const DEFAULT_MIN_ROW_ACCURACY: f64 = 0.9;
+
     pub fn meets(&self, min_row_accuracy: f64) -> bool {
         self.row_accuracy >= min_row_accuracy
     }

@@ -17,6 +17,7 @@ pub mod split;
 pub mod step;
 pub mod text;
 pub mod working_sample;
+pub mod workspace;
 
 pub use apply::{ApplyJob, ApplyOptions, ApplyReport, StepReport};
 pub use csv_source::{
@@ -49,6 +50,7 @@ pub use step::{
 };
 pub use text::{Span, TextSignature, Token, Tokenizer};
 pub use working_sample::{Preview, PreviewRow, ResidualHint, ResidualSummary, WorkingSample};
+pub use workspace::Workspace;
 
 pub(crate) fn share(part: usize, total: usize) -> f64 {
     if total == 0 {

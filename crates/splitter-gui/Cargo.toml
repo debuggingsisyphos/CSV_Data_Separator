@@ -1,0 +1,18 @@
+[package]
+name = "splitter-gui"
+description = "Graphical review interface for splitter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version = "1.95"
+repository.workspace = true
+
+[[bin]]
+name = "splitter-gui"
+path = "src/main.rs"
+
+[dependencies]
+splitter-core.workspace = true
+anyhow.workspace = true
+eframe.workspace = true
+rfd.workspace = true

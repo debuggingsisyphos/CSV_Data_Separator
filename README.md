@@ -16,16 +16,21 @@ The tool is domain-agnostic: it has no built-in knowledge about products or any 
 Download the archive for your system from the
 [Releases page](https://github.com/debuggingsisyphos/CSV_Data_Separator/releases) (Linux x86_64, Windows
 x86_64, macOS Apple Silicon and Intel), unpack it and put `splitter` (`splitter.exe` on Windows) into a
-folder on your `PATH`. `SHA256SUMS.txt` lists the checksums of the archives.
+folder on your `PATH`. The archive also contains `splitter-gui`, the graphical version of the review (see
+[The graphical interface](#the-graphical-interface)). `SHA256SUMS.txt` lists the checksums of the archives.
 
 - **macOS:** the binaries are not signed. If macOS refuses to open it, allow it once with
-  `xattr -d com.apple.quarantine splitter`.
+  `xattr -d com.apple.quarantine splitter splitter-gui`.
 - **Windows:** SmartScreen may warn about an unknown publisher; choose "More info" and "Run anyway".
 
 Or build it from source with a current stable Rust toolchain (<https://rustup.rs>):
 
 ```bash
 cargo install --git https://github.com/debuggingsisyphos/CSV_Data_Separator splitter-cli
+```
+
+```bash
+cargo install --git https://github.com/debuggingsisyphos/CSV_Data_Separator splitter-gui
 ```
 
 ## Quickstart
@@ -115,6 +120,24 @@ manual regex between two anchors does the same, e.g. everything after the brand 
 When standard input is not a terminal, the review reads one key or answer per line, so a session can be
 scripted.
 
+## The graphical interface
+
+`splitter-gui` does the same review in a window. Start it, choose a CSV file (or drop it onto the window,
+or pass it on the command line: `splitter-gui delivery.csv`), pick the column to split and the recipe, and
+press **Start review**.
+
+- The project is found from the folder of the CSV file upwards. Without a project the recipe is saved as a
+  single file; **Create project…** sets one up so that decisions are logged.
+- An existing recipe is resumed; its column is taken from the recipe.
+- The review screen shows the current proposal with its statistics and highlighted examples, the recipe so
+  far and the leftover text on the right, and a preview table at the bottom. Type a column name and press
+  Enter (or **Accept**), or choose **Ignore as noise**, **Never propose** (hard decline), **Not now** (soft
+  decline) or **Skip**. Undo is Ctrl+Z.
+- The regex, the unless-pattern, the range, the handling of several values, the missing value and the
+  vocabulary of a category can be edited in place; a changed regex shows its statistics before you use it.
+- **Apply to file…** and **Test with gold file…** do what `splitter apply` and `splitter test` do.
+- The recipe is saved after every decision. **Finish** (or closing the window) also closes the decision log.
+
 ## Recipes
 
 A recipe is a TOML file with one step per output column. Every step is a regex over the original cell,
@@ -139,8 +162,9 @@ decision, including the statistics that led to it. This is training data for a l
 
 ## Development
 
-The workspace has two crates: `splitter-core` (all logic, no I/O beyond reading and writing files) and
-`splitter-cli` (the `splitter` binary). The design and the decisions taken while implementing it are in
+The workspace has three crates: `splitter-core` (all logic, no I/O beyond reading and writing files),
+`splitter-cli` (the `splitter` binary) and `splitter-gui` (the `splitter-gui` binary, built with egui; it
+needs Rust 1.95 or newer). The design and the decisions taken while implementing it are in
 [docs/DESIGN.md](docs/DESIGN.md).
 
 ```bash

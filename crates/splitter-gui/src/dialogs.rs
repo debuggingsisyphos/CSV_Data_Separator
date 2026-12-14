@@ -1,0 +1,352 @@
+use crate::messages;
+use crate::proposal_view::PatternCheck;
+use crate::review::Command;
+use crate::start::OpenedCsv;
+use crate::widgets::{FileChoice, StatusLine, percent};
+use eframe::egui::{
+    Button, ComboBox, Context, DragValue, Grid, RichText, ScrollArea, TextEdit, TextStyle, Ui,
+    Window,
+};
+use splitter_core::{
+    ApplyOptions, ApplyReport, DialectOverrides, EvaluationReport, FieldStatus, Recipe,
+    ReviewSession, StepKind, Workspace,
+};
+use std::path::{Path, PathBuf};
+
+const DIALOG_WIDTH: f32 = 640.0;
+const RESULT_HEIGHT: f32 = 320.0;
+
+pub struct ManualRuleDialog {
+    open: bool,
+    kind: StepKind,
+    column: String,
+    pattern: String,
+    check: PatternCheck,
+}
+
+impl Default for ManualRuleDialog {
+    fn default() -> Self {
+        Self {
+            open: true,
+            kind: StepKind::ExtractValue,
+            column: String::new(),
+            pattern: String::new(),
+            check: PatternCheck::default(),
+        }
+    }
+}
+
+impl ManualRuleDialog {
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub fn show(&mut self, context: &Context, session: &ReviewSession) -> Option<Command> {
+        let mut open = self.open;
+        let command = Window::new(messages::MANUAL_RULE_TITLE)
+            .open(&mut open)
+            .default_width(DIALOG_WIDTH)
+            .show(context, |ui| self.contents(ui, session))
+            .and_then(|response| response.inner.flatten());
+        self.open = open;
+        command
+    }
+
+    fn contents(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {
+        Grid::new("manual_rule").num_columns(2).show(ui, |ui| {
+            ui.label(messages::STEP_KIND);
+            ComboBox::from_id_salt("manual_kind")
+                .selected_text(self.kind.label())
+                .show_ui(ui, |ui| {
+                    for kind in StepKind::ALL {
+                        ui.selectable_value(&mut self.kind, kind, kind.label());
+                    }
+                });
+            ui.end_row();
+            if self.kind.produces_column() {
+                ui.label(messages::COLUMN_NAME);
+                ui.text_edit_singleline(&mut self.column);
+                ui.end_row();
+            }
+            ui.label(messages::REGEX);
+            ui.add(
+                TextEdit::singleline(&mut self.pattern)
+                    .font(TextStyle::Monospace)
+                    .desired_width(f32::INFINITY),
+            );
+            ui.end_row();
+        });
+        self.check.show(ui, session, self.kind, &self.pattern);
+        let named = !self.kind.produces_column() || !self.column.trim().is_empty();
+        let addable = named && self.check.is_valid();
+        ui.add_enabled(addable, Button::new(messages::ADD_RULE))
+            .clicked()
+            .then(|| Command::AddManual {
+                kind: self.kind,
+                column: self.column.clone(),
+                pattern: self.pattern.clone(),
+            })
+    }
+}
+
+struct AppliedFile {
+    output: PathBuf,
+    report: ApplyReport,
+}
+
+pub struct ApplyDialog {
+    open: bool,
+    output: String,
+    status_column: bool,
+    byte_order_mark: bool,
+    applied: Option<AppliedFile>,
+    status: StatusLine,
+}
+
+impl ApplyDialog {
+    pub fn new(default_output: &Path) -> Self {
+        Self {
+            open: true,
+            output: default_output.display().to_string(),
+            status_column: false,
+            byte_order_mark: false,
+            applied: None,
+            status: StatusLine::default(),
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub fn show(&mut self, context: &Context, opened: &OpenedCsv, recipe: &Recipe) {
+        let mut open = self.open;
+        Window::new(messages::APPLY_TITLE)
+            .open(&mut open)
+            .default_width(DIALOG_WIDTH)
+            .show(context, |ui| self.contents(ui, opened, recipe));
+        self.open = open;
+    }
+
+    fn contents(&mut self, ui: &mut Ui, opened: &OpenedCsv, recipe: &Recipe) {
+        ui.label(format!(
+            "{} {}",
+            messages::APPLY_INTRO,
+            opened.path.display()
+        ));
+        Grid::new("apply_form").num_columns(2).show(ui, |ui| {
+            ui.label(messages::OUTPUT_FILE);
+            FileChoice::SaveCsv.field(ui, &mut self.output);
+            ui.end_row();
+        });
+        ui.checkbox(&mut self.status_column, messages::STATUS_COLUMN)
+            .on_hover_text(messages::STATUS_COLUMN_HINT);
+        ui.checkbox(&mut self.byte_order_mark, messages::BYTE_ORDER_MARK)
+            .on_hover_text(messages::BYTE_ORDER_MARK_HINT);
+        if ui.button(messages::RUN_APPLY).clicked() {
+            self.run(opened, recipe);
+        }
+        self.status.show(ui);
+        if let Some(applied) = &self.applied {
+            Self::show_report(ui, applied);
+        }
+    }
+
+    fn run(&mut self, opened: &OpenedCsv, recipe: &Recipe) {
+        let output = PathBuf::from(self.output.trim());
+        let options = ApplyOptions {
+            status_column: self.status_column,
+            byte_order_mark: self.byte_order_mark,
+            ..opened.workspace.apply_options()
+        };
+        let report = opened
+            .workspace
+            .apply(recipe, &opened.source, &output, &options);
+        self.applied = self.status.report(report).map(|report| {
+            self.status.clear();
+            AppliedFile { output, report }
+        });
+    }
+
+    fn show_report(ui: &mut Ui, applied: &AppliedFile) {
+        let report = &applied.report;
+        ui.separator();
+        ui.label(format!(
+            "{} {} {} {}",
+            report.rows,
+            messages::ROWS,
+            messages::WRITTEN_TO,
+            applied.output.display()
+        ));
+        ui.weak(format!(
+            "{} {}",
+            messages::REPORT,
+            Workspace::report_path(&applied.output).display()
+        ));
+        ScrollArea::vertical()
+            .max_height(RESULT_HEIGHT)
+            .show(ui, |ui| {
+                Grid::new("apply_report").striped(true).show(ui, |ui| {
+                    ui.strong(messages::COLUMN);
+                    ui.strong(messages::COVERAGE);
+                    ui.strong(FieldStatus::NotMentioned.label());
+                    ui.strong(messages::NEEDS_ATTENTION);
+                    ui.end_row();
+                    for step in &report.steps {
+                        let problems: Vec<String> = step
+                            .statuses
+                            .iter()
+                            .filter(|(status, _)| status.needs_attention())
+                            .map(|(status, tally)| format!("{} {}", tally.rows, status.label()))
+                            .collect();
+                        ui.label(&step.column);
+                        ui.label(percent(step.coverage));
+                        ui.label(step.rows_with(FieldStatus::NotMentioned).to_string());
+                        ui.colored_label(ui.visuals().warn_fg_color, problems.join(", "));
+                        ui.end_row();
+                    }
+                });
+                ui.label(format!(
+                    "{}: {}",
+                    messages::RESIDUAL_ROWS,
+                    report.residual.non_empty_rows
+                ));
+                for warning in &report.warnings {
+                    ui.colored_label(ui.visuals().warn_fg_color, warning);
+                }
+            });
+    }
+}
+
+pub struct EvaluationDialog {
+    open: bool,
+    gold: String,
+    min_row_accuracy: f64,
+    report: Option<EvaluationReport>,
+    status: StatusLine,
+}
+
+impl EvaluationDialog {
+    const PERCENT: f64 = 100.0;
+    const MISMATCHES_SHOWN: usize = 100;
+
+    pub fn new(gold: Option<PathBuf>) -> Self {
+        Self {
+            open: true,
+            gold: gold
+                .map(|path| path.display().to_string())
+                .unwrap_or_default(),
+            min_row_accuracy: EvaluationReport::DEFAULT_MIN_ROW_ACCURACY * Self::PERCENT,
+            report: None,
+            status: StatusLine::default(),
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub fn show(&mut self, context: &Context, workspace: &Workspace, recipe: &Recipe) {
+        let mut open = self.open;
+        Window::new(messages::TEST_TITLE)
+            .open(&mut open)
+            .default_width(DIALOG_WIDTH)
+            .show(context, |ui| self.contents(ui, workspace, recipe));
+        self.open = open;
+    }
+
+    fn contents(&mut self, ui: &mut Ui, workspace: &Workspace, recipe: &Recipe) {
+        ui.label(messages::TEST_INTRO);
+        Grid::new("test_form").num_columns(2).show(ui, |ui| {
+            ui.label(messages::GOLD_FILE);
+            FileChoice::OpenCsv.field(ui, &mut self.gold);
+            ui.end_row();
+            ui.label(messages::MIN_ROW_ACCURACY);
+            ui.add(
+                DragValue::new(&mut self.min_row_accuracy)
+                    .range(0.0..=Self::PERCENT)
+                    .suffix(" %"),
+            );
+            ui.end_row();
+        });
+        if ui.button(messages::RUN_TEST).clicked() {
+            let report = Self::evaluate(workspace, recipe, Path::new(self.gold.trim()));
+            self.report = self.status.report(report);
+            if self.report.is_some() {
+                self.status.clear();
+            }
+        }
+        self.status.show(ui);
+        if let Some(report) = &self.report {
+            self.show_report(ui, report);
+        }
+    }
+
+    fn evaluate(
+        workspace: &Workspace,
+        recipe: &Recipe,
+        gold: &Path,
+    ) -> anyhow::Result<EvaluationReport> {
+        let gold = workspace.open_csv(gold, DialectOverrides::default())?;
+        Ok(workspace.evaluate(recipe, &gold)?)
+    }
+
+    fn show_report(&self, ui: &mut Ui, report: &EvaluationReport) {
+        ui.separator();
+        Grid::new("column_accuracy").striped(true).show(ui, |ui| {
+            for column in &report.columns {
+                ui.label(&column.column);
+                ui.label(percent(column.accuracy));
+                if !column.produced {
+                    ui.colored_label(ui.visuals().warn_fg_color, messages::NOT_PRODUCED);
+                }
+                ui.end_row();
+            }
+        });
+        let minimum = self.min_row_accuracy / Self::PERCENT;
+        let summary = format!(
+            "{}: {} ({} {})",
+            messages::ROW_ACCURACY,
+            percent(report.row_accuracy),
+            messages::MINIMUM,
+            percent(minimum)
+        );
+        let summary = if report.meets(minimum) {
+            RichText::new(format!("{summary}: {}", messages::PASSED)).strong()
+        } else {
+            RichText::new(format!("{summary}: {}", messages::FAILED))
+                .color(ui.visuals().error_fg_color)
+        };
+        ui.label(summary);
+        if report.mismatches.is_empty() {
+            return;
+        }
+        ui.strong(format!(
+            "{} ({})",
+            messages::MISMATCHES,
+            report.mismatches.len()
+        ));
+        ScrollArea::both().max_height(RESULT_HEIGHT).show(ui, |ui| {
+            Grid::new("mismatches").striped(true).show(ui, |ui| {
+                for heading in [
+                    messages::LINE,
+                    messages::COLUMN,
+                    messages::EXPECTED,
+                    messages::ACTUAL,
+                    messages::ORIGINAL,
+                ] {
+                    ui.strong(heading);
+                }
+                ui.end_row();
+                for mismatch in report.mismatches.iter().take(Self::MISMATCHES_SHOWN) {
+                    ui.label(mismatch.line.to_string());
+                    ui.label(&mismatch.column);
+                    ui.label(&mismatch.expected);
+                    ui.label(&mismatch.actual);
+                    ui.weak(&mismatch.original);
+                    ui.end_row();
+                }
+            });
+        });
+    }
+}

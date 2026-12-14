@@ -5,13 +5,11 @@ use crate::review_screen::ReviewSummary;
 use crate::terminal::Terminal;
 use anyhow::{Context, ensure};
 use clap::{Args, Parser, Subcommand};
-use splitter_core::project::{Project, ProjectConfig};
+use splitter_core::project::Project;
 use splitter_core::{
-    AnalyzedSample, ApplyJob, ApplyOptions, ColumnSample, CsvSource, DecisionLog, DialectOverrides,
-    GoldStandard, InputSettings, Recipe, ReviewSession, SessionInput, TextEncoding, Tokenizer,
+    AnalyzedSample, ApplyOptions, ColumnSample, CsvSource, DialectOverrides, EvaluationReport,
+    InputSettings, Recipe, TextEncoding, Tokenizer, Workspace,
 };
-use std::fs::File;
-use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -38,6 +36,12 @@ impl DialectArgs {
             delimiter: self.delimiter,
             encoding: self.encoding,
         }
+    }
+
+    fn open_csv(&self, workspace: &Workspace, path: &Path) -> anyhow::Result<CsvSource> {
+        workspace
+            .open_csv(path, self.overrides())
+            .with_context(|| format!("{} {}", messages::READING, path.display()))
     }
 }
 
@@ -87,63 +91,8 @@ impl Cli {
     }
 }
 
-struct Workspace {
-    project: Option<Project>,
-    current_dir: PathBuf,
-}
-
-impl Workspace {
-    fn locate() -> anyhow::Result<Self> {
-        let current_dir = std::env::current_dir()?;
-        let project = Project::discover(&current_dir).ok();
-        Ok(Self {
-            project,
-            current_dir,
-        })
-    }
-
-    fn config(&self) -> ProjectConfig {
-        self.project
-            .as_ref()
-            .map(|project| project.config().clone())
-            .unwrap_or_else(|| ProjectConfig::named(""))
-    }
-
-    fn base_dir(&self) -> &Path {
-        self.project
-            .as_ref()
-            .map_or(self.current_dir.as_path(), Project::root)
-    }
-
-    fn out_dir(&self) -> PathBuf {
-        self.project
-            .as_ref()
-            .map_or_else(|| self.current_dir.join("out"), Project::out_dir)
-    }
-
-    fn open_csv(&self, path: &Path, dialect: &DialectArgs) -> anyhow::Result<CsvSource> {
-        let preferred = self.config().locale.preferred_delimiter();
-        CsvSource::open(path, preferred, dialect.overrides())
-            .with_context(|| format!("{} {}", messages::READING, path.display()))
-    }
-
-    fn sample(&self, source: &CsvSource, column: &str) -> anyhow::Result<(ColumnSample, usize)> {
-        let values = source.column_values(column)?;
-        let rows = values.len();
-        let sample_size = self.config().proposals.sample_size;
-        Ok((
-            ColumnSample::evenly_spaced(column, values, sample_size),
-            rows,
-        ))
-    }
-
-    fn decision_log(&self, recipe: &Recipe) -> anyhow::Result<DecisionLog> {
-        let settings = self.config().log;
-        Ok(match &self.project {
-            Some(project) => DecisionLog::in_directory(&project.log_dir(), &settings, &recipe.id)?,
-            None => DecisionLog::discarding(&settings, &recipe.id),
-        })
-    }
+fn current_workspace() -> anyhow::Result<Workspace> {
+    Ok(Workspace::locate(&std::env::current_dir()?))
 }
 
 fn file_stem(path: &Path) -> String {
@@ -191,8 +140,8 @@ impl InspectCommand {
     const SAMPLE_VALUES_SHOWN: usize = 10;
 
     fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
-        let workspace = Workspace::locate()?;
-        let source = workspace.open_csv(&self.csv, dialect)?;
+        let workspace = current_workspace()?;
+        let source = dialect.open_csv(&workspace, &self.csv)?;
         let profile = source.profile()?;
         let column_sample = match &self.column {
             Some(column) => {
@@ -236,24 +185,14 @@ struct ReviewCommand {
 
 impl ReviewCommand {
     fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
-        let workspace = Workspace::locate()?;
-        let config = workspace.config();
-        let source = workspace.open_csv(&self.csv, dialect)?;
+        let workspace = current_workspace()?;
+        let source = dialect.open_csv(&workspace, &self.csv)?;
         let recipe_path = self.recipe_path(&workspace)?;
         let recipe = self.open_or_create_recipe(&recipe_path, &source)?;
-        let (sample, rows) = workspace.sample(&source, &recipe.input.column)?;
-        let log = workspace.decision_log(&recipe)?;
-        if workspace.project.is_none() {
+        if workspace.project().is_none() {
             println!("{}", messages::NO_DECISION_LOG);
         }
-        let session = ReviewSession::start(
-            &sample,
-            SessionInput::describe(&source, rows),
-            recipe,
-            &config,
-            workspace.base_dir(),
-            log,
-        )?;
+        let session = workspace.start_review(&source, recipe)?;
         let session = ReviewLoop::new(session, Terminal::detect(), recipe_path.clone()).run()?;
         let decisions = session.decisions();
         let log_path = session.log().path().map(Path::to_path_buf);
@@ -274,10 +213,7 @@ impl ReviewCommand {
         if let Some(path) = &self.recipe {
             return Ok(path.clone());
         }
-        let project = workspace
-            .project
-            .as_ref()
-            .context(messages::PROJECT_REQUIRED)?;
+        let project = workspace.project().context(messages::PROJECT_REQUIRED)?;
         let name = self.name.clone().unwrap_or_else(|| file_stem(&self.csv));
         Ok(project.recipe_path(&name))
     }
@@ -321,32 +257,21 @@ struct ApplyCommand {
 }
 
 impl ApplyCommand {
-    const REPORT_EXTENSION: &'static str = "report.json";
-
     fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
-        let workspace = Workspace::locate()?;
+        let workspace = current_workspace()?;
         let recipe = Recipe::load(&self.recipe)?;
-        let source = workspace.open_csv(&self.csv, dialect)?;
-        let compiled = recipe.compile(workspace.base_dir())?;
-        let out_path = self.out.clone().unwrap_or_else(|| {
-            workspace.out_dir().join(format!(
-                "{}_{}.csv",
-                recipe.name,
-                source.fingerprint().short()
-            ))
-        });
-        if let Some(directory) = out_path.parent() {
-            std::fs::create_dir_all(directory)?;
-        }
+        let source = dialect.open_csv(&workspace, &self.csv)?;
+        let out_path = self
+            .out
+            .clone()
+            .unwrap_or_else(|| workspace.default_output(&recipe, &source));
         let options = ApplyOptions {
             status_column: self.status_column,
             byte_order_mark: self.bom,
-            drift_tolerance: workspace.config().apply.drift_tolerance,
+            ..workspace.apply_options()
         };
-        let output = BufWriter::new(File::create(&out_path)?);
-        let report = ApplyJob::new(&recipe, &compiled, &source)?.run(output, &options)?;
-        let report_path = out_path.with_extension(Self::REPORT_EXTENSION);
-        report.save(&report_path)?;
+        let report = workspace.apply(&recipe, &source, &out_path, &options)?;
+        let report_path = Workspace::report_path(&out_path);
         print!(
             "{}",
             ApplySummary {
@@ -369,20 +294,16 @@ struct TestCommand {
     recipe: PathBuf,
     #[arg(long, help = messages::HELP_GOLD)]
     gold: PathBuf,
-    #[arg(long, default_value_t = TestCommand::DEFAULT_MIN_ROW_ACCURACY, help = messages::HELP_MIN_ROW_ACCURACY)]
+    #[arg(long, default_value_t = EvaluationReport::DEFAULT_MIN_ROW_ACCURACY, help = messages::HELP_MIN_ROW_ACCURACY)]
     min_row_accuracy: f64,
 }
 
 impl TestCommand {
-    const DEFAULT_MIN_ROW_ACCURACY: f64 = 0.9;
-
     fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
-        let workspace = Workspace::locate()?;
+        let workspace = current_workspace()?;
         let recipe = Recipe::load(&self.recipe)?;
-        let compiled = recipe.compile(workspace.base_dir())?;
-        let gold_source = workspace.open_csv(&self.gold, dialect)?;
-        let gold = GoldStandard::read(&gold_source, &recipe)?;
-        let report = gold.evaluate(&recipe, &compiled);
+        let gold = dialect.open_csv(&workspace, &self.gold)?;
+        let report = workspace.evaluate(&recipe, &gold)?;
         print!(
             "{}",
             EvaluationSummary {
