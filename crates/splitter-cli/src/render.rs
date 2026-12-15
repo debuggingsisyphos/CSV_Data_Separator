@@ -1,11 +1,12 @@
 use crate::messages;
 use console::style;
+use splitter_core::CsvSource;
 use splitter_core::{
-    AnalyzedSample, ApplyReport, ColumnSample, CsvSource, EvaluationReport, FieldStatus,
-    PlanReport, SourceProfile, ValueCount,
+    AnalyzedSample, ApplyReport, ColumnSample, CsvFolder, EvaluationReport, FieldStatus, FileCheck,
+    FileState, PlanReport, SourceProfile, ValueCount,
 };
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const PERCENT: f64 = 100.0;
 const LABEL_WIDTH: usize = 14;
@@ -255,6 +256,153 @@ impl fmt::Display for EvaluationSummary<'_> {
             .saturating_sub(Self::MISMATCHES_SHOWN);
         if hidden > 0 {
             writeln!(formatter, "  … {hidden} {}", messages::LABEL_MORE)?;
+        }
+        Ok(())
+    }
+}
+
+pub struct FolderCheckView<'a> {
+    pub folder: &'a CsvFolder,
+    pub checks: &'a [FileCheck],
+}
+
+impl FolderCheckView<'_> {
+    fn recipes_of(from: &Option<String>) -> String {
+        match from {
+            Some(file) => format!("{} {file}", messages::RECIPES_OF),
+            None => messages::ITS_OWN_RECIPES.to_string(),
+        }
+    }
+
+    fn describe(check: &FileCheck) -> String {
+        match check {
+            FileCheck::Accepted => style(messages::CHECK_ACCEPTED).green().to_string(),
+            FileCheck::InProgress => messages::CHECK_IN_PROGRESS.to_string(),
+            FileCheck::UnknownColumns => {
+                style(messages::CHECK_UNKNOWN_COLUMNS).yellow().to_string()
+            }
+            FileCheck::Ready { from } => format!(
+                "{}: {} {}",
+                style(messages::CHECK_READY).cyan(),
+                Self::recipes_of(from),
+                messages::RAN_WITHOUT_WARNINGS
+            ),
+            FileCheck::NeedsReview { from, columns } => format!(
+                "{} {}: {} {}",
+                style(messages::CHECK_REVIEW).yellow(),
+                columns.join(", "),
+                Self::recipes_of(from),
+                messages::RAISED_WARNINGS
+            ),
+        }
+    }
+}
+
+impl fmt::Display for FolderCheckView<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let folder = self.folder;
+        formatter.writeln_labeled(messages::LABEL_FOLDER, folder.directory.display())?;
+        formatter.writeln_labeled(
+            messages::LABEL_ACCEPTED,
+            format!(
+                "{} {} {}",
+                folder.accepted(),
+                messages::OF,
+                folder.files.len()
+            ),
+        )?;
+        let names: Vec<String> = folder.files.iter().map(|file| file.name()).collect();
+        let name_width = widest(names.iter().map(String::as_str));
+        for (name, check) in names.iter().zip(self.checks) {
+            writeln!(
+                formatter,
+                "  {name:<name_width$}  {}",
+                Self::describe(check)
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// What applying a folder did with one of its files.
+pub enum FolderApplyLine {
+    Written {
+        name: String,
+        output: PathBuf,
+        rows: usize,
+        warnings: usize,
+    },
+    NothingToWrite {
+        name: String,
+    },
+    NotAccepted {
+        name: String,
+        state: FileState,
+    },
+}
+
+impl FolderApplyLine {
+    pub fn has_warnings(&self) -> bool {
+        matches!(self, Self::Written { warnings, .. } if *warnings > 0)
+    }
+
+    fn name(&self) -> &str {
+        match self {
+            Self::Written { name, .. }
+            | Self::NothingToWrite { name }
+            | Self::NotAccepted { name, .. } => name,
+        }
+    }
+
+    fn describe(&self) -> String {
+        match self {
+            Self::Written {
+                output,
+                rows,
+                warnings,
+                ..
+            } => {
+                let written = format!("{rows} {} {}", messages::ROWS_WRITTEN_TO, output.display());
+                if *warnings == 0 {
+                    written
+                } else {
+                    let warned = format!("{warnings} {}", messages::LABEL_WARNINGS.to_lowercase());
+                    format!("{written}{VALUE_SEPARATOR}{}", style(warned).yellow())
+                }
+            }
+            Self::NothingToWrite { .. } => messages::NOTHING_TO_WRITE.to_string(),
+            Self::NotAccepted { state, .. } => format!(
+                "{} ({})",
+                style(messages::SKIPPED_NOT_ACCEPTED).yellow(),
+                state_label(*state)
+            ),
+        }
+    }
+}
+
+fn state_label(state: FileState) -> &'static str {
+    match state {
+        FileState::New => messages::STATE_NEW,
+        FileState::InProgress => messages::CHECK_IN_PROGRESS,
+        FileState::Accepted => messages::CHECK_ACCEPTED,
+        FileState::Changed => messages::STATE_CHANGED,
+    }
+}
+
+pub struct FolderApplySummary<'a> {
+    pub lines: &'a [FolderApplyLine],
+}
+
+impl fmt::Display for FolderApplySummary<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name_width = widest(self.lines.iter().map(FolderApplyLine::name));
+        for line in self.lines {
+            writeln!(
+                formatter,
+                "  {:<name_width$}  {}",
+                line.name(),
+                line.describe()
+            )?;
         }
         Ok(())
     }

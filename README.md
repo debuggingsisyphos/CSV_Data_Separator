@@ -74,6 +74,18 @@ column's new columns follow it, with one report covering all recipes:
 splitter apply ../delivery.csv --recipe recipes/supplier.toml --recipe recipes/supplier_Zubehoer.toml
 ```
 
+A folder that was worked through in `splitter-gui` (see *Working through a folder*) can be watched from
+the command line or a scheduled job. `check` lists every file: accepted, in progress, new with columns no
+accepted file has, or *ready to accept* when the recipes of an accepted file with the same columns (or of
+the file itself, if it changed) run over it without warnings; otherwise it names the columns to review. It
+exits with code 1 while any file is not accepted. `apply` on a folder writes the output of every accepted,
+unchanged file again, with the recipes of its checks (`--strict`, `--bom` and `--status-column` apply).
+
+```bash
+splitter check exports/
+splitter apply exports/ --strict
+```
+
 Check a recipe against a hand-made gold file: the original column plus one column per output column with
 the expected values (flags as 1/0, empty where no value is expected). The command reports the accuracy per
 column and the share of rows that are fully right, lists the mismatches, and exits with code 1 below

@@ -123,3 +123,30 @@ pub const LABEL_MORE: &str = "more";
 pub const LABEL_LINE: &str = "line";
 pub const LABEL_EXPECTED: &str = "expected";
 pub const LABEL_ACTUAL: &str = "got";
+
+pub const ABOUT_CHECK: &str = "Show which files of a folder are accepted and which need a person; exits with code 1 while a file is open";
+pub const HELP_FOLDER: &str = "A folder inside a project";
+pub const HELP_APPLY_INPUT: &str =
+    "The CSV file, or a folder: then every accepted, unchanged file is written again";
+pub const FOLDER_NEEDS_PROJECT: &str =
+    "a folder is checked inside a project: run `splitter init` there first";
+pub const RECIPE_REQUIRED: &str = "--recipe is required when applying to a file";
+pub const FOLDER_APPLY_ARGUMENTS: &str =
+    "a folder is applied with the recipes of its checks; --recipe and --out are for a single file";
+pub const LABEL_FOLDER: &str = "Folder";
+pub const LABEL_ACCEPTED: &str = "Accepted";
+pub const OF: &str = "of";
+pub const CHECK_ACCEPTED: &str = "accepted";
+pub const CHECK_IN_PROGRESS: &str = "in progress";
+pub const CHECK_UNKNOWN_COLUMNS: &str = "new columns: check them in splitter-gui";
+pub const CHECK_READY: &str = "ready to accept";
+pub const CHECK_REVIEW: &str = "review";
+pub const RECIPES_OF: &str = "the recipes of";
+pub const ITS_OWN_RECIPES: &str = "it changed, and its own recipes";
+pub const RAN_WITHOUT_WARNINGS: &str = "ran without warnings";
+pub const RAISED_WARNINGS: &str = "raised warnings";
+pub const STATE_NEW: &str = "new";
+pub const STATE_CHANGED: &str = "changed since it was accepted";
+pub const ROWS_WRITTEN_TO: &str = "rows written to";
+pub const NOTHING_TO_WRITE: &str = "every column is kept, nothing to write";
+pub const SKIPPED_NOT_ACCEPTED: &str = "skipped, not accepted";

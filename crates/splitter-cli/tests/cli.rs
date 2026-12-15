@@ -279,3 +279,99 @@ fn test_compares_with_the_gold_file_and_fails_below_the_minimum() {
         .stdout_contains("RAM_GB")
         .stdout_contains("Mismatches");
 }
+
+const NOTEBOOK_CHECKS: &str = r#"format_version = 1
+
+[files."januar.csv".columns.Artikelnummer]
+verdict = "keep"
+
+[files."januar.csv".columns.Bezeichnung]
+verdict = "split"
+recipe = "recipes/notebooks.toml"
+done = true
+
+[files."januar.csv".accepted]
+sha256 = "SHA256"
+rows = 1
+output = "out/januar_split.csv"
+"#;
+
+/// A project with januar.csv accepted, split by the notebook recipe, plus the given files.
+fn folder_with_accepted_file(more: &[(&str, &str)]) -> tempfile::TempDir {
+    let project = initialized_project();
+    let root = project.path();
+    let notebooks = std::fs::read(demo("notebooks_de.csv")).unwrap();
+    std::fs::write(root.join("januar.csv"), &notebooks).unwrap();
+    std::fs::copy(
+        demo("recipes/notebooks.toml"),
+        root.join("recipes/notebooks.toml"),
+    )
+    .unwrap();
+    let sha256 = splitter_core::ContentHash::of(&notebooks);
+    let checks = NOTEBOOK_CHECKS.replace("SHA256", sha256.as_str());
+    std::fs::write(root.join("checks.toml"), checks).unwrap();
+    for (name, text) in more {
+        std::fs::write(root.join(name), text).unwrap();
+    }
+    project
+}
+
+#[test]
+fn check_tells_which_files_of_a_folder_need_a_person() {
+    let notebooks = std::fs::read_to_string(demo("notebooks_de.csv")).unwrap();
+    let project = folder_with_accepted_file(&[
+        ("februar.csv", &notebooks),
+        ("maerz.csv", "Nummer;Preis\n1;2,50\n"),
+    ]);
+    splitter()
+        .arg("check")
+        .arg(project.path())
+        .run()
+        .code(FAILURE)
+        .stdout_contains("1 of 3")
+        .stdout_contains("ready to accept: the recipes of januar.csv ran without warnings")
+        .stdout_contains("new columns");
+
+    std::fs::remove_file(project.path().join("februar.csv")).unwrap();
+    std::fs::remove_file(project.path().join("maerz.csv")).unwrap();
+    splitter()
+        .arg("check")
+        .arg(project.path())
+        .run()
+        .success()
+        .stdout_contains("accepted");
+}
+
+#[test]
+fn apply_on_a_folder_writes_the_accepted_files_again() {
+    let project = folder_with_accepted_file(&[("februar.csv", "Nummer\n1\n")]);
+    splitter()
+        .arg("apply")
+        .arg(project.path())
+        .arg("--strict")
+        .run()
+        .success()
+        .stdout_contains("rows written to")
+        .stdout_contains("skipped, not accepted (new)");
+    let written = std::fs::read_to_string(project.path().join("out/januar_split.csv")).unwrap();
+    assert!(written.contains("RAM_GB"));
+    splitter()
+        .arg("apply")
+        .arg(project.path())
+        .arg("--recipe")
+        .arg(demo("recipes/notebooks.toml"))
+        .run()
+        .code(FAILURE)
+        .stderr_contains("--recipe and --out are for a single file");
+}
+
+#[test]
+fn a_folder_is_checked_inside_a_project() {
+    let directory = tempfile::tempdir().unwrap();
+    splitter()
+        .arg("check")
+        .arg(directory.path())
+        .run()
+        .code(FAILURE)
+        .stderr_contains("splitter init");
+}

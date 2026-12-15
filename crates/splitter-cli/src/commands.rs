@@ -1,5 +1,8 @@
 use crate::messages;
-use crate::render::{ApplySummary, ColumnDetails, EvaluationSummary, InspectView};
+use crate::render::{
+    ApplySummary, ColumnDetails, EvaluationSummary, FolderApplyLine, FolderApplySummary,
+    FolderCheckView, InspectView,
+};
 use crate::review::ReviewLoop;
 use crate::review_screen::ReviewSummary;
 use crate::terminal::Terminal;
@@ -7,8 +10,9 @@ use anyhow::{Context, ensure};
 use clap::{Args, Parser, Subcommand};
 use splitter_core::project::Project;
 use splitter_core::{
-    AnalyzedSample, ApplyOptions, ColumnSample, CsvSource, DialectOverrides, EvaluationReport,
-    InputSettings, Recipe, TextEncoding, Tokenizer, Workspace,
+    AnalyzedSample, ApplyOptions, ColumnSample, CsvFolder, CsvSource, DialectOverrides,
+    EvaluationReport, FileCheck, FilePlan, FileState, FolderFile, InputSettings, Recipe,
+    TextEncoding, Tokenizer, Workspace,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -57,6 +61,8 @@ enum Command {
     Apply(ApplyCommand),
     #[command(about = messages::ABOUT_TEST)]
     Test(TestCommand),
+    #[command(about = messages::ABOUT_CHECK)]
+    Check(CheckCommand),
 }
 
 pub enum Outcome {
@@ -87,12 +93,23 @@ impl Cli {
             Command::Review(command) => command.run(&self.dialect),
             Command::Apply(command) => command.run(&self.dialect),
             Command::Test(command) => command.run(&self.dialect),
+            Command::Check(command) => command.run(&self.dialect),
         }
     }
 }
 
 fn current_workspace() -> anyhow::Result<Workspace> {
     Ok(Workspace::locate(&std::env::current_dir()?))
+}
+
+fn project_folder(directory: &Path) -> anyhow::Result<(Workspace, CsvFolder)> {
+    let workspace = Workspace::locate(directory);
+    ensure!(
+        workspace.project().is_some(),
+        messages::FOLDER_NEEDS_PROJECT
+    );
+    let folder = CsvFolder::read(&workspace, directory)?;
+    Ok((workspace, folder))
 }
 
 fn file_stem(path: &Path) -> String {
@@ -246,8 +263,9 @@ impl ReviewCommand {
 
 #[derive(Args)]
 struct ApplyCommand {
+    #[arg(help = messages::HELP_APPLY_INPUT)]
     csv: PathBuf,
-    #[arg(long, required = true, help = messages::HELP_APPLY_RECIPE)]
+    #[arg(long, help = messages::HELP_APPLY_RECIPE)]
     recipe: Vec<PathBuf>,
     #[arg(long)]
     out: Option<PathBuf>,
@@ -261,6 +279,10 @@ struct ApplyCommand {
 
 impl ApplyCommand {
     fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
+        if self.csv.is_dir() {
+            return self.run_on_folder(dialect);
+        }
+        ensure!(!self.recipe.is_empty(), messages::RECIPE_REQUIRED);
         let workspace = current_workspace()?;
         let recipes = self
             .recipe
@@ -272,12 +294,7 @@ impl ApplyCommand {
             .out
             .clone()
             .unwrap_or_else(|| workspace.default_output(&recipes, &source));
-        let options = ApplyOptions {
-            status_column: self.status_column,
-            byte_order_mark: self.bom,
-            ..workspace.apply_options()
-        };
-        let report = workspace.apply(&recipes, &source, &out_path, &options)?;
+        let report = workspace.apply(&recipes, &source, &out_path, &self.options(&workspace))?;
         let report_path = Workspace::report_path(&out_path);
         print!(
             "{}",
@@ -287,8 +304,109 @@ impl ApplyCommand {
                 report_path: &report_path,
             }
         );
-        Ok(if self.strict && report.has_warnings() {
+        Ok(self.outcome(report.has_warnings()))
+    }
+
+    /// Writes the output of every accepted file that is unchanged since, with the recipes of its
+    /// checks, to the output it was accepted with.
+    fn run_on_folder(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
+        ensure!(
+            self.recipe.is_empty() && self.out.is_none(),
+            messages::FOLDER_APPLY_ARGUMENTS
+        );
+        let (workspace, folder) = project_folder(&self.csv)?;
+        let lines = folder
+            .files
+            .iter()
+            .map(|file| {
+                self.apply_accepted(&workspace, file, dialect)
+                    .with_context(|| format!("{} {}", messages::READING, file.path.display()))
+            })
+            .collect::<anyhow::Result<Vec<FolderApplyLine>>>()?;
+        print!("{}", FolderApplySummary { lines: &lines });
+        Ok(self.outcome(lines.iter().any(FolderApplyLine::has_warnings)))
+    }
+
+    fn apply_accepted(
+        &self,
+        workspace: &Workspace,
+        file: &FolderFile,
+        dialect: &DialectArgs,
+    ) -> anyhow::Result<FolderApplyLine> {
+        let name = file.name();
+        let accepted = file
+            .checked
+            .as_ref()
+            .filter(|_| file.state == FileState::Accepted)
+            .and_then(|checked| Some((checked, checked.accepted.as_ref()?)));
+        let Some((checked, accepted)) = accepted else {
+            let state = file.state;
+            return Ok(FolderApplyLine::NotAccepted { name, state });
+        };
+        let Some(output) = &accepted.output else {
+            return Ok(FolderApplyLine::NothingToWrite { name });
+        };
+        let source = dialect.open_csv(workspace, &file.path)?;
+        let plan = FilePlan::of(checked, workspace)?;
+        let output = workspace.resolve_project_path(output);
+        let report = workspace.apply(&plan.recipes, &source, &output, &self.options(workspace))?;
+        let warnings = report
+            .recipes
+            .iter()
+            .map(|recipe| recipe.warnings.len())
+            .sum();
+        Ok(FolderApplyLine::Written {
+            name,
+            output,
+            rows: report.rows,
+            warnings,
+        })
+    }
+
+    fn options(&self, workspace: &Workspace) -> ApplyOptions {
+        ApplyOptions {
+            status_column: self.status_column,
+            byte_order_mark: self.bom,
+            ..workspace.apply_options()
+        }
+    }
+
+    fn outcome(&self, has_warnings: bool) -> Outcome {
+        if self.strict && has_warnings {
             Outcome::Warnings
+        } else {
+            Outcome::Success
+        }
+    }
+}
+
+#[derive(Args)]
+struct CheckCommand {
+    #[arg(help = messages::HELP_FOLDER)]
+    folder: PathBuf,
+}
+
+impl CheckCommand {
+    fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
+        let (workspace, folder) = project_folder(&self.folder)?;
+        let checklist = workspace.checklist()?;
+        let checks = folder
+            .files
+            .iter()
+            .map(|file| {
+                file.check(&workspace, &checklist, dialect.overrides())
+                    .with_context(|| format!("{} {}", messages::READING, file.path.display()))
+            })
+            .collect::<anyhow::Result<Vec<FileCheck>>>()?;
+        print!(
+            "{}",
+            FolderCheckView {
+                folder: &folder,
+                checks: &checks,
+            }
+        );
+        Ok(if checks.iter().any(FileCheck::is_open) {
+            Outcome::Failure
         } else {
             Outcome::Success
         })

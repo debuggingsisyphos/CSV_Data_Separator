@@ -3,8 +3,8 @@ use crate::opened_csv::{OpenedCsv, RecipeCheck, RecipeStatus};
 use crate::widgets::VALUE_SEPARATOR;
 use anyhow::Context as _;
 use splitter_core::{
-    AcceptedFile, Checklist, ColumnProgress, ColumnVerdict, DecisionLog, InputSettings, Recipe,
-    RecipeShelf, ReviewSession, SessionInput, Tokenizer,
+    AcceptedFile, Checklist, ColumnProgress, ColumnVerdict, DecisionLog, FilePlan, InputSettings,
+    Recipe, RecipeShelf, ReviewSession, SessionInput, Tokenizer,
 };
 use std::path::{Path, PathBuf};
 
@@ -383,26 +383,8 @@ impl FileChecks {
         let from = from.to_string();
         let verdicts = template.columns.clone();
         let workspace = &self.opened.workspace;
-        let splits: Vec<(&String, PathBuf)> = verdicts
-            .iter()
-            .filter_map(|(column, verdict)| match verdict {
-                ColumnVerdict::Split { recipe, .. } => {
-                    Some((column, workspace.resolve_project_path(recipe)))
-                }
-                ColumnVerdict::Keep => None,
-            })
-            .collect();
-        let recipes = splits
-            .iter()
-            .map(|(_, path)| Recipe::load(path).with_context(|| path.display().to_string()))
-            .collect::<anyhow::Result<Vec<Recipe>>>()?;
-        let report = workspace.dry_run(&recipes, source)?;
-        let to_review: Vec<String> = splits
-            .iter()
-            .zip(&report.recipes)
-            .filter(|(_, recipe_report)| recipe_report.has_warnings())
-            .map(|((column, _), _)| column.to_string())
-            .collect();
+        let to_review =
+            FilePlan::of(template, workspace)?.columns_with_warnings(workspace, source)?;
         for (column, verdict) in verdicts {
             let verdict = match verdict {
                 ColumnVerdict::Split { recipe, .. } => ColumnVerdict::Split {

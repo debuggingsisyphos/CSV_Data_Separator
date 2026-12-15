@@ -1,6 +1,8 @@
-use crate::checklist::{AcceptedFile, FileChecklist};
+use crate::checklist::{AcceptedFile, Checklist, ColumnVerdict, FileChecklist};
+use crate::csv_source::{CsvSource, DialectOverrides};
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
+use crate::recipe::Recipe;
 use crate::workspace::Workspace;
 use std::path::{Path, PathBuf};
 
@@ -33,6 +35,108 @@ impl FolderFile {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default()
+    }
+}
+
+/// The recipes a file's verdicts split it with, one per column.
+pub struct FilePlan {
+    pub columns: Vec<String>,
+    pub recipes: Vec<Recipe>,
+}
+
+impl FilePlan {
+    pub fn of(checked: &FileChecklist, workspace: &Workspace) -> Result<Self> {
+        let mut plan = Self {
+            columns: Vec::new(),
+            recipes: Vec::new(),
+        };
+        for (column, verdict) in &checked.columns {
+            if let ColumnVerdict::Split { recipe, .. } = verdict {
+                plan.recipes
+                    .push(Recipe::load(&workspace.resolve_project_path(recipe))?);
+                plan.columns.push(column.clone());
+            }
+        }
+        Ok(plan)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.recipes.is_empty()
+    }
+
+    /// The columns whose recipe raises warnings when run over the whole file, writing nothing.
+    pub fn columns_with_warnings(
+        &self,
+        workspace: &Workspace,
+        source: &CsvSource,
+    ) -> Result<Vec<String>> {
+        let report = workspace.dry_run(&self.recipes, source)?;
+        Ok(self
+            .columns
+            .iter()
+            .zip(&report.recipes)
+            .filter(|(_, recipe)| recipe.has_warnings())
+            .map(|(column, _)| column.clone())
+            .collect())
+    }
+}
+
+/// What a file of a folder needs from a person, found without a person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileCheck {
+    Accepted,
+    InProgress,
+    /// New, and no accepted file has the same columns.
+    UnknownColumns,
+    /// Its known recipes ran over it without warnings: it only needs to be accepted. Known from
+    /// another file for a new file, from its own checks for a changed one.
+    Ready {
+        from: Option<String>,
+    },
+    /// Its known recipes raised warnings for these columns.
+    NeedsReview {
+        from: Option<String>,
+        columns: Vec<String>,
+    },
+}
+
+impl FileCheck {
+    pub fn is_open(&self) -> bool {
+        *self != Self::Accepted
+    }
+}
+
+impl FolderFile {
+    /// Checks the file against what the checklist knows: a new file against an accepted file
+    /// with the same columns, a changed one against its own checks, both with a dry run.
+    pub fn check(
+        &self,
+        workspace: &Workspace,
+        checklist: &Checklist,
+        overrides: DialectOverrides,
+    ) -> Result<FileCheck> {
+        let known = match (self.state, &self.checked) {
+            (FileState::Accepted, _) => return Ok(FileCheck::Accepted),
+            (FileState::InProgress, _) => return Ok(FileCheck::InProgress),
+            (FileState::Changed, Some(checked)) => Some((None, checked)),
+            _ => None,
+        };
+        let source = workspace.open_csv(&self.path, overrides)?;
+        let known = known.or_else(|| {
+            checklist
+                .accepted_with_columns(source.headers())
+                .map(|(file, checked)| (Some(file.to_string()), checked))
+        });
+        let Some((from, checked)) = known else {
+            return Ok(FileCheck::UnknownColumns);
+        };
+        let columns =
+            FilePlan::of(checked, workspace)?.columns_with_warnings(workspace, &source)?;
+        Ok(if columns.is_empty() {
+            FileCheck::Ready { from }
+        } else {
+            FileCheck::NeedsReview { from, columns }
+        })
     }
 }
 
