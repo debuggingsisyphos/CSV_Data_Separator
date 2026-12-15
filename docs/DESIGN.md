@@ -787,3 +787,47 @@ Open a folder and work through it like the review works through suggestions: fil
 2. Accepting a file writes its output and report right away.
 3. Known recipes are taken over for a file with the same columns when the dry run is clean.
 4. Columns that look fine are kept with one click per file (Keep all), not silently.
+
+## 16. Plan: typo-tolerant categories and a German interface
+
+Status: planned, not built.
+
+### Typo-tolerant categories
+
+**Today.** A category step holds a list of canonical spellings (`values`), compiled to one regex and matched case-insensitively. `Lenvo` matches nothing: the row is `not_mentioned` or `unrecognized?`, and the person has to add the misspelling by hand.
+
+**Goal.** The program recognises misspellings of known values, maps them to the canonical spelling and says so, both in the review and in every apply. Nothing is corrected silently.
+
+- **Matching.** After the exact regex, words that matched nothing are compared with the vocabulary by edit distance (Damerau–Levenshtein: insertion, deletion, substitution, swap of neighbours). Limits by length, so that short codes are never "corrected" (`HP` must not become `HQ`): words under 5 letters need an exact match, 5–8 letters allow 1 edit, 9 and more allow 2. A correction is only made when exactly one vocabulary value is nearest; a tie is left alone. Multi-word values (`Windows 11 Pro`) are compared word by word.
+- **German spelling equivalences.** `ä/ae`, `ö/oe`, `ü/ue` and `ß/ss` count as equal, not as edits (`Kuehler` = `Kühler`).
+- **In the recipe.** A setting on the rule, `typos = "auto"` (the limits above) or `"off"`, default `"auto"` for new category steps and `"off"` for existing recipes, so old recipes give the same output. Values the person confirmed in the review are written out as `aliases = { "Lenvo" = "Lenovo" }`, so the recipe shows every known misspelling and exact aliases stay exact.
+- **Field status.** A new status `corrected`: counted as a match for coverage, but listed with examples in the report and the preview filter ("rows with corrected typos"), so a wrong correction is easy to spot. A per-step count goes into the apply report and the summary.
+- **In the review.** The category proposer folds misspellings into the value they belong to (`Lenovo (2 104, of them 3 corrected: Lenvo, Lenov)`). The Refine section lists each correction with its row count and a checkbox; unticking one keeps that word out (`not_typo` list in the rule).
+- **Cost.** Distances are computed once per distinct unmatched word, not per row; 100 000 rows stay within the time budget (`apply` < 3 s).
+- **No dependency.** The distance is about 30 lines of code; the `strsim` crate would do it too, but it is not needed.
+- Later, not in this plan: the same tolerance on `map` tables (`fuzzy_map`, see 13) and on value steps.
+
+### Languages
+
+**Goal.** The interface can be shown in any language; English and German ship now. Adding a language is one file with its texts and one line naming it.
+
+- **Texts per language.** The GUI's texts (today about 280 constants in `messages.rs`) become fields of one struct, `Texts`, with one value per language (`english.rs`, `german.rs`). A text missing in a language is a compile error, not a gap in the window. Sentences with numbers are small functions (`columns_checked(3, 4)` → "3 of 4 columns checked" / "3 von 4 Spalten geprüft"), so each language keeps its own word order and plural forms.
+- **Numbers** follow the language: `96.2 %` / `96,2 %`, `100,000` / `100.000`.
+- **Choosing.** The first start uses the computer's language if it is one we have, else English. A language picker sits on the start card; the choice is kept in a small settings file in the user's settings folder (`%APPDATA%\splitter\settings.toml`, `~/Library/Application Support/splitter/`, `~/.config/splitter/`). `splitter-gui --language de` overrides it once. The same settings file can later keep the practice progress (see 14).
+- **What stays English.** File formats and their keys: recipes, `checks.toml`, logs and reports (`not_mentioned`, `keep`), because other tools and other people's computers read them. The GUI shows translated labels for them. Error messages and report warnings that the core writes stay English in the first step; translating them needs structured warnings (a later step).
+- **German wording.** Translated by me, then reviewed by a native speaker before release. Terms follow what analysts say: Spalte, Zeile, Rezept, Vorschlag, Restspalte (residual), Goldstandard-Datei.
+
+### Phases (each one shippable)
+
+1. **Texts per language, English only.** `Texts`, number formatting, settings file, language picker with one entry. No visible change except the picker. Size: medium (mechanical, touches every screen).
+2. **German.** `german.rs` with all texts, the tutorial, the labels of statuses and proposal kinds; check in the window that German texts fit (they run about a third longer). Size: medium.
+3. **Typo-tolerant categories.** Core matching, `corrected` status, aliases and `not_typo`, proposer folding, report counts; GUI Refine list and preview filter; CLI summary. Texts written in both languages from the start. Size: large.
+4. **Optional:** the CLI in German (`--language`), translated warnings, `fuzzy_map`.
+
+### Open questions, with proposed answers
+
+1. **Order.** Proposed: languages first (phases 1–2), then typos, so the typo screens are written in both languages once instead of translated afterwards.
+2. **Typos on by default?** Proposed: on for new category steps, off for existing recipes (same output as before until the person turns it on).
+3. **Texts as Rust structs or as translation files (TOML) loaded at start?** Proposed: Rust structs. A missing or misspelled text is caught when building, sentences can order their numbers freely, and no new dependency is needed. Files would let a translator add a language without building, at the price of runtime gaps and a placeholder syntax.
+4. **The computer's language.** Proposed: the small `sys-locale` crate (no further dependencies). Reading `LANG` alone misses Windows and apps started from the macOS Finder.
+5. **The CLI.** Proposed: English for now; scripts and CI logs read its output. German later with `--language` (phase 4).
