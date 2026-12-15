@@ -709,3 +709,44 @@ Decisions made while implementing, where the code deviates from or refines the s
 
 - The repository uses SHA-256 object ids, which `actions/checkout` cannot fetch. The workflows check out with plain git in the object format of the triggering commit (64 hex characters → `sha256`).
 - Releases are built by a plain matrix workflow (`.github/workflows/release.yml`) instead of cargo-dist: Linux x86_64, Windows x86_64, macOS arm64 and x86_64, each archive with `splitter`, `splitter-gui`, README and LICENSE, plus `SHA256SUMS.txt`.
+
+## 15. Plan: working through a folder
+
+Status: planned, not built. Phase 1 is in place (see 14: column guess, one recipe per file and column, Other column / Other file).
+
+### The idea
+
+Open a folder and work through it like the review works through suggestions: files one after another, and in each file every column, until everything is checked. A column that is fine is kept with one key and the next one comes up; a column that needs splitting gets the usual review. A file is accepted when all its columns are decided, its output is written and the next file comes up. The same to-do pattern repeats on three levels: folder → file → column → suggestions.
+
+### Principles
+
+- **Only stop where a decision is needed.** Columns with one or two parts per value (IDs, prices, dates) are listed as "look fine" and kept together with one click; only text to split is gone through one by one.
+- **An informed glance, not a rubber stamp.** Every column shows sample values, fill rate and parts per value next to the Keep / Split buttons.
+- **The folder pass is mostly checking, not reviewing again.** A file with the same columns as one already done gets the known recipes; a dry run shows coverage and drift per step, and only columns that drift (fewer matches than when the step was made, beyond `drift_tolerance`) or have many rows without a match need a review.
+- **Progress survives closing the window,** otherwise the ticks lose their meaning.
+- **Where am I?** A breadcrumb with counts at every level, e.g. `Exports (3/12 files) › januar.csv (5/18 columns) › Bezeichnung`, and the to-do panel reused on each level.
+- **"Next" is the default, never a rule.** Any file or column can be picked out of order.
+- One recipe still splits one column (multiple source columns per recipe stay out of scope, see 2); a file is split by a *plan* of several recipes.
+
+### Domain
+
+- `ColumnVerdict`: `Keep` or `Split { recipe }` (a recipe name; the file's own recipe or a reused one), plus `done` for a split column once the person says so.
+- `FileChecklist`: per file the verdict for each column, the file's fingerprint when it was accepted, and the output written. A changed fingerprint turns an accepted file back into "changed".
+- `FolderChecklist`: the CSV files of the folder (without `*.gold.csv`, report files and anything under `out/`) with their state: new, in progress, accepted, changed. Stored as TOML, human-readable like recipes (proposed: `checks.toml` in the project, see open questions).
+- `FilePlan`: the recipes that split a file, in header order, checked together: every output column name unique across recipes and not already a header.
+- Decision log: new decisions `keep_column` and `accept_file` (with the fingerprint), so the audit trail covers what was checked and found fine, not only what was split.
+
+### Phases (each one shippable)
+
+1. **Done:** column guess from the first 1,000 rows, file's own recipe per column, recipes for the same column offered, Other column / Other file, command-line start.
+2. **Column checklist in a file.** The start card's column step becomes a file view: on the left the columns as a to-do list (text to split first, "N columns look fine" folded, with Keep all); in the centre the selected column with sample values and Keep (K) / Split (Enter) / Use recipe…. Split opens the review; its header gets "Column done", which marks the column and returns to the file view with the next column selected. Core: `ColumnVerdict`, `FileChecklist`, saving and loading, the two decisions. Size: medium.
+3. **One output from several recipes.** Core: `FilePlan` and an apply that runs each recipe on its column and writes one file with all new columns, each placed after its source column; one report with a section per recipe. The Apply tab works on the plan; CLI: `splitter apply data.csv --recipe a.toml --recipe b.toml`. Size: medium; the biggest change to the core.
+4. **Folder queue.** Open a folder (start card or `splitter-gui <folder>`). Listing reads only file names and header lines, so a large folder opens at once; a file is read in full only when it is opened. Files with known columns get the known recipes and a dry run on the sample; clean ones can be accepted right away, writing the output. Breadcrumb and counts on every level; a short summary when the folder is done (files, columns kept, columns split, rows written). Size: large.
+5. **Optional, for automation:** `splitter check <folder>` (states and drift, exit code for CI or scheduled jobs) and `splitter apply <folder>` (writes the output of every accepted file whose fingerprint still matches).
+
+### Open questions
+
+1. Where is the checklist stored? Proposed: folder review needs a project and offers to create one in the folder, so checklist, recipes, logs and output stay together; the alternative is a `splitter-checks.toml` next to the CSV files without a project.
+2. Is the output written when a file is accepted (proposed: yes, it gives immediate feedback and the report) or only by a separate "apply all"?
+3. Are known recipes taken over for a file with the same columns automatically when the dry run is clean (proposed), or always confirmed per column?
+4. Are columns that look fine kept with one click per file (proposed), or kept silently?
