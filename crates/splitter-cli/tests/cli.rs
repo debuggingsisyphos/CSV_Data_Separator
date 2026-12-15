@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
@@ -33,9 +33,13 @@ impl Run for Command {
             .spawn()
             .expect("splitter starts");
         let mut stdin = child.stdin.take().expect("stdin is piped");
-        stdin
-            .write_all(input.as_bytes())
-            .expect("the input is written");
+        let written = stdin.write_all(input.as_bytes());
+        let exited_before_reading =
+            matches!(&written, Err(error) if error.kind() == ErrorKind::BrokenPipe);
+        assert!(
+            written.is_ok() || exited_before_reading,
+            "the input is written: {written:?}"
+        );
         drop(stdin);
         Finished(child.wait_with_output().expect("splitter finishes"))
     }
