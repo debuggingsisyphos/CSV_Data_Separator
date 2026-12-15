@@ -54,7 +54,8 @@ splitter inspect ../delivery.csv --column Bezeichnung
 ```
 
 Review proposals for the column. The recipe is saved after every decision, so you can stop at any time and
-continue later with the same command.
+continue later with the same command. Without `--name` the recipe is named after the file, or after the
+file and the column when that name is taken by a recipe for another column.
 
 ```bash
 splitter review ../delivery.csv --column Bezeichnung --key-column Artikelnummer --name supplier
@@ -122,9 +123,25 @@ scripted.
 
 ## The graphical interface
 
-`splitter-gui` does the same review in a window. Start it, choose a CSV file (or drop it onto the window,
-or pass it on the command line: `splitter-gui delivery.csv`), pick the column to split and the recipe, and
-press **Start review**.
+`splitter-gui` does the same review in a window. Start it, choose a CSV file (or drop it onto the window),
+check the column and the recipe it suggests, and press **Start review**.
+
+- New to it? **Practise with example data** on the start screen opens a short guided review of the bundled
+  processor list in a temporary folder. A strip at the top gives one task at a time (accept, rename,
+  filter the preview, decline, undo, look at a step, open the Test tab), and each is ticked off when you
+  do it. None of your files are touched.
+- The column with the most parts per value is suggested; columns whose recipe is finished (the leftover
+  column is named) are passed over. Only the first 1,000 rows are read for this, so large files open
+  quickly. The column list shows which columns hold text to split and how far their recipes are.
+- The recipe follows the column: the file's own recipe for it (`<file>.toml`, or `<file>_<column>.toml`
+  when the first name is taken by a recipe for another column), other recipes for the same column in the
+  project or folder, or one of your choice (**Open…**, **New as…**).
+- From the command line, `splitter-gui delivery.csv` opens the file, and naming a column or recipe starts
+  the review right away: `splitter-gui delivery.csv --column Bezeichnung` (also `--recipe FILE` or
+  `--name NAME`).
+- In the review, **Other column** saves the recipe and goes back with the same file and the next column
+  suggested; **Other file…** asks for another file and offers the same column and recipe if they fit, for
+  example for the next monthly export.
 
 - The project is found from the folder of the CSV file upwards. Without a project the recipe is saved as a
   single file; **Create project…** sets one up so that decisions are logged.
@@ -154,7 +171,8 @@ press **Start review**.
 - **Test** and **Apply** are tabs next to **Review** and do what `splitter test` and `splitter apply` do.
 - Explanations, full paths and long cell values are shown when hovering. The window follows the system's
   light or dark setting.
-- The recipe is saved after every decision. **Finish** (or closing the window) also closes the decision log.
+- The recipe is saved after every decision. Leaving the review (or closing the window) also closes the
+  decision log.
 
 ## Recipes
 

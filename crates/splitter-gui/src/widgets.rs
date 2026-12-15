@@ -131,6 +131,7 @@ pub fn entered(response: &Response, ui: &Ui) -> bool {
 pub enum FileChoice {
     OpenCsv,
     SaveCsv,
+    OpenRecipe,
     SaveRecipe,
 }
 
@@ -149,29 +150,39 @@ impl FileChoice {
     }
 
     fn ask(self, path: &mut String) -> bool {
-        let current = Path::new(path.as_str());
+        self.pick(Path::new(path.as_str())).is_some_and(|chosen| {
+            *path = chosen.display().to_string();
+            true
+        })
+    }
+
+    pub fn pick(self, current: &Path) -> Option<PathBuf> {
         let mut dialog = rfd::FileDialog::new();
-        if let Some(directory) = current.parent().filter(|directory| directory.is_dir()) {
+        let directory = if current.is_dir() {
+            Some(current)
+        } else {
+            current.parent().filter(|directory| directory.is_dir())
+        };
+        if let Some(directory) = directory {
             dialog = dialog.set_directory(directory);
         }
-        if let Some(name) = current.file_name() {
+        if let Some(name) = current.file_name().filter(|_| !current.is_dir()) {
             dialog = dialog.set_file_name(name.to_string_lossy());
         }
-        let chosen = match self {
+        match self {
             Self::OpenCsv => dialog
                 .add_filter(messages::CSV_FILES, &Self::CSV_EXTENSIONS)
                 .pick_file(),
             Self::SaveCsv => dialog
                 .add_filter(messages::CSV_FILES, &Self::CSV_EXTENSIONS)
                 .save_file(),
+            Self::OpenRecipe => dialog
+                .add_filter(messages::RECIPE_FILES, &Self::RECIPE_EXTENSIONS)
+                .pick_file(),
             Self::SaveRecipe => dialog
                 .add_filter(messages::RECIPE_FILES, &Self::RECIPE_EXTENSIONS)
                 .save_file(),
-        };
-        chosen.is_some_and(|chosen| {
-            *path = chosen.display().to_string();
-            true
-        })
+        }
     }
 
     pub fn pick_folder(start: &Path) -> Option<PathBuf> {

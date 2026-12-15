@@ -1,11 +1,44 @@
-use crate::review::{FinishedReview, ReviewScreen};
+use crate::messages;
+use crate::review::{FinishedReview, Leave, ReviewScreen};
 use crate::start::StartScreen;
+use clap::Parser;
 use eframe::egui;
+use splitter_core::Workspace;
 use std::path::PathBuf;
+
+/// What the command line asks for; naming a column or a recipe skips the start screen.
+#[derive(Parser, Default)]
+#[command(name = "splitter-gui", version, about = messages::ABOUT)]
+pub struct LaunchOptions {
+    #[arg(help = messages::HELP_CSV)]
+    pub csv: Option<PathBuf>,
+    #[arg(long, requires = "csv", help = messages::HELP_COLUMN)]
+    pub column: Option<String>,
+    #[arg(long, requires = "csv", conflicts_with = "name", help = messages::HELP_RECIPE_PATH)]
+    pub recipe: Option<PathBuf>,
+    #[arg(long, requires = "csv", help = messages::HELP_RECIPE_NAME)]
+    pub name: Option<String>,
+}
+
+impl LaunchOptions {
+    pub fn read() -> Result<Self, String> {
+        Self::try_parse().map_err(|error| error.to_string())
+    }
+
+    pub fn names_the_review(&self) -> bool {
+        self.column.is_some() || self.recipe.is_some() || self.name.is_some()
+    }
+
+    pub fn recipe_path(&self, workspace: &Workspace) -> Option<PathBuf> {
+        self.recipe
+            .clone()
+            .or_else(|| self.name.as_deref().map(|name| workspace.recipe_path(name)))
+    }
+}
 
 pub enum Transition {
     StartReview(Box<ReviewScreen>),
-    FinishReview,
+    Leave(Leave),
 }
 
 enum Screen {
@@ -36,15 +69,21 @@ impl SplitterApp {
         }
     }
 
-    pub fn new(context: &egui::Context, csv: Option<PathBuf>) -> Self {
+    pub fn new(context: &egui::Context, launch: Result<LaunchOptions, String>) -> Self {
         Self::style(context);
-        let start = match csv {
-            Some(path) => StartScreen::opening(path),
-            None => StartScreen::default(),
+        let mut start = StartScreen::default();
+        let review = match launch {
+            Ok(options) => start.launch(&options),
+            Err(message) => {
+                start.show_message(message);
+                None
+            }
         };
-        Self {
-            screen: Screen::Start(Box::new(start)),
-        }
+        let screen = match review {
+            Some(review) => Screen::Review(Box::new(review)),
+            None => Screen::Start(Box::new(start)),
+        };
+        Self { screen }
     }
 
     fn style(context: &egui::Context) {
@@ -85,9 +124,9 @@ impl eframe::App for SplitterApp {
         };
         match transition {
             Some(Transition::StartReview(review)) => self.screen = Screen::Review(review),
-            Some(Transition::FinishReview) => {
+            Some(Transition::Leave(leave)) => {
                 if let Some(finished) = self.take_review() {
-                    self.screen = Screen::Start(Box::new(StartScreen::after(finished)));
+                    self.screen = Screen::Start(Box::new(StartScreen::after(finished, leave)));
                 }
             }
             None => {}

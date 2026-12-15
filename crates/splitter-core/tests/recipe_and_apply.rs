@@ -1,9 +1,9 @@
 mod support;
 
 use splitter_core::{
-    ApplyJob, ApplyOptions, CompiledRecipe, CsvSource, DialectOverrides, FieldStatus,
-    FlagExtraction, InputSettings, OnMultiple, Placement, Recipe, RuleDefinition, SplitterError,
-    Step, ValueExtraction, ValueRange,
+    ApplyJob, ApplyOptions, ColumnProgress, CompiledRecipe, CsvSource, DialectOverrides,
+    FieldStatus, FlagExtraction, InputSettings, OnMultiple, Placement, Recipe, RuleDefinition,
+    SplitterError, Step, ValueExtraction, ValueRange, Workspace,
 };
 use std::path::Path;
 use support::{SEMICOLON, demo_path, demo_text};
@@ -274,4 +274,100 @@ fn compiled_recipe_exposes_covered_spans_for_previews() {
     let compiled: CompiledRecipe = demo_recipe().compile(Path::new(".")).unwrap();
     let spans = compiled.covered_spans("HP ProBook 450 G10, 16GB RAM");
     assert!(spans.iter().any(|span| span.start == 0));
+}
+
+fn named_source(file_name: &str, text: &str) -> CsvSource {
+    CsvSource::from_bytes(
+        file_name,
+        text.as_bytes(),
+        SEMICOLON,
+        DialectOverrides::default(),
+    )
+    .unwrap()
+}
+
+fn recipe_for(column: &str, source: &CsvSource) -> Recipe {
+    Recipe::new(column, InputSettings::new(column, None, source.dialect()))
+}
+
+const TWO_TEXT_COLUMNS: &str = "Nummer;Bezeichnung;Zubehör\n\
+    1;Intel Core i7, 12C/20T, 3,60GHz, boxed;Kabel 2m, schwarz, USB-C\n\
+    2;AMD Ryzen 5, 6C/12T, 4,70GHz, tray;Netzteil 65W, weiß\n";
+
+#[test]
+fn the_column_with_the_most_parts_is_guessed_first() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = Workspace::locate(directory.path());
+    let source = named_source("processors_de.csv", &demo_text("processors_de.csv"));
+    let columns = workspace.columns_to_split(&source).unwrap();
+    assert_eq!(columns, ["Bezeichnung"]);
+}
+
+#[test]
+fn only_the_first_records_are_read_for_the_guess() {
+    let short = "Kurz;Lang\n".to_string() + &"a;b\n".repeat(1_000);
+    let text = short + &"a b c d e f;b\n".repeat(5_000);
+    let source = named_source("long.csv", &text);
+    let columns = source.columns_by_parts(&Default::default()).unwrap();
+    assert!(columns.iter().all(|column| !column.is_compound()));
+}
+
+#[test]
+fn a_column_with_a_finished_recipe_is_no_longer_to_split() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = Workspace::locate(directory.path());
+    let source = named_source("artikel.csv", TWO_TEXT_COLUMNS);
+    assert_eq!(
+        workspace.columns_to_split(&source).unwrap(),
+        ["Bezeichnung", "Zubehör"]
+    );
+    let path = workspace.own_recipe_path(&source, "Bezeichnung");
+    let mut recipe = recipe_for("Bezeichnung", &source);
+    recipe.save(&path).unwrap();
+    assert_eq!(
+        workspace.column_progress(&source, "Bezeichnung"),
+        ColumnProgress::Started
+    );
+    recipe.output.residual_column = "Modell".to_string();
+    recipe.save(&path).unwrap();
+    assert_eq!(
+        workspace.column_progress(&source, "Bezeichnung"),
+        ColumnProgress::Finished
+    );
+    assert_eq!(workspace.columns_to_split(&source).unwrap(), ["Zubehör"]);
+}
+
+#[test]
+fn a_recipe_is_named_after_the_file_and_then_after_the_column() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = Workspace::locate(directory.path());
+    let source = named_source("artikel.csv", TWO_TEXT_COLUMNS);
+    let first = workspace.own_recipe_path(&source, "Bezeichnung");
+    assert_eq!(first, directory.path().join("artikel.toml"));
+    recipe_for("Bezeichnung", &source).save(&first).unwrap();
+    assert_eq!(workspace.own_recipe_path(&source, "Bezeichnung"), first);
+    assert_eq!(
+        workspace.own_recipe_path(&source, "Zubehör"),
+        directory.path().join("artikel_Zubehör.toml")
+    );
+}
+
+#[test]
+fn the_recipe_shelf_lists_the_recipes_for_a_column() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = Workspace::locate(directory.path());
+    let source = named_source("artikel.csv", TWO_TEXT_COLUMNS);
+    recipe_for("Bezeichnung", &source)
+        .save(&workspace.recipe_path("januar"))
+        .unwrap();
+    recipe_for("Zubehör", &source)
+        .save(&workspace.recipe_path("zubehoer"))
+        .unwrap();
+    std::fs::write(directory.path().join("notes.toml"), "title = 'no recipe'").unwrap();
+    let shelf = workspace.recipe_shelf();
+    let names: Vec<String> = shelf
+        .for_column("Bezeichnung")
+        .map(|stored| stored.name())
+        .collect();
+    assert_eq!(names, ["januar"]);
 }

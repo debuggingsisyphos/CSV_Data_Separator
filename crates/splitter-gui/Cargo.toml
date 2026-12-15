@@ -14,5 +14,6 @@ path = "src/main.rs"
 [dependencies]
 splitter-core.workspace = true
 anyhow.workspace = true
+clap.workspace = true
 eframe.workspace = true
 rfd.workspace = true

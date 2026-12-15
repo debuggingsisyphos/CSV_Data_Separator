@@ -27,7 +27,7 @@ pub const ABOUT_INIT: &str = "Create a project folder with recipes/, tests/, log
 pub const ABOUT_REVIEW: &str = "Review proposals for a column one at a time and build a recipe";
 pub const HELP_COLUMN: &str = "The column to split (required for a new recipe)";
 pub const HELP_RECIPE_PATH: &str = "The recipe file to create or resume";
-pub const HELP_RECIPE_NAME: &str = "The recipe name inside the project (recipes/<NAME>.toml)";
+pub const HELP_RECIPE_NAME: &str = "The recipe name inside the project (recipes/<NAME>.toml); defaults to the file name, plus the column if that name is taken by a recipe for another column";
 pub const HELP_KEY_COLUMN: &str =
     "A column that identifies rows in reports, e.g. an article number";
 pub const COLUMN_REQUIRED: &str = "--column is required when creating a new recipe";

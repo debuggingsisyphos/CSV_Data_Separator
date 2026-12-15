@@ -2,7 +2,7 @@ use crate::graphics::{ShareBar, ShareRing};
 use crate::messages;
 use crate::proposal_view::PatternCheck;
 use crate::review::Command;
-use crate::start::OpenedCsv;
+use crate::setup::OpenedCsv;
 use crate::widgets::{FileChoice, InlineError, StatusLine, path_label, percent};
 use eframe::egui::{
     Button, ComboBox, Context, DragValue, Grid, RichText, ScrollArea, TextEdit, TextStyle, Ui,

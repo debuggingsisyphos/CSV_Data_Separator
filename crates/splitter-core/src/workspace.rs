@@ -1,11 +1,12 @@
 use crate::apply::{ApplyJob, ApplyOptions, ApplyReport};
-use crate::csv_source::{ColumnSample, CsvSource, DialectOverrides};
+use crate::csv_source::{ColumnParts, ColumnSample, CsvSource, DialectOverrides};
 use crate::decision_log::DecisionLog;
 use crate::error::{Result, SplitterError};
 use crate::evaluation::{EvaluationReport, GoldStandard};
 use crate::project::{Project, ProjectConfig};
 use crate::recipe::Recipe;
 use crate::session::{ReviewSession, SessionInput};
+use crate::text::Tokenizer;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -15,10 +16,67 @@ pub struct Workspace {
     directory: PathBuf,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColumnProgress {
+    Open,
+    Started,
+    Finished,
+}
+
+pub struct StoredRecipe {
+    pub path: PathBuf,
+    pub recipe: Recipe,
+}
+
+impl StoredRecipe {
+    pub fn name(&self) -> String {
+        self.path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+}
+
+/// The readable recipes in the folder where a workspace keeps them.
+pub struct RecipeShelf {
+    recipes: Vec<StoredRecipe>,
+}
+
+impl RecipeShelf {
+    fn read(directory: &Path) -> Self {
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(directory)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == Project::RECIPE_EXTENSION)
+            })
+            .collect();
+        paths.sort();
+        let recipes = paths
+            .into_iter()
+            .filter_map(|path| {
+                let recipe = Recipe::load(&path).ok()?;
+                Some(StoredRecipe { path, recipe })
+            })
+            .collect();
+        Self { recipes }
+    }
+
+    pub fn for_column<'a>(&'a self, column: &'a str) -> impl Iterator<Item = &'a StoredRecipe> {
+        self.recipes
+            .iter()
+            .filter(move |stored| stored.recipe.input.column == column)
+    }
+}
+
 impl Workspace {
     const OUT_DIR: &'static str = "out";
     const CSV_EXTENSION: &'static str = "csv";
     const REPORT_EXTENSION: &'static str = "report.json";
+    const NAME_SEPARATOR: char = '_';
 
     pub fn locate(directory: &Path) -> Self {
         Self {
@@ -55,6 +113,68 @@ impl Workspace {
         self.project
             .as_ref()
             .map_or_else(|| self.directory.join(Self::OUT_DIR), Project::out_dir)
+    }
+
+    pub fn recipes_dir(&self) -> PathBuf {
+        self.project
+            .as_ref()
+            .map_or_else(|| self.directory.clone(), Project::recipes_dir)
+    }
+
+    pub fn recipe_path(&self, name: &str) -> PathBuf {
+        self.recipes_dir()
+            .join(name)
+            .with_extension(Project::RECIPE_EXTENSION)
+    }
+
+    pub fn recipe_shelf(&self) -> RecipeShelf {
+        RecipeShelf::read(&self.recipes_dir())
+    }
+
+    /// The recipe for splitting this column of this file: named after the file, or after the file
+    /// and the column when the file's name is already taken by a recipe for another column.
+    pub fn own_recipe_path(&self, source: &CsvSource, column: &str) -> PathBuf {
+        let stem = source.file_stem();
+        let column_name: String = column
+            .chars()
+            .map(|character| {
+                if character.is_alphanumeric() {
+                    character
+                } else {
+                    Self::NAME_SEPARATOR
+                }
+            })
+            .collect();
+        let candidates = [
+            self.recipe_path(&stem),
+            self.recipe_path(&format!("{stem}{}{column_name}", Self::NAME_SEPARATOR)),
+        ];
+        let for_column = candidates
+            .iter()
+            .find(|path| Recipe::load(path).is_ok_and(|recipe| recipe.input.column == column));
+        let unused = || candidates.iter().find(|path| !path.exists());
+        for_column.or_else(unused).unwrap_or(&candidates[1]).clone()
+    }
+
+    /// How far the own recipe for this column of this file has come.
+    pub fn column_progress(&self, source: &CsvSource, column: &str) -> ColumnProgress {
+        match Recipe::load(&self.own_recipe_path(source, column)) {
+            Ok(recipe) if recipe.has_named_residual() => ColumnProgress::Finished,
+            Ok(_) => ColumnProgress::Started,
+            Err(_) => ColumnProgress::Open,
+        }
+    }
+
+    /// The columns worth splitting, most parts per value first, without those whose own recipe
+    /// is finished.
+    pub fn columns_to_split(&self, source: &CsvSource) -> Result<Vec<String>> {
+        let columns = source.columns_by_parts(&Tokenizer::default())?;
+        Ok(columns
+            .into_iter()
+            .filter(ColumnParts::is_compound)
+            .map(|parts| parts.column)
+            .filter(|column| self.column_progress(source, column) != ColumnProgress::Finished)
+            .collect())
     }
 
     pub fn open_csv(&self, path: &Path, overrides: DialectOverrides) -> Result<CsvSource> {

@@ -1,0 +1,169 @@
+use crate::graphics::{Mark, StepBadge};
+use crate::messages;
+use crate::review::ReviewScreen;
+use crate::setup::{OpenedCsv, ReviewSetup};
+use eframe::egui::{Align, Layout, RichText, Ui};
+use std::path::{Path, PathBuf};
+
+/// Something the person did in the practice review that a lesson may be waiting for.
+pub enum Moment {
+    Accepted { renamed: bool },
+    Declined,
+    Undone,
+    PreviewFiltered,
+    StepOpened,
+    TestOpened,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lesson {
+    Accept,
+    Rename,
+    Filter,
+    Decline,
+    Undo,
+    Inspect,
+    Test,
+}
+
+impl Lesson {
+    const ALL: [Self; 7] = [
+        Self::Accept,
+        Self::Rename,
+        Self::Filter,
+        Self::Decline,
+        Self::Undo,
+        Self::Inspect,
+        Self::Test,
+    ];
+
+    fn instruction(self) -> &'static str {
+        match self {
+            Self::Accept => messages::LESSON_ACCEPT,
+            Self::Rename => messages::LESSON_RENAME,
+            Self::Filter => messages::LESSON_FILTER,
+            Self::Decline => messages::LESSON_DECLINE,
+            Self::Undo => messages::LESSON_UNDO,
+            Self::Inspect => messages::LESSON_INSPECT,
+            Self::Test => messages::LESSON_TEST,
+        }
+    }
+
+    fn is_learned_by(self, moment: &Moment) -> bool {
+        matches!(
+            (self, moment),
+            (Self::Accept, Moment::Accepted { .. })
+                | (Self::Rename, Moment::Accepted { renamed: true })
+                | (Self::Filter, Moment::PreviewFiltered)
+                | (Self::Decline, Moment::Declined)
+                | (Self::Undo, Moment::Undone)
+                | (Self::Inspect, Moment::StepOpened)
+                | (Self::Test, Moment::TestOpened)
+        )
+    }
+}
+
+pub enum TutorialAction {
+    EndPractice,
+}
+
+/// The lessons of the practice review; each is learned by doing it, in any order.
+#[derive(Default)]
+pub struct Tutorial {
+    learned: Vec<Lesson>,
+}
+
+impl Tutorial {
+    pub fn observe(&mut self, moment: &Moment) {
+        for lesson in Lesson::ALL {
+            if !self.learned.contains(&lesson) && lesson.is_learned_by(moment) {
+                self.learned.push(lesson);
+            }
+        }
+    }
+
+    fn current(&self) -> Option<(usize, Lesson)> {
+        Lesson::ALL
+            .into_iter()
+            .enumerate()
+            .find(|(_, lesson)| !self.learned.contains(lesson))
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) -> Option<TutorialAction> {
+        let mut action = None;
+        ui.horizontal(|ui| {
+            ui.strong(messages::PRACTICE);
+            for lesson in Lesson::ALL {
+                let mark = if self.learned.contains(&lesson) {
+                    Mark::Done
+                } else if self.current().is_some_and(|(_, current)| current == lesson) {
+                    Mark::Current
+                } else {
+                    Mark::Open
+                };
+                ui.add(mark);
+            }
+            ui.separator();
+            match self.current() {
+                Some((index, lesson)) => {
+                    ui.add(StepBadge(index + 1));
+                    ui.label(RichText::new(lesson.instruction()).strong());
+                }
+                None => {
+                    ui.label(RichText::new(messages::PRACTICE_DONE).strong());
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .button(messages::END_PRACTICE)
+                    .on_hover_text(messages::END_PRACTICE_HINT)
+                    .clicked()
+                {
+                    action = Some(TutorialAction::EndPractice);
+                }
+                if let Some((_, lesson)) = self.current()
+                    && ui.button(messages::SKIP_LESSON).clicked()
+                {
+                    self.learned.push(lesson);
+                }
+            });
+        });
+        action
+    }
+}
+
+/// A review of the bundled example data in a folder of its own, so nothing of the person's
+/// files is touched.
+pub struct Practice;
+
+impl Practice {
+    const FOLDER: &'static str = "splitter-practice";
+    const CSV_FILE: &'static str = "processors_de.csv";
+    const GOLD_FILE: &'static str = "processors_de.gold.csv";
+    const CSV: &'static [u8] = include_bytes!("../../../examples/demo/processors_de.csv");
+    const GOLD: &'static [u8] = include_bytes!("../../../examples/demo/processors_de.gold.csv");
+
+    pub fn start() -> anyhow::Result<ReviewScreen> {
+        let csv = Self::fresh_files()?;
+        let mut setup = ReviewSetup::new(OpenedCsv::open(&csv)?)?;
+        setup.suggest_column(None);
+        let (session, recipe_path) = setup.start_session()?;
+        Ok(ReviewScreen::new(session, setup.opened, recipe_path).practising())
+    }
+
+    fn fresh_files() -> anyhow::Result<PathBuf> {
+        let folder = std::env::temp_dir().join(Self::FOLDER);
+        if folder.exists() {
+            std::fs::remove_dir_all(&folder)?;
+        }
+        std::fs::create_dir_all(&folder)?;
+        Self::write(&folder, Self::GOLD_FILE, Self::GOLD)?;
+        Self::write(&folder, Self::CSV_FILE, Self::CSV)
+    }
+
+    fn write(folder: &Path, name: &str, content: &[u8]) -> anyhow::Result<PathBuf> {
+        let path = folder.join(name);
+        std::fs::write(&path, content)?;
+        Ok(path)
+    }
+}

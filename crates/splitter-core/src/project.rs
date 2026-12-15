@@ -184,7 +184,7 @@ impl Project {
     const OUT_DIR: &'static str = "out";
     const GITIGNORE: &'static str = ".gitignore";
     const GITIGNORE_CONTENT: &'static str = "out/\nexamples/private/\n";
-    const RECIPE_EXTENSION: &'static str = "toml";
+    pub const RECIPE_EXTENSION: &'static str = "toml";
     const FALLBACK_NAME: &'static str = "project";
 
     pub fn init(directory: &Path) -> Result<Self> {
@@ -254,9 +254,12 @@ impl Project {
         &self.config
     }
 
+    pub fn recipes_dir(&self) -> PathBuf {
+        self.root.join(Self::RECIPES_DIR)
+    }
+
     pub fn recipe_path(&self, name: &str) -> PathBuf {
-        self.root
-            .join(Self::RECIPES_DIR)
+        self.recipes_dir()
             .join(name)
             .with_extension(Self::RECIPE_EXTENSION)
     }

@@ -21,8 +21,8 @@ pub mod workspace;
 
 pub use apply::{ApplyJob, ApplyOptions, ApplyReport, StepReport};
 pub use csv_source::{
-    ColumnProfile, ColumnSample, CsvDialect, CsvSource, DialectOverrides, SourceProfile,
-    TextEncoding,
+    ColumnParts, ColumnProfile, ColumnSample, CsvDialect, CsvSource, DialectOverrides,
+    SourceProfile, TextEncoding,
 };
 pub use decision_log::{
     Decision, DecisionDetails, DecisionLog, DecisionSink, DiscardingSink, JsonLinesFile, LogEvent,
@@ -52,7 +52,7 @@ pub use text::{Span, TextSignature, Token, Tokenizer};
 pub use working_sample::{
     Preview, PreviewRow, PreviewRows, ResidualHint, ResidualSummary, WorkingSample,
 };
-pub use workspace::Workspace;
+pub use workspace::{ColumnProgress, RecipeShelf, StoredRecipe, Workspace};
 
 pub(crate) fn share(part: usize, total: usize) -> f64 {
     if total == 0 {

@@ -56,6 +56,10 @@ impl TodoList {
             .take_if(|selected| !steps.contains_key(selected));
     }
 
+    pub fn shows_step(&self) -> bool {
+        self.selected_step.is_some()
+    }
+
     fn open_ids(session: &ReviewSession) -> BTreeSet<ProposalId> {
         session
             .open_proposals()

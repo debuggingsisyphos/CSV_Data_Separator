@@ -33,7 +33,6 @@ pub const KEY_COLUMN_HINT: &str =
 pub const NO_KEY_COLUMN: &str = "(none)";
 pub const SAMPLE_VALUES: &str = "Sample values of";
 pub const START_REVIEW: &str = "Start review";
-pub const NO_CSV: &str = "open a CSV file first";
 
 pub const RECIPE_FILE: &str = "recipe";
 pub const WITHOUT_DECISION_LOG: &str = "no decision log";
@@ -43,8 +42,11 @@ pub const UNDO_HINT: &str = "Undo the last decision (U or Ctrl+Z)";
 pub const MANUAL_RULE: &str = "Manual rule…";
 pub const MANUAL_RULE_HINT: &str = "Add a column from your own regular expression";
 pub const APPLY_HINT: &str = "Split every row of the CSV with the recipe and write a new file";
-pub const FINISH: &str = "Finish";
-pub const FINISH_HINT: &str = "Save the recipe, close the decision log and go back to the start";
+pub const OTHER_COLUMN: &str = "Other column";
+pub const OTHER_COLUMN_HINT: &str = "Save the recipe and choose another column of this file";
+pub const OTHER_FILE: &str = "Other file…";
+pub const OTHER_FILE_HINT: &str =
+    "Save the recipe and open another file; the same column and recipe are offered if they fit";
 pub const RECIPE_SAVED: &str = "Recipe saved to";
 pub const DECISIONS: &str = "decisions";
 pub const DECISION_LOG: &str = "Decision log:";
@@ -85,7 +87,8 @@ pub const SKIP: &str = "Skip";
 pub const SKIP_HINT: &str = "Move the proposal to the end of the queue";
 
 pub const NO_MORE_PROPOSALS: &str = "No more proposals.";
-pub const NO_MORE_PROPOSALS_HINT: &str = "Add a manual rule, name the leftover column, or finish.";
+pub const NO_MORE_PROPOSALS_HINT: &str =
+    "Add a manual rule, name the leftover column, or go on with another column or file.";
 pub const PROPOSAL: &str = "Proposal";
 pub const OPEN: &str = "open";
 pub const PROPOSED_BY: &str = "Proposed by";
@@ -203,7 +206,50 @@ pub const REMOVED_STEP: &str = "Removed";
 pub const UNDONE: &str = "Undone";
 
 pub const CSV_STEP: &str = "Choose the CSV file";
-pub const RECIPE_STEP: &str = "Choose or start a recipe";
 pub const COLUMN_STEP: &str = "Choose the column to split";
+pub const RECIPE_STEP: &str = "Check the recipe";
 pub const START_NEEDS: &str = "Open a CSV file and choose the column to split first";
-pub const FROM_RECIPE: &str = "(from the recipe)";
+pub const CHOOSE_RECIPE: &str = "choose a recipe first";
+pub const UNREADABLE: &str = "unreadable";
+pub const TEXT_TO_SPLIT: &str = "text to split";
+pub const RECIPE_STARTED: &str = "recipe started";
+pub const RECIPE_FINISHED: &str = "recipe finished";
+pub const SUGGESTED: &str = "suggested";
+pub const SUGGESTED_HINT: &str = "Of the columns not finished yet, this one has the most parts per value \
+(judged from the first rows, so large files open quickly)";
+pub const OPEN_RECIPE: &str = "Open…";
+pub const OPEN_RECIPE_HINT: &str =
+    "Use another existing recipe; a recipe for another column switches the column";
+pub const NEW_RECIPE_AS: &str = "New as…";
+pub const NEW_RECIPE_AS_HINT: &str = "Start a new recipe under a name of your choice";
+
+pub const ABOUT: &str =
+    "Graphical review for splitter. Naming a column or a recipe starts the review right away.";
+pub const HELP_CSV: &str = "The CSV file to open";
+pub const HELP_COLUMN: &str = "The column to split";
+pub const HELP_RECIPE_PATH: &str = "The recipe file to create or resume";
+pub const HELP_RECIPE_NAME: &str =
+    "The recipe name, in the project's recipes folder or next to the CSV file";
+
+pub const NEW_HERE: &str = "New here?";
+pub const TRY_PRACTICE: &str = "Practise with example data";
+pub const TRY_PRACTICE_HINT: &str = "A short guided review of example data in a temporary folder; \
+none of your files are touched";
+pub const PRACTICE: &str = "Practice";
+pub const PRACTICE_DONE: &str =
+    "Well done, that is all you need. End the practice to start with your own file.";
+pub const PRACTICE_ENDED: &str = "Practice ended. Choose your own file to start.";
+pub const END_PRACTICE: &str = "End practice";
+pub const END_PRACTICE_HINT: &str = "Go back to the start screen";
+pub const SKIP_LESSON: &str = "Skip this";
+pub const LESSON_ACCEPT: &str = "The top suggestion is selected. Check the highlighted matches in the preview, then press Accept (or A).";
+pub const LESSON_RENAME: &str =
+    "Change the suggested column name before accepting the next suggestion.";
+pub const LESSON_FILTER: &str =
+    "Choose 'Without a match' above the preview to see the rows a suggestion misses.";
+pub const LESSON_DECLINE: &str =
+    "Decline a suggestion you don't want: Not now (D) or Ignore as noise (I).";
+pub const LESSON_UNDO: &str =
+    "Every decision can be undone: press Undo (U) or click Undo in the message.";
+pub const LESSON_INSPECT: &str = "Click a step under Done to see its rule and how to remove it.";
+pub const LESSON_TEST: &str = "Open the Test tab: it checks the recipe against rows split by hand.";

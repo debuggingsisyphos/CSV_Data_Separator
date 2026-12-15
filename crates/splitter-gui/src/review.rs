@@ -3,8 +3,9 @@ use crate::decision_bar::DecisionBar;
 use crate::messages;
 use crate::pages::{ApplyPage, ManualRuleDialog, TestPage};
 use crate::proposal_view::{ProposalEditor, ProposalSummary};
-use crate::start::OpenedCsv;
+use crate::setup::{OpenedCsv, PreviousReview};
 use crate::todo_list::TodoList;
+use crate::tutorial::{Moment, Tutorial, TutorialAction};
 use crate::widgets::{PreviewTable, StatusLine, Toast, path_label};
 use eframe::egui::{
     Align, Button, CentralPanel, Context, Key, Layout, Modifiers, Panel, RichText, Ui,
@@ -64,6 +65,22 @@ impl Command {
             Self::NextAlternative => session.next_alternative(),
             Self::Focus(id) => session.focus(&id),
             Self::RemoveStep(id) => session.remove_step(&id),
+        }
+    }
+
+    fn moment(&self, session: &ReviewSession) -> Option<Moment> {
+        match self {
+            Self::Accept(column) => {
+                let suggested = session
+                    .current()
+                    .and_then(|draft| draft.proposal().candidate.suggested_name.as_deref());
+                Some(Moment::Accepted {
+                    renamed: suggested != Some(column.as_str()),
+                })
+            }
+            Self::Ignore | Self::SoftDecline | Self::HardDecline => Some(Moment::Declined),
+            Self::Undo => Some(Moment::Undone),
+            _ => None,
         }
     }
 
@@ -145,8 +162,17 @@ impl SessionView {
     }
 }
 
+/// Where to go when leaving a review.
+#[derive(Clone, Copy)]
+pub enum Leave {
+    OtherColumn,
+    OtherFile,
+    EndPractice,
+}
+
 pub struct FinishedReview {
     pub opened: OpenedCsv,
+    pub previous: PreviousReview,
     pub summary: anyhow::Result<String>,
 }
 
@@ -164,7 +190,8 @@ pub struct ReviewScreen {
     test: TestPage,
     toast: Option<Toast>,
     status: StatusLine,
-    finish_requested: bool,
+    tutorial: Option<Tutorial>,
+    leave: Option<Leave>,
 }
 
 impl ReviewScreen {
@@ -192,14 +219,21 @@ impl ReviewScreen {
             manual_rule: None,
             toast: None,
             status: StatusLine::default(),
-            finish_requested: false,
+            tutorial: None,
+            leave: None,
         }
+    }
+
+    pub fn practising(mut self) -> Self {
+        self.tutorial = Some(Tutorial::default());
+        self
     }
 
     pub fn show(&mut self, ui: &mut Ui) -> Option<Transition> {
         let mut command = Panel::top("review_header")
             .show(ui, |ui| self.header(ui))
             .inner;
+        self.practice_strip(ui);
         match self.tab {
             Tab::Review => command = command.or(self.review_tab(ui)),
             Tab::Test => {
@@ -220,13 +254,43 @@ impl ReviewScreen {
         if let Some(command) = command {
             self.run(command);
         }
-        self.finish_requested.then_some(Transition::FinishReview)
+        if self.todo.shows_step() {
+            self.observe(&Moment::StepOpened);
+        }
+        self.leave.map(Transition::Leave)
+    }
+
+    fn practice_strip(&mut self, ui: &mut Ui) {
+        let Some(tutorial) = &mut self.tutorial else {
+            return;
+        };
+        let action = Panel::top("practice")
+            .show(ui, |ui| {
+                ui.add_space(Self::SECTION_SPACING);
+                let action = tutorial.show(ui);
+                ui.add_space(Self::SECTION_SPACING);
+                action
+            })
+            .inner;
+        if let Some(TutorialAction::EndPractice) = action {
+            self.leave = Some(Leave::EndPractice);
+        }
+    }
+
+    fn observe(&mut self, moment: &Moment) {
+        if let Some(tutorial) = &mut self.tutorial {
+            tutorial.observe(moment);
+        }
     }
 
     pub fn finish(self) -> FinishedReview {
         let decisions = self.session.decisions();
         let log_path = self.session.log().path().map(Path::to_path_buf);
         let recipe_path = self.recipe_path;
+        let previous = PreviousReview {
+            column: self.session.recipe().input.column.clone(),
+            recipe_path: recipe_path.clone(),
+        };
         let summary = self.session.finish().and_then(|recipe| {
             recipe.save(&recipe_path)?;
             let mut summary = format!(
@@ -249,6 +313,7 @@ impl ReviewScreen {
         });
         FinishedReview {
             opened: self.opened,
+            previous,
             summary: summary.map_err(Into::into),
         }
     }
@@ -257,10 +322,14 @@ impl ReviewScreen {
         let adds_manual_rule = matches!(command, Command::AddManual { .. });
         let undoable = !matches!(command, Command::Undo);
         let announcement = command.announcement(&self.session);
+        let moment = command.moment(&self.session);
         let decisions_before = self.session.decisions();
         match command.execute(&mut self.session) {
             Ok(()) => {
                 self.status.clear();
+                if let Some(moment) = moment {
+                    self.observe(&moment);
+                }
                 if adds_manual_rule {
                     self.manual_rule = None;
                 }
@@ -306,12 +375,8 @@ impl ReviewScreen {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .button(messages::FINISH)
-                    .on_hover_text(messages::FINISH_HINT)
-                    .clicked()
-                {
-                    self.finish_requested = true;
+                if self.tutorial.is_none() {
+                    self.leave_buttons(ui);
                 }
                 if self.tab == Tab::Review
                     && ui
@@ -336,6 +401,26 @@ impl ReviewScreen {
         command
     }
 
+    fn leave_buttons(&mut self, ui: &mut Ui) {
+        let choices = [
+            (
+                Leave::OtherFile,
+                messages::OTHER_FILE,
+                messages::OTHER_FILE_HINT,
+            ),
+            (
+                Leave::OtherColumn,
+                messages::OTHER_COLUMN,
+                messages::OTHER_COLUMN_HINT,
+            ),
+        ];
+        for (leave, label, hint) in choices {
+            if ui.button(label).on_hover_text(hint).clicked() {
+                self.leave = Some(leave);
+            }
+        }
+    }
+
     fn open_tab(&mut self, tab: Tab) {
         if tab == Tab::Apply {
             let opened = &self.opened;
@@ -343,6 +428,9 @@ impl ReviewScreen {
                 .workspace
                 .default_output(self.session.recipe(), &opened.source);
             self.apply.retarget(&output);
+        }
+        if tab == Tab::Test {
+            self.observe(&Moment::TestOpened);
         }
         self.tab = tab;
     }
@@ -393,6 +481,9 @@ impl ReviewScreen {
             }
         });
         if rows != self.preview_rows {
+            if rows != PreviewRows::Spread {
+                self.observe(&Moment::PreviewFiltered);
+            }
             self.preview_rows = rows;
             self.view = SessionView::of(&self.session, rows);
         }

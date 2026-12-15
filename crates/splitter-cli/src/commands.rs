@@ -187,7 +187,7 @@ impl ReviewCommand {
     fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
         let workspace = current_workspace()?;
         let source = dialect.open_csv(&workspace, &self.csv)?;
-        let recipe_path = self.recipe_path(&workspace)?;
+        let recipe_path = self.recipe_path(&workspace, &source)?;
         let recipe = self.open_or_create_recipe(&recipe_path, &source)?;
         if workspace.project().is_none() {
             println!("{}", messages::NO_DECISION_LOG);
@@ -209,13 +209,16 @@ impl ReviewCommand {
         Ok(Outcome::Success)
     }
 
-    fn recipe_path(&self, workspace: &Workspace) -> anyhow::Result<PathBuf> {
+    fn recipe_path(&self, workspace: &Workspace, source: &CsvSource) -> anyhow::Result<PathBuf> {
         if let Some(path) = &self.recipe {
             return Ok(path.clone());
         }
-        let project = workspace.project().context(messages::PROJECT_REQUIRED)?;
-        let name = self.name.clone().unwrap_or_else(|| file_stem(&self.csv));
-        Ok(project.recipe_path(&name))
+        workspace.project().context(messages::PROJECT_REQUIRED)?;
+        Ok(match (&self.name, &self.column) {
+            (Some(name), _) => workspace.recipe_path(name),
+            (None, Some(column)) => workspace.own_recipe_path(source, column),
+            (None, None) => workspace.recipe_path(&file_stem(&self.csv)),
+        })
     }
 
     fn open_or_create_recipe(&self, path: &Path, source: &CsvSource) -> anyhow::Result<Recipe> {
