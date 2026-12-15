@@ -1,4 +1,4 @@
-use crate::apply::{ApplyJob, ApplyOptions, ApplyReport};
+use crate::apply::{ApplyJob, ApplyOptions, PlanReport};
 use crate::checklist::Checklist;
 use crate::csv_source::{ColumnParts, ColumnSample, CsvSource, DialectOverrides};
 use crate::decision_log::DecisionLog;
@@ -7,6 +7,7 @@ use crate::evaluation::{EvaluationReport, GoldStandard};
 use crate::project::{Project, ProjectConfig};
 use crate::recipe::Recipe;
 use crate::session::{ReviewSession, SessionInput};
+use crate::split::CompiledRecipe;
 use crate::text::Tokenizer;
 use std::fs::File;
 use std::io::BufWriter;
@@ -78,6 +79,7 @@ impl Workspace {
     const CSV_EXTENSION: &'static str = "csv";
     const REPORT_EXTENSION: &'static str = "report.json";
     const NAME_SEPARATOR: char = '_';
+    const PLAN_SUFFIX: &'static str = "_split";
 
     pub fn locate(directory: &Path) -> Self {
         Self {
@@ -265,10 +267,15 @@ impl Workspace {
         }
     }
 
-    pub fn default_output(&self, recipe: &Recipe, source: &CsvSource) -> PathBuf {
+    /// The output file in the output folder: named after the recipe, or after the input file when
+    /// several recipes split it, plus the input's short fingerprint.
+    pub fn default_output(&self, recipes: &[Recipe], source: &CsvSource) -> PathBuf {
+        let name = match recipes {
+            [only] => only.name.clone(),
+            _ => format!("{}{}", source.file_stem(), Self::PLAN_SUFFIX),
+        };
         let file_name = format!(
-            "{}_{}.{}",
-            recipe.name,
+            "{name}_{}.{}",
             source.fingerprint().short(),
             Self::CSV_EXTENSION
         );
@@ -279,15 +286,19 @@ impl Workspace {
         output.with_extension(Self::REPORT_EXTENSION)
     }
 
+    /// Splits the file with one recipe per column into one output file, with a report next to it.
     pub fn apply(
         &self,
-        recipe: &Recipe,
+        recipes: &[Recipe],
         source: &CsvSource,
         output: &Path,
         options: &ApplyOptions,
-    ) -> Result<ApplyReport> {
-        let compiled = recipe.compile(self.base_dir())?;
-        let job = ApplyJob::new(recipe, &compiled, source)?;
+    ) -> Result<PlanReport> {
+        let compiled = recipes
+            .iter()
+            .map(|recipe| recipe.compile(self.base_dir()))
+            .collect::<Result<Vec<CompiledRecipe>>>()?;
+        let job = ApplyJob::for_plan(recipes.iter().zip(&compiled).collect(), source)?;
         if let Some(directory) = output.parent() {
             std::fs::create_dir_all(directory)
                 .map_err(|error| SplitterError::io(directory, error))?;

@@ -209,6 +209,8 @@ fn a_hundred_thousand_rows_stay_within_the_time_budget() {
     let report = ApplyJob::new(&recipe, &compiled, &source)
         .unwrap()
         .run(std::io::sink(), &options)
+        .unwrap()
+        .into_single()
         .unwrap();
     assert_eq!(report.rows, GeneratedCatalog::ROWS);
     assert_eq!(report.steps.len(), recipe.steps.len());

@@ -377,6 +377,43 @@ impl FileChecks {
         };
     }
 
+    /// The recipes of the columns that are done, which together write the split file.
+    pub fn finished_recipes(&self) -> anyhow::Result<Vec<Recipe>> {
+        self.columns_in_header_order(ColumnState::Split)
+            .map(|column| {
+                let path = self.recipe_path(column);
+                Recipe::load(&path).with_context(|| path.display().to_string())
+            })
+            .collect()
+    }
+
+    /// Columns started but not finished, which the split file leaves as they are.
+    pub fn unfinished_columns(&self) -> Vec<String> {
+        self.columns_in_header_order(ColumnState::InProgress)
+            .map(|column| column.name.clone())
+            .collect()
+    }
+
+    pub fn has_finished_split(&self) -> bool {
+        self.columns_in_header_order(ColumnState::Split)
+            .next()
+            .is_some()
+    }
+
+    fn columns_in_header_order(&self, state: ColumnState) -> impl Iterator<Item = &FileColumn> {
+        self.columns
+            .iter()
+            .filter(move |column| column.state() == state)
+    }
+
+    fn recipe_path(&self, column: &FileColumn) -> PathBuf {
+        let workspace = &self.opened.workspace;
+        match column.recipe_name() {
+            Some(recipe) => workspace.resolve_project_path(recipe),
+            None => workspace.own_recipe_path(&self.opened.source, &column.name),
+        }
+    }
+
     pub fn can_split(&self) -> bool {
         self.selected.is_some()
             && self.recipe().is_some_and(|check| {

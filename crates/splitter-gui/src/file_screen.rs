@@ -2,6 +2,7 @@ use crate::app::Transition;
 use crate::file_checks::{ColumnState, FileChecks, FileColumn, OpenedCsv, RecipeStatus};
 use crate::graphics::{Mark, ShareBar, ShareRing};
 use crate::messages;
+use crate::pages::FileOutputPage;
 use crate::review::{FinishedReview, Leave, ReviewScreen};
 use crate::widgets::{FileChoice, StatusLine, file_name, path_label, primary_button};
 use eframe::egui::{
@@ -21,12 +22,15 @@ enum Action {
     KeepAllFine,
     Reopen(String),
     Split,
+    WriteOutput,
+    ShowColumns,
 }
 
 /// One file's columns as a to-do list: keep the ones that are fine, split the ones that are not.
 pub struct FileScreen {
     checks: FileChecks,
     samples: Option<ColumnSamples>,
+    output: Option<FileOutputPage>,
     status: StatusLine,
 }
 
@@ -44,6 +48,7 @@ impl FileScreen {
         Self {
             checks,
             samples: None,
+            output: None,
             status: StatusLine::default(),
         }
     }
@@ -98,7 +103,12 @@ impl FileScreen {
             .inner;
         self.refresh_samples();
         action = action.or(CentralPanel::default()
-            .show(ui, |ui| self.column_details(ui))
+            .show(ui, |ui| match &mut self.output {
+                Some(output) => output
+                    .show(ui, &self.checks.opened)
+                    .then_some(Action::ShowColumns),
+                None => self.column_details(ui),
+            })
             .inner);
         action = action.or(self.shortcut(ui));
         let split = action.is_some_and(|action| self.act(action));
@@ -106,6 +116,7 @@ impl FileScreen {
     }
 
     fn act(&mut self, action: Action) -> bool {
+        self.output = None;
         let outcome = match action {
             Action::Select(column) => {
                 self.checks.select(&column);
@@ -122,6 +133,10 @@ impl FileScreen {
             }),
             Action::Reopen(column) => self.checks.reopen(&column),
             Action::Split => return true,
+            Action::WriteOutput => FileOutputPage::of(&self.checks).map(|page| {
+                self.output = Some(page);
+            }),
+            Action::ShowColumns => Ok(()),
         };
         self.status.report(outcome);
         false
@@ -233,7 +248,17 @@ impl FileScreen {
             .iter()
             .filter_map(|column| self.column_item(ui, column))
             .last();
-        action.or(chosen)
+        ui.add_space(Self::SECTION_SPACING);
+        let write = self.write_output_button(ui, Button::new(messages::WRITE_OUTPUT));
+        action.or(chosen).or(write)
+    }
+
+    fn write_output_button(&self, ui: &mut Ui, button: Button) -> Option<Action> {
+        ui.add_enabled(self.checks.has_finished_split(), button)
+            .on_hover_text(messages::WRITE_OUTPUT_HINT)
+            .on_disabled_hover_text(messages::NOTHING_SPLIT_YET)
+            .clicked()
+            .then_some(Action::WriteOutput)
     }
 
     fn column_item(&self, ui: &mut Ui, column: &FileColumn) -> Option<Action> {
@@ -264,13 +289,15 @@ impl FileScreen {
     fn column_details(&mut self, ui: &mut Ui) -> Option<Action> {
         let Some(column) = self.checks.selected() else {
             ui.add_space(Self::SECTION_SPACING);
-            if self.checks.is_finished() {
-                ui.heading(messages::ALL_COLUMNS_CHECKED);
-                ui.label(messages::ALL_COLUMNS_CHECKED_HINT);
-            } else {
+            if !self.checks.is_finished() {
                 ui.weak(messages::CHOOSE_COLUMN_LEFT);
+                return None;
             }
-            return None;
+            ui.heading(messages::ALL_COLUMNS_CHECKED);
+            ui.label(messages::ALL_COLUMNS_CHECKED_HINT);
+            ui.add_space(Self::SECTION_SPACING);
+            let write = primary_button(ui, messages::WRITE_OUTPUT);
+            return self.write_output_button(ui, write);
         };
         let name = column.name.clone();
         let state = column.state();
@@ -460,7 +487,7 @@ impl FileScreen {
     }
 
     fn shortcut(&self, ui: &mut Ui) -> Option<Action> {
-        if ui.ctx().egui_wants_keyboard_input() {
+        if self.output.is_some() || ui.ctx().egui_wants_keyboard_input() {
             return None;
         }
         let column = self.checks.selected()?;

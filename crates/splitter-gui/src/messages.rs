@@ -67,7 +67,7 @@ pub const KEPT_AS_IT_IS: &str = "kept as it is";
 pub const COLUMNS_KEPT_AS_THEY_ARE: &str = "columns kept as they are";
 pub const UNKNOWN_COLUMN: &str = "the file has no column";
 pub const ALL_COLUMNS_CHECKED: &str = "All columns are checked.";
-pub const ALL_COLUMNS_CHECKED_HINT: &str = "Every column is kept as it is or split with a recipe. Open the next file, or reopen a column to change it.";
+pub const ALL_COLUMNS_CHECKED_HINT: &str = "Every column is kept as it is or split with a recipe. Write the split file, open the next file, or reopen a column to change it.";
 pub const CHOOSE_COLUMN_LEFT: &str = "Choose a column on the left.";
 pub const PARTS_PER_VALUE: &str = "parts per value";
 pub const PARTS_PER_VALUE_HINT: &str = "Average number of words and numbers per filled value, from the first rows; from three on a column counts as text to split";
@@ -173,6 +173,12 @@ pub const ADD_RULE: &str = "Add to recipe";
 
 pub const APPLY_TITLE: &str = "Apply the recipe";
 pub const APPLY_INTRO: &str = "Splits every row of";
+pub const FILE_OUTPUT_TITLE: &str = "Write the split file";
+pub const LEFT_OUT: &str = "Not finished, so left as they are:";
+pub const WRITE_OUTPUT: &str = "Write split file…";
+pub const WRITE_OUTPUT_HINT: &str =
+    "Write one new file in which every column that is done is split with its recipe";
+pub const NOTHING_SPLIT_YET: &str = "No column is split yet.";
 pub const OUTPUT_FILE: &str = "Output file";
 pub const STATUS_COLUMN: &str = "Add a status column";
 pub const STATUS_COLUMN_HINT: &str = "Lists the fields needing attention per row";

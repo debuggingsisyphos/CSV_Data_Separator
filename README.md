@@ -67,6 +67,13 @@ Apply the recipe to this or the next delivery. The output goes to `out/` togethe
 splitter apply ../delivery.csv --recipe recipes/supplier.toml --status-column --bom
 ```
 
+When several columns of a file are split, give one recipe per column. They write one file in which each
+column's new columns follow it, with one report covering all recipes:
+
+```bash
+splitter apply ../delivery.csv --recipe recipes/supplier.toml --recipe recipes/supplier_Zubehoer.toml
+```
+
 Check a recipe against a hand-made gold file: the original column plus one column per output column with
 the expected values (flags as 1/0, empty where no value is expected). The command reports the accuracy per
 column and the share of rows that are fully right, lists the mismatches, and exits with code 1 below
@@ -173,6 +180,9 @@ window); its columns then appear as a to-do list.
   category, the range of a number, several values, the missing value and an unless-pattern. The raw regex
   is under **Regex (advanced)**; a changed regex shows its statistics before you use it.
 - **Test** and **Apply** are tabs next to **Review** and do what `splitter test` and `splitter apply` do.
+- **Write split file…** on the file's column list writes one file in which every column that is done is
+  split with its recipe, like `splitter apply` with several `--recipe`. Columns still in progress are
+  named and left as they are.
 - Explanations, full paths and long cell values are shown when hovering. The window follows the system's
   light or dark setting.
 - The recipe is saved after every decision. Leaving the review (or closing the window) also closes the

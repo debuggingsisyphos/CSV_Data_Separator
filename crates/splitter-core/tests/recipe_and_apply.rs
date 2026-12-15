@@ -2,8 +2,9 @@ mod support;
 
 use splitter_core::{
     ApplyJob, ApplyOptions, Checklist, ColumnProgress, ColumnVerdict, CompiledRecipe, CsvSource,
-    DialectOverrides, FieldStatus, FlagExtraction, InputSettings, OnMultiple, Placement, Recipe,
-    RuleDefinition, SplitterError, Step, ValueExtraction, ValueRange, Workspace,
+    DialectOverrides, FieldStatus, FlagExtraction, InputSettings, OnMultiple, Placement,
+    PlanReport, Recipe, RuleDefinition, SplitterError, Step, ValueExtraction, ValueRange,
+    Workspace,
 };
 use std::path::Path;
 use support::{SEMICOLON, demo_path, demo_text};
@@ -36,6 +37,8 @@ fn run(recipe: &Recipe, input: &CsvSource) -> (String, splitter_core::ApplyRepor
     let report = ApplyJob::new(recipe, &compiled, input)
         .unwrap()
         .run(&mut output, &options())
+        .unwrap()
+        .into_single()
         .unwrap();
     (String::from_utf8(output).unwrap(), report)
 }
@@ -463,4 +466,113 @@ fn checked_columns_are_logged_without_a_recipe() {
     assert_eq!(records[0]["outcome"]["verdict"], "keep");
     assert!(records[0].get("recipe_id").is_none());
     assert!(records[1]["outcome"].is_null());
+}
+
+const TWO_COLUMNS: &str = "Nummer;Bezeichnung;Zubehör\n\
+    1;Intel Core i7, 16GB;Kabel 2m\n\
+    2;AMD Ryzen 5, 8GB;Kabel 1m\n";
+
+fn column_recipe(column: &str, output: &str, body: &str) -> Recipe {
+    let input = source(TWO_COLUMNS);
+    let mut recipe = Recipe::new(column, InputSettings::new(column, None, input.dialect()));
+    recipe.add_step(Step::ExtractValue(ValueExtraction::new(
+        output,
+        column,
+        RuleDefinition::pattern(RuleDefinition::token_pattern(body)),
+    )));
+    recipe
+}
+
+fn run_plan(recipes: &[Recipe], input: &CsvSource) -> splitter_core::Result<(String, PlanReport)> {
+    let compiled: Vec<CompiledRecipe> = recipes
+        .iter()
+        .map(|recipe| recipe.compile(Path::new(".")).unwrap())
+        .collect();
+    let mut output = Vec::new();
+    let report = ApplyJob::for_plan(recipes.iter().zip(&compiled).collect(), input)?
+        .run(&mut output, &options())?;
+    Ok((String::from_utf8(output).unwrap(), report))
+}
+
+#[test]
+fn several_recipes_write_one_file_with_columns_after_each_source() {
+    let recipes = [
+        column_recipe("Zubehör", "Laenge_m", r"(\d+)m"),
+        column_recipe("Bezeichnung", "RAM_GB", r"(\d+)GB"),
+    ];
+    let (text, report) = run_plan(&recipes, &source(TWO_COLUMNS)).unwrap();
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next().unwrap(),
+        "Nummer;Bezeichnung;RAM_GB;Bezeichnung_Rest;Bezeichnung_Status;\
+         Zubehör;Laenge_m;Zubehör_Rest;Zubehör_Status"
+    );
+    assert!(
+        lines
+            .next()
+            .unwrap()
+            .starts_with("1;Intel Core i7, 16GB;16;Intel Core i7;;Kabel 2m;2;Kabel;")
+    );
+    assert_eq!(report.rows, 2);
+    let recipe_names: Vec<&str> = report
+        .recipes
+        .iter()
+        .map(|recipe| recipe.recipe.as_str())
+        .collect();
+    assert_eq!(recipe_names, ["Zubehör", "Bezeichnung"]);
+}
+
+#[test]
+fn a_plan_report_lists_its_recipes_and_a_single_report_keeps_its_format() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = Workspace::locate(directory.path());
+    let input = source(TWO_COLUMNS);
+    let recipes = [
+        column_recipe("Bezeichnung", "RAM_GB", r"(\d+)GB"),
+        column_recipe("Zubehör", "Laenge_m", r"(\d+)m"),
+    ];
+    let both = workspace.default_output(&recipes, &input);
+    assert!(
+        both.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("test_split_")
+    );
+    workspace
+        .apply(&recipes, &input, &both, &options())
+        .unwrap();
+    let plan: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(Workspace::report_path(&both)).unwrap())
+            .unwrap();
+    assert_eq!(plan["recipes"].as_array().unwrap().len(), 2);
+
+    let single = workspace.default_output(&recipes[..1], &input);
+    workspace
+        .apply(&recipes[..1], &input, &single, &options())
+        .unwrap();
+    let report: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(Workspace::report_path(&single)).unwrap())
+            .unwrap();
+    assert!(report.get("recipes").is_none());
+    assert_eq!(report["recipe"], "Bezeichnung");
+}
+
+#[test]
+fn two_recipes_for_one_column_are_rejected() {
+    let recipes = [
+        column_recipe("Bezeichnung", "RAM_GB", r"(\d+)GB"),
+        column_recipe("Bezeichnung", "CPU", r"(i\d)"),
+    ];
+    let error = run_plan(&recipes, &source(TWO_COLUMNS)).unwrap_err();
+    assert!(error.to_string().contains("two recipes split the column"));
+}
+
+#[test]
+fn recipes_must_not_write_the_same_output_column() {
+    let recipes = [
+        column_recipe("Bezeichnung", "Wert", r"(\d+)GB"),
+        column_recipe("Zubehör", "Wert", r"(\d+)m"),
+    ];
+    let error = run_plan(&recipes, &source(TWO_COLUMNS)).unwrap_err();
+    assert!(error.to_string().contains("'Wert' would be written twice"));
 }

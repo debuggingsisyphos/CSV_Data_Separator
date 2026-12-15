@@ -247,8 +247,8 @@ impl ReviewCommand {
 #[derive(Args)]
 struct ApplyCommand {
     csv: PathBuf,
-    #[arg(long)]
-    recipe: PathBuf,
+    #[arg(long, required = true, help = messages::HELP_APPLY_RECIPE)]
+    recipe: Vec<PathBuf>,
     #[arg(long)]
     out: Option<PathBuf>,
     #[arg(long, help = messages::HELP_STRICT)]
@@ -262,18 +262,22 @@ struct ApplyCommand {
 impl ApplyCommand {
     fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
         let workspace = current_workspace()?;
-        let recipe = Recipe::load(&self.recipe)?;
+        let recipes = self
+            .recipe
+            .iter()
+            .map(|path| Recipe::load(path))
+            .collect::<Result<Vec<Recipe>, _>>()?;
         let source = dialect.open_csv(&workspace, &self.csv)?;
         let out_path = self
             .out
             .clone()
-            .unwrap_or_else(|| workspace.default_output(&recipe, &source));
+            .unwrap_or_else(|| workspace.default_output(&recipes, &source));
         let options = ApplyOptions {
             status_column: self.status_column,
             byte_order_mark: self.bom,
             ..workspace.apply_options()
         };
-        let report = workspace.apply(&recipe, &source, &out_path, &options)?;
+        let report = workspace.apply(&recipes, &source, &out_path, &options)?;
         let report_path = Workspace::report_path(&out_path);
         print!(
             "{}",

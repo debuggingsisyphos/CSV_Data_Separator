@@ -138,6 +138,23 @@ fn apply_writes_output_and_report_and_strict_mode_signals_warnings() {
         .stdout_contains("out_of_range");
 }
 
+#[test]
+fn apply_takes_one_recipe_per_column() {
+    let directory = tempfile::tempdir().unwrap();
+    let recipe = demo("recipes/notebooks.toml");
+    splitter()
+        .current_dir(directory.path())
+        .arg("apply")
+        .arg(demo("notebooks_de.csv"))
+        .arg("--recipe")
+        .arg(&recipe)
+        .arg("--recipe")
+        .arg(&recipe)
+        .run()
+        .code(FAILURE)
+        .stderr_contains("two recipes split the column 'Bezeichnung'");
+}
+
 fn initialized_project() -> tempfile::TempDir {
     let directory = tempfile::tempdir().unwrap();
     splitter().arg("init").arg(directory.path()).run().success();

@@ -206,7 +206,7 @@ impl ReviewScreen {
         let opened = &file.opened;
         let output = opened
             .workspace
-            .default_output(session.recipe(), &opened.source);
+            .default_output(std::slice::from_ref(session.recipe()), &opened.source);
         Self {
             view: SessionView::of(&session, PreviewRows::Spread),
             todo: TodoList::new(&session),
@@ -246,8 +246,8 @@ impl ReviewScreen {
             }
             Tab::Apply => {
                 CentralPanel::default().show(ui, |ui| {
-                    self.apply
-                        .show(ui, &self.file.opened, self.session.recipe());
+                    let recipes = std::slice::from_ref(self.session.recipe());
+                    self.apply.show(ui, &self.file.opened, recipes);
                 });
             }
         }
@@ -424,7 +424,7 @@ impl ReviewScreen {
             let opened = &self.file.opened;
             let output = opened
                 .workspace
-                .default_output(self.session.recipe(), &opened.source);
+                .default_output(std::slice::from_ref(self.session.recipe()), &opened.source);
             self.apply.retarget(&output);
         }
         if tab == Tab::Test {

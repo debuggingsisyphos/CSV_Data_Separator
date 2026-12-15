@@ -2,7 +2,7 @@ use crate::messages;
 use console::style;
 use splitter_core::{
     AnalyzedSample, ApplyReport, ColumnSample, CsvSource, EvaluationReport, FieldStatus,
-    SourceProfile, ValueCount,
+    PlanReport, SourceProfile, ValueCount,
 };
 use std::fmt;
 use std::path::Path;
@@ -125,17 +125,13 @@ impl fmt::Display for ColumnDetails<'_> {
 }
 
 pub struct ApplySummary<'a> {
-    pub report: &'a ApplyReport,
+    pub report: &'a PlanReport,
     pub output: &'a Path,
     pub report_path: &'a Path,
 }
 
-impl fmt::Display for ApplySummary<'_> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let report = self.report;
-        formatter.writeln_labeled(messages::LABEL_ROWS, report.rows)?;
-        formatter.writeln_labeled(messages::LABEL_OUTPUT, self.output.display())?;
-        formatter.writeln_labeled(messages::LABEL_REPORT, self.report_path.display())?;
+impl ApplySummary<'_> {
+    fn recipe(formatter: &mut fmt::Formatter<'_>, report: &ApplyReport) -> fmt::Result {
         let name_width = widest(report.steps.iter().map(|step| step.column.as_str()));
         for step in &report.steps {
             let problems: Vec<String> = step
@@ -170,6 +166,23 @@ impl fmt::Display for ApplySummary<'_> {
             for warning in &report.warnings {
                 writeln!(formatter, "  {warning}")?;
             }
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for ApplySummary<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let report = self.report;
+        formatter.writeln_labeled(messages::LABEL_ROWS, report.rows)?;
+        formatter.writeln_labeled(messages::LABEL_OUTPUT, self.output.display())?;
+        formatter.writeln_labeled(messages::LABEL_REPORT, self.report_path.display())?;
+        let several = report.recipes.len() > 1;
+        for recipe in &report.recipes {
+            if several {
+                formatter.writeln_labeled(messages::LABEL_RECIPE, style(&recipe.recipe).bold())?;
+            }
+            Self::recipe(formatter, recipe)?;
         }
         Ok(())
     }

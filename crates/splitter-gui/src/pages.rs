@@ -1,15 +1,17 @@
-use crate::file_checks::OpenedCsv;
+use crate::file_checks::{FileChecks, OpenedCsv};
 use crate::graphics::{ShareBar, ShareRing};
 use crate::messages;
 use crate::proposal_view::PatternCheck;
 use crate::review::Command;
-use crate::widgets::{FileChoice, InlineError, StatusLine, path_label, percent, primary_button};
+use crate::widgets::{
+    FileChoice, InlineError, StatusLine, VALUE_SEPARATOR, path_label, percent, primary_button,
+};
 use eframe::egui::{
     Button, ComboBox, Context, DragValue, Grid, RichText, ScrollArea, TextEdit, TextStyle, Ui,
     Window,
 };
 use splitter_core::{
-    ApplyOptions, ApplyReport, DialectOverrides, EvaluationReport, FieldStatus, Recipe,
+    ApplyOptions, ApplyReport, DialectOverrides, EvaluationReport, FieldStatus, PlanReport, Recipe,
     ReviewSession, StepKind, Workspace,
 };
 use std::path::{Path, PathBuf};
@@ -105,7 +107,7 @@ impl ManualRuleDialog {
 
 struct AppliedFile {
     output: PathBuf,
-    report: ApplyReport,
+    report: PlanReport,
 }
 
 pub struct ApplyPage {
@@ -138,15 +140,15 @@ impl ApplyPage {
         self.default_output = default_output;
     }
 
-    pub fn show(&mut self, ui: &mut Ui, opened: &OpenedCsv, recipe: &Recipe) {
+    pub fn show(&mut self, ui: &mut Ui, opened: &OpenedCsv, recipes: &[Recipe]) {
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.set_max_width(PAGE_WIDTH);
             ui.heading(messages::APPLY_TITLE);
-            self.contents(ui, opened, recipe);
+            self.contents(ui, opened, recipes);
         });
     }
 
-    fn contents(&mut self, ui: &mut Ui, opened: &OpenedCsv, recipe: &Recipe) {
+    pub fn contents(&mut self, ui: &mut Ui, opened: &OpenedCsv, recipes: &[Recipe]) {
         ui.horizontal(|ui| {
             ui.label(messages::APPLY_INTRO);
             path_label(ui, &opened.path);
@@ -162,7 +164,7 @@ impl ApplyPage {
             .on_hover_text(messages::BYTE_ORDER_MARK_HINT);
         let run = primary_button(ui, messages::RUN_APPLY);
         if ui.add(run).clicked() {
-            self.run(opened, recipe);
+            self.run(opened, recipes);
         }
         self.status.show(ui);
         if let Some(applied) = &self.applied {
@@ -170,7 +172,7 @@ impl ApplyPage {
         }
     }
 
-    fn run(&mut self, opened: &OpenedCsv, recipe: &Recipe) {
+    fn run(&mut self, opened: &OpenedCsv, recipes: &[Recipe]) {
         let output = PathBuf::from(self.output.trim());
         let options = ApplyOptions {
             status_column: self.status_column,
@@ -179,7 +181,7 @@ impl ApplyPage {
         };
         let report = opened
             .workspace
-            .apply(recipe, &opened.source, &output, &options);
+            .apply(recipes, &opened.source, &output, &options);
         self.applied = self.status.report(report).map(|report| {
             self.status.clear();
             AppliedFile { output, report }
@@ -201,26 +203,39 @@ impl ApplyPage {
             ui.weak(messages::REPORT);
             path_label(ui, &Workspace::report_path(&applied.output));
         });
-        Grid::new("apply_report").striped(true).show(ui, |ui| {
-            ui.strong(messages::COLUMN);
-            ui.strong(messages::COVERAGE);
-            ui.strong(FieldStatus::NotMentioned.label());
-            ui.strong(messages::NEEDS_ATTENTION);
-            ui.end_row();
-            for step in &report.steps {
-                let problems: Vec<String> = step
-                    .statuses
-                    .iter()
-                    .filter(|(status, _)| status.needs_attention())
-                    .map(|(status, tally)| format!("{} {}", tally.rows, status.label()))
-                    .collect();
-                ui.label(&step.column);
-                share_cell(ui, step.coverage);
-                ui.label(step.rows_with(FieldStatus::NotMentioned).to_string());
-                ui.colored_label(ui.visuals().warn_fg_color, problems.join(", "));
-                ui.end_row();
+        let several = report.recipes.len() > 1;
+        for recipe in &report.recipes {
+            if several {
+                ui.add_space(ui.spacing().item_spacing.y);
+                ui.strong(format!("{} {}", messages::RECIPE, recipe.recipe));
             }
-        });
+            Self::show_recipe_report(ui, recipe);
+        }
+    }
+
+    fn show_recipe_report(ui: &mut Ui, report: &ApplyReport) {
+        Grid::new(("apply_report", &report.recipe))
+            .striped(true)
+            .show(ui, |ui| {
+                ui.strong(messages::COLUMN);
+                ui.strong(messages::COVERAGE);
+                ui.strong(FieldStatus::NotMentioned.label());
+                ui.strong(messages::NEEDS_ATTENTION);
+                ui.end_row();
+                for step in &report.steps {
+                    let problems: Vec<String> = step
+                        .statuses
+                        .iter()
+                        .filter(|(status, _)| status.needs_attention())
+                        .map(|(status, tally)| format!("{} {}", tally.rows, status.label()))
+                        .collect();
+                    ui.label(&step.column);
+                    share_cell(ui, step.coverage);
+                    ui.label(step.rows_with(FieldStatus::NotMentioned).to_string());
+                    ui.colored_label(ui.visuals().warn_fg_color, problems.join(", "));
+                    ui.end_row();
+                }
+            });
         ui.label(format!(
             "{}: {}",
             messages::RESIDUAL_ROWS,
@@ -228,6 +243,73 @@ impl ApplyPage {
         ));
         for warning in &report.warnings {
             ui.colored_label(ui.visuals().warn_fg_color, warning);
+        }
+    }
+}
+
+/// The whole file written once, each finished column split with its own recipe.
+pub struct FileOutputPage {
+    recipes: Vec<Recipe>,
+    unfinished: Vec<String>,
+    apply: ApplyPage,
+}
+
+impl FileOutputPage {
+    const SECTION_SPACING: f32 = 12.0;
+
+    pub fn of(checks: &FileChecks) -> anyhow::Result<Self> {
+        let recipes = checks.finished_recipes()?;
+        let opened = &checks.opened;
+        let output = opened.workspace.default_output(&recipes, &opened.source);
+        Ok(Self {
+            recipes,
+            unfinished: checks.unfinished_columns(),
+            apply: ApplyPage::new(&output),
+        })
+    }
+
+    /// Returns true when the user goes back to the columns.
+    pub fn show(&mut self, ui: &mut Ui, opened: &OpenedCsv) -> bool {
+        ScrollArea::vertical()
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                ui.set_max_width(PAGE_WIDTH);
+                let back = ui
+                    .horizontal(|ui| {
+                        let back = ui.button(messages::BACK_TO_COLUMNS).clicked();
+                        ui.heading(messages::FILE_OUTPUT_TITLE);
+                        back
+                    })
+                    .inner;
+                ui.add_space(Self::SECTION_SPACING);
+                self.recipe_list(ui);
+                ui.add_space(Self::SECTION_SPACING);
+                self.apply.contents(ui, opened, &self.recipes);
+                back
+            })
+            .inner
+    }
+
+    fn recipe_list(&self, ui: &mut Ui) {
+        Grid::new("file_output_recipes")
+            .num_columns(2)
+            .striped(true)
+            .show(ui, |ui| {
+                ui.strong(messages::COLUMN);
+                ui.strong(messages::RECIPE);
+                ui.end_row();
+                for recipe in &self.recipes {
+                    ui.label(&recipe.input.column);
+                    ui.label(&recipe.name);
+                    ui.end_row();
+                }
+            });
+        if !self.unfinished.is_empty() {
+            let left_out = self.unfinished.join(VALUE_SEPARATOR);
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!("{} {left_out}", messages::LEFT_OUT),
+            );
         }
     }
 }

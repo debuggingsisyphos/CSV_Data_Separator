@@ -20,7 +20,7 @@ pub mod text;
 pub mod working_sample;
 pub mod workspace;
 
-pub use apply::{ApplyJob, ApplyOptions, ApplyReport, StepReport};
+pub use apply::{ApplyJob, ApplyOptions, ApplyReport, PlanReport, StepReport};
 pub use checklist::{Checklist, ColumnVerdict, FileChecklist};
 pub use csv_source::{
     ColumnParts, ColumnProfile, ColumnSample, CsvDialect, CsvSource, DialectOverrides,

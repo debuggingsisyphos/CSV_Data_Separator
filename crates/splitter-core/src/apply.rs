@@ -24,9 +24,26 @@ pub struct ApplyOptions {
     pub drift_tolerance: f64,
 }
 
-pub struct ApplyJob<'a> {
+/// One recipe of a plan with the columns it reads.
+struct PlannedRecipe<'a> {
     recipe: &'a Recipe,
     compiled: &'a CompiledRecipe,
+    source_index: usize,
+    key_index: Option<usize>,
+}
+
+impl PlannedRecipe<'_> {
+    fn row_label(&self, record: &[String], row_index: usize) -> String {
+        match self.key_index {
+            Some(index) => record[index].clone(),
+            None => format!("row {}", row_index + FIRST_DATA_ROW),
+        }
+    }
+}
+
+/// Splits a file with one recipe per column and writes one output file.
+pub struct ApplyJob<'a> {
+    plan: Vec<PlannedRecipe<'a>>,
     source: &'a CsvSource,
 }
 
@@ -36,22 +53,40 @@ impl<'a> ApplyJob<'a> {
         compiled: &'a CompiledRecipe,
         source: &'a CsvSource,
     ) -> Result<Self> {
-        recipe.validate_against(source.headers())?;
-        Ok(Self {
-            recipe,
-            compiled,
-            source,
-        })
+        Self::for_plan(vec![(recipe, compiled)], source)
     }
 
-    pub fn run(&self, mut output: impl Write, options: &ApplyOptions) -> Result<ApplyReport> {
+    pub fn for_plan(
+        recipes: Vec<(&'a Recipe, &'a CompiledRecipe)>,
+        source: &'a CsvSource,
+    ) -> Result<Self> {
+        let mut split_columns = BTreeSet::new();
+        let mut plan = Vec::new();
+        for (recipe, compiled) in recipes {
+            recipe.validate_against(source.headers())?;
+            let column = &recipe.input.column;
+            if !split_columns.insert(column.clone()) {
+                return Err(SplitterError::InvalidRecipe(format!(
+                    "two recipes split the column '{column}'"
+                )));
+            }
+            let key_index = match &recipe.input.key_column {
+                Some(key) => Some(source.column_index(key)?),
+                None => None,
+            };
+            plan.push(PlannedRecipe {
+                recipe,
+                compiled,
+                source_index: source.column_index(column)?,
+                key_index,
+            });
+        }
+        Ok(Self { plan, source })
+    }
+
+    pub fn run(&self, mut output: impl Write, options: &ApplyOptions) -> Result<PlanReport> {
         let started = Instant::now();
-        let source_index = self.source.column_index(&self.recipe.input.column)?;
-        let key_index = match &self.recipe.input.key_column {
-            Some(key) => Some(self.source.column_index(key)?),
-            None => None,
-        };
-        let layout = OutputLayout::new(self.recipe, self.source.headers(), source_index, options);
+        let layout = OutputLayout::new(&self.plan, self.source.headers(), options)?;
         if options.byte_order_mark {
             output
                 .write_all(TextEncoding::byte_order_mark())
@@ -61,64 +96,91 @@ impl<'a> ApplyJob<'a> {
             .delimiter(self.source.dialect().delimiter)
             .from_writer(output);
         writer.write_record(layout.header())?;
-        let mut statistics = ApplyStatistics::new(self.recipe, self.compiled);
+        let mut statistics: Vec<ApplyStatistics> = self
+            .plan
+            .iter()
+            .map(|planned| ApplyStatistics::new(planned.recipe, planned.compiled))
+            .collect();
         for (row_index, record) in self.source.records().enumerate() {
             let record = record?;
-            let split = self.compiled.split(&record[source_index]);
-            let row_label = match key_index {
-                Some(index) => record[index].clone(),
-                None => format!("row {}", row_index + FIRST_DATA_ROW),
-            };
-            statistics.record(&row_label, &split, self.compiled);
-            writer.write_record(layout.row(record, &split, &self.compiled.output_columns()))?;
+            let mut derived = Vec::with_capacity(self.plan.len());
+            for (planned, statistics) in self.plan.iter().zip(&mut statistics) {
+                let split = planned.compiled.split(&record[planned.source_index]);
+                let row_label = planned.row_label(&record, row_index);
+                statistics.record(&row_label, &split, planned.compiled);
+                derived.push(layout.derived(&split, &planned.compiled.output_columns()));
+            }
+            writer.write_record(layout.compose(record, derived))?;
         }
         writer
             .flush()
             .map_err(|error| SplitterError::io(Path::new("output"), error))?;
-        Ok(statistics.into_report(self, options, started))
+        let reports = self
+            .plan
+            .iter()
+            .zip(statistics)
+            .map(|(planned, statistics)| {
+                statistics.into_report(planned, self.source, options, started)
+            })
+            .collect();
+        Ok(PlanReport::new(self.source, reports, started))
     }
 }
 
+/// Where each recipe's new columns go between the input columns.
 struct OutputLayout {
     input_headers: Vec<String>,
-    insert_at: usize,
-    new_headers: Vec<String>,
+    insert_at: Vec<usize>,
+    new_headers: Vec<Vec<String>>,
     status_column: bool,
 }
 
 impl OutputLayout {
     fn new(
-        recipe: &Recipe,
+        plan: &[PlannedRecipe],
         input_headers: &[String],
-        source_index: usize,
         options: &ApplyOptions,
-    ) -> Self {
-        let mut new_headers: Vec<String> = recipe
-            .output_columns()
-            .iter()
-            .map(|name| name.to_string())
-            .collect();
-        new_headers.push(recipe.output.residual_column.clone());
-        if options.status_column {
-            new_headers.push(format!("{}{STATUS_COLUMN_SUFFIX}", recipe.input.column));
+    ) -> Result<Self> {
+        let mut insert_at = Vec::new();
+        let mut new_headers = Vec::new();
+        let mut taken: BTreeSet<&str> = input_headers.iter().map(String::as_str).collect();
+        for planned in plan {
+            let recipe = planned.recipe;
+            let mut headers: Vec<String> = recipe
+                .output_columns()
+                .iter()
+                .map(|name| name.to_string())
+                .collect();
+            headers.push(recipe.output.residual_column.clone());
+            if options.status_column {
+                headers.push(format!("{}{STATUS_COLUMN_SUFFIX}", recipe.input.column));
+            }
+            insert_at.push(match recipe.output.placement {
+                Placement::AfterSource => planned.source_index + 1,
+                Placement::End => input_headers.len(),
+            });
+            new_headers.push(headers);
         }
-        let insert_at = match recipe.output.placement {
-            Placement::AfterSource => source_index + 1,
-            Placement::End => input_headers.len(),
-        };
-        Self {
+        for header in new_headers.iter().flatten() {
+            if !taken.insert(header) {
+                return Err(SplitterError::InvalidRecipe(format!(
+                    "the output column '{header}' would be written twice"
+                )));
+            }
+        }
+        Ok(Self {
             input_headers: input_headers.to_vec(),
             insert_at,
             new_headers,
             status_column: options.status_column,
-        }
+        })
     }
 
     fn header(&self) -> Vec<String> {
-        self.splice(self.input_headers.clone(), self.new_headers.clone())
+        self.compose(self.input_headers.clone(), self.new_headers.clone())
     }
 
-    fn row(&self, record: Vec<String>, split: &SplitRow, columns: &[&str]) -> Vec<String> {
+    fn derived(&self, split: &SplitRow, columns: &[&str]) -> Vec<String> {
         let mut derived: Vec<String> = split
             .fields
             .iter()
@@ -128,12 +190,23 @@ impl OutputLayout {
         if self.status_column {
             derived.push(Self::status_text(split, columns));
         }
-        self.splice(record, derived)
+        derived
     }
 
-    fn splice(&self, mut base: Vec<String>, derived: Vec<String>) -> Vec<String> {
-        base.splice(self.insert_at..self.insert_at, derived);
-        base
+    /// The input cells with each recipe's derived cells inserted at its place.
+    fn compose(&self, base: Vec<String>, mut derived: Vec<Vec<String>>) -> Vec<String> {
+        let width = base.len() + derived.iter().map(Vec::len).sum::<usize>();
+        let mut row = Vec::with_capacity(width);
+        let mut base = base.into_iter();
+        for position in 0..=self.input_headers.len() {
+            for (cells, insert_at) in derived.iter_mut().zip(&self.insert_at) {
+                if *insert_at == position {
+                    row.append(cells);
+                }
+            }
+            row.extend(base.next());
+        }
+        row
     }
 
     fn status_text(split: &SplitRow, columns: &[&str]) -> String {
@@ -144,6 +217,49 @@ impl OutputLayout {
             .map(|(column, field)| format!("{column}:{}", field.status.label()))
             .collect::<Vec<_>>()
             .join(STATUS_SEPARATOR)
+    }
+}
+
+/// The reports of all recipes that split one file; a single recipe is saved in its own format.
+#[derive(Debug, Clone, Serialize)]
+pub struct PlanReport {
+    pub engine_version: String,
+    pub input_file: String,
+    pub input_sha256: ContentHash,
+    pub rows: usize,
+    pub duration_ms: u128,
+    pub recipes: Vec<ApplyReport>,
+}
+
+impl PlanReport {
+    fn new(source: &CsvSource, recipes: Vec<ApplyReport>, started: Instant) -> Self {
+        Self {
+            engine_version: ENGINE_VERSION.to_string(),
+            input_file: source.file_name().to_string(),
+            input_sha256: source.fingerprint().clone(),
+            rows: recipes.first().map_or(0, |report| report.rows),
+            duration_ms: started.elapsed().as_millis(),
+            recipes,
+        }
+    }
+
+    pub fn has_warnings(&self) -> bool {
+        self.recipes.iter().any(ApplyReport::has_warnings)
+    }
+
+    pub fn into_single(self) -> Option<ApplyReport> {
+        match <[ApplyReport; 1]>::try_from(self.recipes) {
+            Ok([only]) => Some(only),
+            Err(_) => None,
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let [only] = self.recipes.as_slice() {
+            return only.save(path);
+        }
+        let json = serde_json::to_string_pretty(self).expect("reports always serialize to JSON");
+        std::fs::write(path, json).map_err(|error| SplitterError::io(path, error))
     }
 }
 
@@ -254,7 +370,14 @@ impl ApplyStatistics {
         }
     }
 
-    fn into_report(self, job: &ApplyJob, options: &ApplyOptions, started: Instant) -> ApplyReport {
+    fn into_report(
+        self,
+        planned: &PlannedRecipe,
+        source: &CsvSource,
+        options: &ApplyOptions,
+        started: Instant,
+    ) -> ApplyReport {
+        let recipe = planned.recipe;
         let mut warnings = Vec::new();
         let steps: Vec<StepReport> = self
             .columns
@@ -290,20 +413,20 @@ impl ApplyStatistics {
                 }
             })
             .collect();
-        if self.duplicate_keys > 0 && job.recipe.input.key_column.is_some() {
+        if self.duplicate_keys > 0 && recipe.input.key_column.is_some() {
             warnings.push(format!(
                 "the key column has {} duplicate values",
                 self.duplicate_keys
             ));
         }
-        if job.source.dialect() != job.recipe.input.dialect() {
+        if source.dialect() != recipe.input.dialect() {
             warnings.push("the input's delimiter or encoding differs from the recipe".to_string());
         }
         ApplyReport {
-            recipe: job.recipe.name.clone(),
+            recipe: recipe.name.clone(),
             engine_version: ENGINE_VERSION.to_string(),
-            input_file: job.source.file_name().to_string(),
-            input_sha256: job.source.fingerprint().clone(),
+            input_file: source.file_name().to_string(),
+            input_sha256: source.fingerprint().clone(),
             rows: self.rows,
             duration_ms: started.elapsed().as_millis(),
             steps,
@@ -311,7 +434,7 @@ impl ApplyStatistics {
                 non_empty_rows: self.residual_rows,
                 top_tokens: self.residual_tokens.top(TOP_RESIDUAL_TOKENS),
             },
-            map_files: job.compiled.map_files().to_vec(),
+            map_files: planned.compiled.map_files().to_vec(),
             warnings,
         }
     }

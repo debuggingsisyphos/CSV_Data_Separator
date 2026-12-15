@@ -1,6 +1,10 @@
 pub const ABOUT: &str = "Split a messy CSV text column into clean columns";
 pub const ABOUT_INSPECT: &str = "Show the detected dialect, the columns and sample values";
-pub const ABOUT_APPLY: &str = "Apply a recipe to a CSV file without interaction";
+pub const ABOUT_APPLY: &str =
+    "Apply recipes to a CSV file without interaction, one recipe per column, into one output file";
+pub const HELP_APPLY_RECIPE: &str =
+    "A recipe to apply; repeat it for recipes that split other columns of the same file";
+pub const LABEL_RECIPE: &str = "Recipe";
 pub const HELP_STRICT: &str = "Exit with code 2 when the run produced warnings";
 pub const HELP_BOM: &str = "Write a UTF-8 byte order mark so that Excel opens the file correctly";
 pub const HELP_STATUS_COLUMN: &str = "Add a column that lists the fields needing attention per row";

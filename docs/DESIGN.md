@@ -504,7 +504,7 @@ Without a project nothing is written; the GUI says so and keeps the verdicts for
 
 ### Apply output and report
 
-- `out/<recipe>_<first 8 chars of input sha256>.csv`, plus a `.report.json` next to it containing:
+- `out/<recipe>_<first 8 chars of input sha256>.csv`, or `out/<file>_split_<…>.csv` when several recipes split the file, plus a `.report.json` next to it. With one recipe the report contains the following; with several it holds the input file, its sha256, the row count and the duration once, and this report per recipe under `recipes`:
   - the input file name, its sha256 and the row count
   - the duration
   - per step: coverage, drift (current coverage − coverage at creation), and the count of each field status (`matched`, `not_mentioned`, `ambiguous`, `out_of_range`, `unrecognized?`) with up to 5 example rows each (identified by key column if set, else row number)
@@ -526,7 +526,7 @@ Without a project nothing is written; the GUI says so and keeps the verdicts for
 splitter init [DIR]
 splitter inspect <CSV> [--column NAME]
 splitter review <CSV> --column NAME [--recipe PATH | --name NAME]
-splitter apply  <CSV> --recipe PATH [--out PATH] [--strict] [--bom] [--status-column]
+splitter apply  <CSV> --recipe PATH [--recipe PATH ...] [--out PATH] [--strict] [--bom] [--status-column]
 splitter test   --recipe PATH --gold PATH [--min-row-accuracy 0.9]
 ```
 
@@ -721,6 +721,7 @@ Decisions made while implementing, where the code deviates from or refines the s
 - Readability: slightly larger text, stronger "weak" text, a brighter accent in dark mode, and the system's light/dark setting.
 - Starting: the start card only asks for the file (or offers the practice); the file screen then lists its columns as a to-do list. `FileChecks` (GUI) holds the file, its columns with their verdicts, and the recipe choice for the selected column; the core supplies the facts. `CsvSource::columns_by_parts` ranks columns by tokens per filled value from the first 1,000 records only, so large files open quickly; from three parts per value a column counts as text to split, below that it "looks fine". `Workspace::own_recipe_path` names a file's recipe for a column `<file>` or, when that name holds a recipe for another column, `<file>_<column>`; `column_progress` reads that recipe (open, started, finished = leftover column named), which stands in for a verdict when there is none. `RecipeShelf` lists the readable recipes in the project's recipes folder or next to the CSV, so recipes for the same column in other files can be offered; they are offered, not chosen, because the same column name in another file may hold other data. The CLI uses the same naming when `--column` is given without `--name`.
 - Column checklist: a column is to check (text, no verdict), looks fine (few parts, no verdict), in progress (split, not done), split (done) or kept. Keep (K) and Keep all for the columns that look fine record `keep`; Split (Enter) opens the review with the chosen recipe, whose header has "Column done" (records `split` with `done = true` and selects the next column) and "Back to columns" (`done = false`, unless the column was done already). Reopen removes the verdict. Every verdict is saved to `checks.toml` and logged as `column_checked` right away; creating a project from the file screen carries the verdicts so far into it. `ReviewScreen` takes the `FileChecks` along and hands them back, so returning to the file needs no re-reading. Naming a column or recipe on the command line starts its review directly (`LaunchOptions`, clap with `try_parse`, so that help and errors appear in the window on Windows, where the GUI has no console).
+- One output from several recipes: `ApplyJob::for_plan` takes one recipe per column, rejects two recipes for the same column and output columns that would be written twice (also against the input headers), and writes each recipe's columns after its source column (or at the end, per recipe). A single recipe is a plan of one, so its output and report format stay as before; `PlanReport::save` writes the old report for one recipe and the plan report otherwise. The file screen's "Write split file…" loads the recipes of the columns that are done (from the verdicts, else the file's own recipe) and shows them with the Apply form; columns in progress are named and left out. The review's Apply tab still applies its one recipe.
 - Practice: the bundled processor list and its gold file are written to a `splitter-practice` folder in the system's temporary directory, emptied on every start, and reviewed like any file. `Tutorial` holds seven lessons, each learned by a `Moment` the review screen reports (accept, accept under another name, filter the preview, decline, undo, open a step, open the Test tab), in any order; lessons can be skipped. No progress is stored between runs, which would need a settings file.
 - Widgets turn clicks into a `Command`; the screen executes it on the session, saves the recipe when the number of decisions changed and rebuilds a cached `SessionView` (editor buffers, vocabulary, preview, leftover statistics), so nothing expensive runs per frame. A changed regex is measured only when its text changes.
 - Work runs on the UI thread; with the measured times (under 1 s for 100 000 rows) a background thread would add more complexity than it saves.
@@ -733,7 +734,7 @@ Decisions made while implementing, where the code deviates from or refines the s
 
 ## 15. Plan: working through a folder
 
-Status: planned, not built. Phase 1 is in place (see 14: column guess, one recipe per file and column, Other column / Other file).
+Status: phases 1 to 3 are built (see 14); the folder queue is next.
 
 ### The idea
 
@@ -761,7 +762,7 @@ Open a folder and work through it like the review works through suggestions: fil
 
 1. **Done:** column guess from the first 1,000 rows, file's own recipe per column, recipes for the same column offered, command-line start.
 2. **Done: column checklist in a file.** The start card's column step becomes a file view: on the left the columns as a to-do list (text to split first, "N columns look fine" folded, with Keep all); in the centre the selected column with sample values and Keep (K) / Split (Enter) / Use recipe…. Split opens the review; its header gets "Column done", which marks the column and returns to the file view with the next column selected. Core: `ColumnVerdict`, `FileChecklist`, saving and loading, the two decisions. Size: medium.
-3. **One output from several recipes.** Core: `FilePlan` and an apply that runs each recipe on its column and writes one file with all new columns, each placed after its source column; one report with a section per recipe. The Apply tab works on the plan; CLI: `splitter apply data.csv --recipe a.toml --recipe b.toml`. Size: medium; the biggest change to the core.
+3. **Done: one output from several recipes.** Core: a plan (built as `ApplyJob::for_plan`) and an apply that runs each recipe on its column and writes one file with all new columns, each placed after its source column; one report with a section per recipe. The file screen writes the plan ("Write split file…"); CLI: `splitter apply data.csv --recipe a.toml --recipe b.toml`. Size: medium; the biggest change to the core.
 4. **Folder queue.** Open a folder (start card or `splitter-gui <folder>`). Listing reads only file names and header lines, so a large folder opens at once; a file is read in full only when it is opened. Files with known columns get the known recipes and a dry run on the sample; clean ones can be accepted right away, writing the output. Breadcrumb and counts on every level; a short summary when the folder is done (files, columns kept, columns split, rows written). Size: large.
 5. **Optional, for automation:** `splitter check <folder>` (states and drift, exit code for CI or scheduled jobs) and `splitter apply <folder>` (writes the output of every accepted file whose fingerprint still matches).
 
