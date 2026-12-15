@@ -1,4 +1,5 @@
 use crate::file_screen::FileScreen;
+use crate::folder_screen::FolderScreen;
 use crate::messages;
 use crate::review::{FinishedReview, Leave, ReviewScreen};
 use crate::start::StartScreen;
@@ -38,8 +39,11 @@ impl LaunchOptions {
 }
 
 pub enum Transition {
+    OpenFolder(Box<FolderScreen>),
+    CloseFolder,
     OpenFile(Box<FileScreen>),
     CloseFile,
+    NextFile,
     SplitColumn,
     StartReview(Box<ReviewScreen>),
     Leave(Leave),
@@ -47,12 +51,15 @@ pub enum Transition {
 
 enum Screen {
     Start(Box<StartScreen>),
+    Folder(Box<FolderScreen>),
     File(Box<FileScreen>),
     Review(Box<ReviewScreen>),
 }
 
+/// The screen shown, and the folder being worked through while one of its files is open.
 pub struct SplitterApp {
     screen: Screen,
+    folder: Option<Box<FolderScreen>>,
 }
 
 impl SplitterApp {
@@ -78,6 +85,7 @@ impl SplitterApp {
         Self::style(context);
         let mut app = Self {
             screen: Screen::Start(Box::default()),
+            folder: None,
         };
         match launch {
             Ok(options) => {
@@ -130,8 +138,35 @@ impl SplitterApp {
             return;
         };
         self.screen = match transition {
-            Transition::OpenFile(file) => Screen::File(file),
-            Transition::CloseFile => Screen::Start(Box::default()),
+            Transition::OpenFolder(folder) => {
+                self.folder = None;
+                Screen::Folder(folder)
+            }
+            Transition::CloseFolder => {
+                self.folder = None;
+                Screen::Start(Box::default())
+            }
+            Transition::OpenFile(file) => {
+                if let Screen::Folder(folder) = self.take_screen() {
+                    self.folder = Some(folder);
+                }
+                if !self
+                    .folder
+                    .as_ref()
+                    .is_some_and(|folder| folder.folder().contains(file.path()))
+                {
+                    self.folder = None;
+                }
+                Screen::File(file)
+            }
+            Transition::CloseFile => match self.folder.take() {
+                Some(mut folder) => {
+                    folder.refresh();
+                    Screen::Folder(folder)
+                }
+                None => Screen::Start(Box::default()),
+            },
+            Transition::NextFile => self.next_file(),
             Transition::StartReview(review) => Screen::Review(review),
             Transition::SplitColumn => match self.take_screen() {
                 Screen::File(file) => match file.split() {
@@ -151,11 +186,26 @@ impl SplitterApp {
     }
 }
 
+impl SplitterApp {
+    /// Opens the folder's next file to accept, or shows the folder when none is left.
+    fn next_file(&mut self) -> Screen {
+        let current = self.take_screen();
+        let (Screen::File(file), Some(folder)) = (&current, self.folder.as_mut()) else {
+            return current;
+        };
+        match folder.open_next(file.path()) {
+            Some(next) => Screen::File(Box::new(next)),
+            None => Screen::Folder(self.folder.take().expect("the folder was just used")),
+        }
+    }
+}
+
 impl eframe::App for SplitterApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let transition = match &mut self.screen {
             Screen::Start(start) => start.show(ui),
-            Screen::File(file) => file.show(ui),
+            Screen::Folder(folder) => folder.show(ui),
+            Screen::File(file) => file.show(ui, self.folder.as_deref().map(FolderScreen::folder)),
             Screen::Review(review) => review.show(ui),
         };
         self.follow(transition);

@@ -1,6 +1,7 @@
-use crate::file_checks::{FileChecks, OpenedCsv};
+use crate::file_checks::FileChecks;
 use crate::graphics::{Mark, StepBadge};
 use crate::messages;
+use crate::opened_csv::OpenedCsv;
 use crate::review::ReviewScreen;
 use eframe::egui::{Align, Layout, RichText, Ui};
 use std::path::{Path, PathBuf};

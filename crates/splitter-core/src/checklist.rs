@@ -1,4 +1,5 @@
 use crate::error::{Result, SplitterError};
+use crate::identity::ContentHash;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -26,10 +27,48 @@ impl ColumnVerdict {
     }
 }
 
+/// A file the person accepted: its content at the time, and the output written for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AcceptedFile {
+    pub sha256: ContentHash,
+    pub rows: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+}
+
+impl AcceptedFile {
+    pub fn rows_written(&self) -> usize {
+        if self.output.is_some() { self.rows } else { 0 }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FileChecklist {
     #[serde(default)]
     pub columns: BTreeMap<String, ColumnVerdict>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted: Option<AcceptedFile>,
+}
+
+impl FileChecklist {
+    pub fn kept_columns(&self) -> usize {
+        self.columns
+            .values()
+            .filter(|verdict| **verdict == ColumnVerdict::Keep)
+            .count()
+    }
+
+    pub fn split_columns(&self) -> usize {
+        self.columns.len() - self.kept_columns()
+    }
+
+    /// Whether the verdicts cover exactly these columns, in any order.
+    pub fn covers_columns(&self, headers: &[String]) -> bool {
+        headers.len() == self.columns.len()
+            && headers
+                .iter()
+                .all(|header| self.columns.contains_key(header))
+    }
 }
 
 /// The verdicts for the columns of every file in a project, kept in a human-readable file.
@@ -63,12 +102,19 @@ impl Checklist {
         std::fs::write(path, text).map_err(|error| SplitterError::io(path, error))
     }
 
+    pub fn file(&self, file: &str) -> Option<&FileChecklist> {
+        self.files.get(file)
+    }
+
     pub fn verdict(&self, file: &str, column: &str) -> Option<&ColumnVerdict> {
         self.files.get(file)?.columns.get(column)
     }
 
+    /// Changing a verdict reopens an accepted file.
     pub fn set_verdict(&mut self, file: &str, column: &str, verdict: Option<ColumnVerdict>) {
-        let columns = &mut self.files.entry(file.to_string()).or_default().columns;
+        let checked = self.files.entry(file.to_string()).or_default();
+        checked.accepted = None;
+        let columns = &mut checked.columns;
         match verdict {
             Some(verdict) => {
                 columns.insert(column.to_string(), verdict);
@@ -80,5 +126,19 @@ impl Checklist {
         if columns.is_empty() {
             self.files.remove(file);
         }
+    }
+
+    pub fn accept(&mut self, file: &str, accepted: AcceptedFile) {
+        self.files.entry(file.to_string()).or_default().accepted = Some(accepted);
+    }
+
+    /// The last accepted file, in name order, with exactly these columns: its verdicts can be
+    /// taken over by a file of the same shape.
+    pub fn accepted_with_columns(&self, headers: &[String]) -> Option<(&str, &FileChecklist)> {
+        self.files
+            .iter()
+            .rev()
+            .find(|(_, checked)| checked.accepted.is_some() && checked.covers_columns(headers))
+            .map(|(file, checked)| (file.as_str(), checked))
     }
 }

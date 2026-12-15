@@ -151,9 +151,27 @@ window); its columns then appear as a to-do list.
 - In a project the decisions are saved in `checks.toml` and logged, so the list looks the same the next
   time you open the file. Without a project they last until the file is closed; **Create project…** in
   the header keeps them.
+- When every column is checked, **Accept file** (Enter) writes the split file to `out/`, named after the
+  file, and marks the file as accepted. A file whose columns are all kept is accepted without writing
+  anything.
 - From the command line, `splitter-gui delivery.csv` opens the file, and naming a column or recipe starts
   its review right away: `splitter-gui delivery.csv --column Bezeichnung` (also `--recipe FILE` or
   `--name NAME`).
+
+### Working through a folder
+
+- **Open folder…** on the start card (or `splitter-gui exports/`, or dropping a folder onto the window)
+  lists the CSV files directly in the folder, without gold files. A folder is checked inside a project;
+  if there is none, the screen offers to create one in the folder.
+- Each file is *new*, *in progress*, *accepted* or *changed* (accepted, but its content changed since).
+  Enter opens the selected file; the header leads back to the folder (`exports (2/4 files) › maerz.csv`).
+- In a folder, **Accept and open the next file** goes straight on to the next file still to check. When
+  every file is accepted, the folder shows how many files were accepted, columns kept and split, and rows
+  written.
+- A new file with the same columns as an accepted one takes over its checks. Its recipes are first run
+  over the whole file without writing anything; a column whose recipe raises warnings (lower coverage
+  than when the rule was made, rows needing attention) is left in progress for a review, and the others
+  are done, so a clean file only needs to be accepted.
 
 - The project is found from the folder of the CSV file upwards. Without a project the recipe is saved as a
   single file next to the CSV and no decisions are logged.

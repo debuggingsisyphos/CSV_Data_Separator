@@ -1,131 +1,12 @@
 use crate::messages;
+use crate::opened_csv::{OpenedCsv, RecipeCheck, RecipeStatus};
 use crate::widgets::VALUE_SEPARATOR;
 use anyhow::Context as _;
-use splitter_core::project::Project;
 use splitter_core::{
-    Checklist, ColumnProgress, ColumnSample, ColumnVerdict, CsvSource, DecisionLog,
-    DialectOverrides, InputSettings, Recipe, RecipeShelf, ReviewSession, SessionInput,
-    SourceProfile, Tokenizer, Workspace,
+    AcceptedFile, Checklist, ColumnProgress, ColumnVerdict, DecisionLog, InputSettings, Recipe,
+    RecipeShelf, ReviewSession, SessionInput, Tokenizer,
 };
 use std::path::{Path, PathBuf};
-
-pub struct OpenedCsv {
-    pub path: PathBuf,
-    pub workspace: Workspace,
-    pub source: CsvSource,
-    pub profile: SourceProfile,
-}
-
-impl OpenedCsv {
-    const GOLD_EXTENSION: &'static str = "gold.csv";
-
-    pub fn open(path: &Path) -> anyhow::Result<Self> {
-        let directory = Self::directory_of(path);
-        let workspace = Workspace::locate(&directory);
-        let source = workspace.open_csv(path, DialectOverrides::default())?;
-        let profile = source.profile()?;
-        Ok(Self {
-            path: path.to_path_buf(),
-            workspace,
-            source,
-            profile,
-        })
-    }
-
-    fn directory_of(path: &Path) -> PathBuf {
-        match path.parent() {
-            Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
-            _ => PathBuf::from("."),
-        }
-    }
-
-    pub fn directory(&self) -> PathBuf {
-        Self::directory_of(&self.path)
-    }
-
-    pub fn gold_file(&self) -> Option<PathBuf> {
-        Some(self.path.with_extension(Self::GOLD_EXTENSION)).filter(|path| path.is_file())
-    }
-
-    pub fn sample_values(&self, column: &str, count: usize) -> anyhow::Result<Vec<String>> {
-        let values = self.source.column_values(column)?;
-        Ok(ColumnSample::evenly_spaced(column, values, count)
-            .cells()
-            .to_vec())
-    }
-
-    pub fn filled_share(&self, column: &str) -> f64 {
-        self.profile
-            .columns
-            .iter()
-            .find(|profile| profile.name == column)
-            .map(|profile| self.profile.filled_share(profile))
-            .unwrap_or_default()
-    }
-
-    pub fn create_project(&mut self, folder: &Path) -> anyhow::Result<()> {
-        self.workspace = Workspace::of_project(Project::init(folder)?);
-        Ok(())
-    }
-
-    pub fn describe(&self) -> String {
-        let dialect = self.source.dialect();
-        [
-            dialect.encoding.label().to_string(),
-            format!("{} \"{}\"", messages::DELIMITER, dialect.delimiter_label()),
-            format!("{} {}", self.profile.rows, messages::ROWS),
-        ]
-        .join(VALUE_SEPARATOR)
-    }
-}
-
-pub enum RecipeStatus {
-    New,
-    Existing(Box<Recipe>),
-    Unreadable(String),
-}
-
-pub struct RecipeCheck {
-    pub path: PathBuf,
-    pub status: RecipeStatus,
-}
-
-impl RecipeCheck {
-    fn of(path: PathBuf) -> Self {
-        let status = if !path.exists() {
-            RecipeStatus::New
-        } else {
-            match Recipe::load(&path) {
-                Ok(recipe) => RecipeStatus::Existing(Box::new(recipe)),
-                Err(error) => RecipeStatus::Unreadable(error.to_string()),
-            }
-        };
-        Self { path, status }
-    }
-
-    pub fn existing(&self) -> Option<&Recipe> {
-        match &self.status {
-            RecipeStatus::Existing(recipe) => Some(recipe),
-            _ => None,
-        }
-    }
-
-    pub fn name(&self) -> String {
-        self.path
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    }
-
-    pub fn label(&self) -> String {
-        let state = match &self.status {
-            RecipeStatus::New => messages::NEW.to_string(),
-            RecipeStatus::Existing(recipe) => format!("{} {}", recipe.steps.len(), messages::STEPS),
-            RecipeStatus::Unreadable(_) => messages::UNREADABLE.to_string(),
-        };
-        format!("{}{VALUE_SEPARATOR}{state}", self.name())
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ColumnState {
@@ -179,6 +60,33 @@ impl FileColumn {
         match &self.verdict {
             Some(ColumnVerdict::Split { recipe, .. }) => Some(recipe),
             _ => None,
+        }
+    }
+}
+
+/// The checks of an accepted file with the same columns, taken over for a new file.
+pub struct TakeOver {
+    pub from: String,
+    pub to_review: Vec<String>,
+}
+
+impl TakeOver {
+    pub fn describe(&self) -> String {
+        if self.to_review.is_empty() {
+            format!(
+                "{} {}: {}",
+                messages::SAME_COLUMNS_AS,
+                self.from,
+                messages::TAKEN_OVER_CLEAN
+            )
+        } else {
+            let columns = self.to_review.join(VALUE_SEPARATOR);
+            format!(
+                "{} {}: {} {columns}",
+                messages::SAME_COLUMNS_AS,
+                self.from,
+                messages::TAKEN_OVER_TO_REVIEW
+            )
         }
     }
 }
@@ -461,6 +369,87 @@ impl FileChecks {
         Ok(fine.len())
     }
 
+    /// A new file with the same columns as an accepted one takes over its verdicts. A dry run
+    /// over the whole file checks the recipes; a column whose recipe raises warnings is left in
+    /// progress, to be reviewed.
+    pub fn take_over_known(&mut self) -> anyhow::Result<Option<TakeOver>> {
+        if self.columns.iter().any(|column| column.verdict.is_some()) {
+            return Ok(None);
+        }
+        let source = &self.opened.source;
+        let Some((from, template)) = self.checklist.accepted_with_columns(source.headers()) else {
+            return Ok(None);
+        };
+        let from = from.to_string();
+        let verdicts = template.columns.clone();
+        let workspace = &self.opened.workspace;
+        let splits: Vec<(&String, PathBuf)> = verdicts
+            .iter()
+            .filter_map(|(column, verdict)| match verdict {
+                ColumnVerdict::Split { recipe, .. } => {
+                    Some((column, workspace.resolve_project_path(recipe)))
+                }
+                ColumnVerdict::Keep => None,
+            })
+            .collect();
+        let recipes = splits
+            .iter()
+            .map(|(_, path)| Recipe::load(path).with_context(|| path.display().to_string()))
+            .collect::<anyhow::Result<Vec<Recipe>>>()?;
+        let report = workspace.dry_run(&recipes, source)?;
+        let to_review: Vec<String> = splits
+            .iter()
+            .zip(&report.recipes)
+            .filter(|(_, recipe_report)| recipe_report.has_warnings())
+            .map(|((column, _), _)| column.to_string())
+            .collect();
+        for (column, verdict) in verdicts {
+            let verdict = match verdict {
+                ColumnVerdict::Split { recipe, .. } => ColumnVerdict::Split {
+                    done: !to_review.contains(&column),
+                    recipe,
+                },
+                keep => keep,
+            };
+            self.decide(&column, Some(verdict))?;
+        }
+        Ok(Some(TakeOver { from, to_review }))
+    }
+
+    /// The acceptance of the file as it is now; a file changed since does not count as accepted.
+    pub fn accepted(&self) -> Option<&AcceptedFile> {
+        let accepted = self.checklist.file(&self.file_key)?.accepted.as_ref()?;
+        (accepted.sha256 == *self.opened.source.fingerprint()).then_some(accepted)
+    }
+
+    /// Accepts the checked file: its split output is written, if any column is split, and the
+    /// acceptance is recorded with the file's fingerprint. Returns the output written.
+    pub fn accept(&mut self) -> anyhow::Result<Option<PathBuf>> {
+        anyhow::ensure!(self.is_finished(), messages::CHECK_EVERY_COLUMN_FIRST);
+        let recipes = self.finished_recipes()?;
+        let workspace = &self.opened.workspace;
+        let source = &self.opened.source;
+        let output = if recipes.is_empty() {
+            None
+        } else {
+            let output = workspace.file_output(source);
+            workspace.apply(&recipes, source, &output, &workspace.apply_options())?;
+            Some(output)
+        };
+        let output_name = output.as_deref().map(|path| workspace.project_path(path));
+        let rows = self.opened.profile.rows;
+        let accepted = AcceptedFile {
+            sha256: source.fingerprint().clone(),
+            rows,
+            output: output_name.clone(),
+        };
+        self.checklist.accept(&self.file_key, accepted);
+        workspace.save_checklist(&self.checklist)?;
+        let input = SessionInput::describe(source, rows);
+        self.log()?.file_accepted(&input, output_name.as_deref())?;
+        Ok(output)
+    }
+
     pub fn reopen(&mut self, column: &str) -> anyhow::Result<()> {
         self.decide(column, None)
     }
@@ -490,14 +479,17 @@ impl FileChecks {
         decided.verdict = verdict.clone();
         self.checklist
             .set_verdict(&self.file_key, column, verdict.clone());
-        let workspace = &self.opened.workspace;
-        workspace.save_checklist(&self.checklist)?;
-        let log = match &mut self.log {
-            Some(log) => log,
-            None => self.log.insert(workspace.checks_log()?),
-        };
+        self.opened.workspace.save_checklist(&self.checklist)?;
         let input = SessionInput::describe(&self.opened.source, self.opened.profile.rows);
-        log.column_checked(&input, column, verdict.as_ref())?;
+        self.log()?
+            .column_checked(&input, column, verdict.as_ref())?;
         Ok(())
+    }
+
+    fn log(&mut self) -> anyhow::Result<&mut DecisionLog> {
+        if self.log.is_none() {
+            self.log = Some(self.opened.workspace.checks_log()?);
+        }
+        Ok(self.log.as_mut().expect("the log was just opened"))
     }
 }

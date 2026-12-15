@@ -1,6 +1,7 @@
-use crate::file_checks::{FileChecks, OpenedCsv};
+use crate::file_checks::FileChecks;
 use crate::graphics::{ShareBar, ShareRing};
 use crate::messages;
+use crate::opened_csv::OpenedCsv;
 use crate::proposal_view::PatternCheck;
 use crate::review::Command;
 use crate::widgets::{
@@ -260,7 +261,7 @@ impl FileOutputPage {
     pub fn of(checks: &FileChecks) -> anyhow::Result<Self> {
         let recipes = checks.finished_recipes()?;
         let opened = &checks.opened;
-        let output = opened.workspace.default_output(&recipes, &opened.source);
+        let output = opened.workspace.file_output(&opened.source);
         Ok(Self {
             recipes,
             unfinished: checks.unfinished_columns(),

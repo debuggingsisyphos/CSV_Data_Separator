@@ -1,7 +1,8 @@
 use crate::app::Transition;
-use crate::file_checks::{ColumnState, FileChecks, FileColumn, OpenedCsv, RecipeStatus};
+use crate::file_checks::{ColumnState, FileChecks, FileColumn};
 use crate::graphics::{Mark, ShareBar, ShareRing};
 use crate::messages;
+use crate::opened_csv::{OpenedCsv, RecipeStatus};
 use crate::pages::FileOutputPage;
 use crate::review::{FinishedReview, Leave, ReviewScreen};
 use crate::widgets::{FileChoice, StatusLine, file_name, path_label, primary_button};
@@ -9,6 +10,7 @@ use eframe::egui::{
     Align, Button, CentralPanel, CollapsingHeader, ComboBox, Grid, Key, Layout, Modifiers, Panel,
     RichText, ScrollArea, Ui,
 };
+use splitter_core::CsvFolder;
 use std::path::Path;
 
 struct ColumnSamples {
@@ -24,6 +26,8 @@ enum Action {
     Split,
     WriteOutput,
     ShowColumns,
+    Accept,
+    NextFile,
 }
 
 /// One file's columns as a to-do list: keep the ones that are fine, split the ones that are not.
@@ -42,6 +46,8 @@ impl FileScreen {
     const FORM_SPACING: [f32; 2] = [16.0, 10.0];
     const KEEP_KEY: Key = Key::K;
     const SPLIT_KEY: Key = Key::Enter;
+    const ACCEPT_KEY: Key = Key::Enter;
+    const BREADCRUMB_SEPARATOR: &'static str = "›";
 
     pub fn new(mut checks: FileChecks) -> Self {
         checks.select_next();
@@ -53,8 +59,19 @@ impl FileScreen {
         }
     }
 
+    /// Opens a file; one with the same columns as an accepted file takes over its checks.
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        Ok(Self::new(FileChecks::new(OpenedCsv::open(path)?)?))
+        let mut checks = FileChecks::new(OpenedCsv::open(path)?)?;
+        let taken_over = checks.take_over_known();
+        let mut screen = Self::new(checks);
+        if let Some(Some(taken_over)) = screen.status.report(taken_over) {
+            screen.status.info(taken_over.describe());
+        }
+        Ok(screen)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.checks.opened.path
     }
 
     pub fn checks_mut(&mut self) -> &mut FileChecks {
@@ -88,9 +105,11 @@ impl FileScreen {
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui) -> Option<Transition> {
+    /// Shows the file, as part of a folder when one is given.
+    pub fn show(&mut self, ui: &mut Ui, folder: Option<&CsvFolder>) -> Option<Transition> {
+        let in_folder = folder.is_some();
         let transition = Panel::top("file_header")
-            .show(ui, |ui| self.header(ui))
+            .show(ui, |ui| self.header(ui, folder))
             .inner;
         let mut action = Panel::left("columns")
             .resizable(true)
@@ -107,15 +126,15 @@ impl FileScreen {
                 Some(output) => output
                     .show(ui, &self.checks.opened)
                     .then_some(Action::ShowColumns),
-                None => self.column_details(ui),
+                None => self.column_details(ui, in_folder),
             })
             .inner);
         action = action.or(self.shortcut(ui));
-        let split = action.is_some_and(|action| self.act(action));
-        transition.or(split.then_some(Transition::SplitColumn))
+        let acted = action.and_then(|action| self.act(action, in_folder));
+        transition.or(acted)
     }
 
-    fn act(&mut self, action: Action) -> bool {
+    fn act(&mut self, action: Action, in_folder: bool) -> Option<Transition> {
         self.output = None;
         let outcome = match action {
             Action::Select(column) => {
@@ -132,20 +151,50 @@ impl FileScreen {
                     .info(format!("{kept} {}", messages::COLUMNS_KEPT_AS_THEY_ARE));
             }),
             Action::Reopen(column) => self.checks.reopen(&column),
-            Action::Split => return true,
+            Action::Split => return Some(Transition::SplitColumn),
+            Action::NextFile => return Some(Transition::NextFile),
+            Action::Accept => {
+                let accepted = self.checks.accept();
+                return match self.status.report(accepted)? {
+                    _ if in_folder => Some(Transition::NextFile),
+                    Some(output) => {
+                        let written = output.display();
+                        self.status
+                            .info(format!("{} {written}", messages::FILE_ACCEPTED_WRITTEN));
+                        None
+                    }
+                    None => {
+                        self.status.info(messages::FILE_ACCEPTED_NOTHING_WRITTEN);
+                        None
+                    }
+                };
+            }
             Action::WriteOutput => FileOutputPage::of(&self.checks).map(|page| {
                 self.output = Some(page);
             }),
             Action::ShowColumns => Ok(()),
         };
         self.status.report(outcome);
-        false
+        None
     }
 
-    fn header(&mut self, ui: &mut Ui) -> Option<Transition> {
+    fn header(&mut self, ui: &mut Ui, folder: Option<&CsvFolder>) -> Option<Transition> {
         let mut transition = None;
         let mut created = None;
         ui.horizontal(|ui| {
+            if let Some(folder) = folder {
+                let crumb = format!(
+                    "{} ({}/{} {})",
+                    folder.name(),
+                    folder.accepted(),
+                    folder.files.len(),
+                    messages::FILES_ACCEPTED_SHORT
+                );
+                if ui.link(crumb).clicked() {
+                    transition = Some(Transition::CloseFile);
+                }
+                ui.weak(Self::BREADCRUMB_SEPARATOR);
+            }
             let opened = &mut self.checks.opened;
             ui.heading(file_name(&opened.path))
                 .on_hover_text(opened.path.display().to_string());
@@ -170,7 +219,12 @@ impl FileScreen {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(messages::CLOSE_FILE).clicked() {
+                let close = if folder.is_some() {
+                    messages::BACK_TO_FOLDER
+                } else {
+                    messages::CLOSE_FILE
+                };
+                if ui.button(close).clicked() {
                     transition = Some(Transition::CloseFile);
                 }
                 if ui
@@ -286,18 +340,14 @@ impl FileScreen {
         .inner
     }
 
-    fn column_details(&mut self, ui: &mut Ui) -> Option<Action> {
+    fn column_details(&mut self, ui: &mut Ui, in_folder: bool) -> Option<Action> {
         let Some(column) = self.checks.selected() else {
             ui.add_space(Self::SECTION_SPACING);
             if !self.checks.is_finished() {
                 ui.weak(messages::CHOOSE_COLUMN_LEFT);
                 return None;
             }
-            ui.heading(messages::ALL_COLUMNS_CHECKED);
-            ui.label(messages::ALL_COLUMNS_CHECKED_HINT);
-            ui.add_space(Self::SECTION_SPACING);
-            let write = primary_button(ui, messages::WRITE_OUTPUT);
-            return self.write_output_button(ui, write);
+            return self.acceptance(ui, in_folder);
         };
         let name = column.name.clone();
         let state = column.state();
@@ -335,6 +385,44 @@ impl FileScreen {
                 self.decision_buttons(ui, &name, state)
             }
         }
+    }
+
+    fn acceptance(&self, ui: &mut Ui, in_folder: bool) -> Option<Action> {
+        ui.heading(messages::ALL_COLUMNS_CHECKED);
+        if let Some(accepted) = self.checks.accepted() {
+            match &accepted.output {
+                Some(output) => {
+                    let output = self.checks.opened.workspace.resolve_project_path(output);
+                    ui.horizontal(|ui| {
+                        ui.label(messages::FILE_ACCEPTED_WRITTEN);
+                        path_label(ui, &output);
+                    });
+                }
+                None => {
+                    ui.label(messages::FILE_ACCEPTED_NOTHING_WRITTEN);
+                }
+            }
+            ui.add_space(Self::SECTION_SPACING);
+            let next = in_folder && ui.add(primary_button(ui, messages::NEXT_FILE)).clicked();
+            return next.then_some(Action::NextFile);
+        }
+        ui.label(messages::ALL_COLUMNS_CHECKED_HINT);
+        ui.add_space(Self::SECTION_SPACING);
+        let label = if in_folder {
+            messages::ACCEPT_AND_NEXT
+        } else {
+            messages::ACCEPT_FILE
+        };
+        ui.horizontal(|ui| {
+            let accept = primary_button(ui, label).shortcut_text(Self::ACCEPT_KEY.name());
+            let accept = ui
+                .add(accept)
+                .on_hover_text(messages::ACCEPT_FILE_HINT)
+                .clicked();
+            let write = self.write_output_button(ui, Button::new(messages::WRITE_OUTPUT));
+            accept.then_some(Action::Accept).or(write)
+        })
+        .inner
     }
 
     fn settled_actions(ui: &mut Ui, column: &str, text: &str, can_review: bool) -> Option<Action> {
@@ -490,7 +578,12 @@ impl FileScreen {
         if self.output.is_some() || ui.ctx().egui_wants_keyboard_input() {
             return None;
         }
-        let column = self.checks.selected()?;
+        let Some(column) = self.checks.selected() else {
+            let can_accept = self.checks.is_finished() && self.checks.accepted().is_none();
+            let accept = can_accept
+                && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Self::ACCEPT_KEY));
+            return accept.then_some(Action::Accept);
+        };
         if column.state().is_settled() {
             return None;
         }

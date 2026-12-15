@@ -270,10 +270,21 @@ impl Workspace {
     /// The output file in the output folder: named after the recipe, or after the input file when
     /// several recipes split it, plus the input's short fingerprint.
     pub fn default_output(&self, recipes: &[Recipe], source: &CsvSource) -> PathBuf {
-        let name = match recipes {
-            [only] => only.name.clone(),
-            _ => format!("{}{}", source.file_stem(), Self::PLAN_SUFFIX),
-        };
+        match recipes {
+            [only] => self.output_named(&only.name, source),
+            _ => self.file_output(source),
+        }
+    }
+
+    /// The output of a whole file, split by the recipes of its columns: named after the file.
+    pub fn file_output(&self, source: &CsvSource) -> PathBuf {
+        self.output_named(
+            &format!("{}{}", source.file_stem(), Self::PLAN_SUFFIX),
+            source,
+        )
+    }
+
+    fn output_named(&self, name: &str, source: &CsvSource) -> PathBuf {
         let file_name = format!(
             "{name}_{}.{}",
             source.fingerprint().short(),
@@ -294,10 +305,7 @@ impl Workspace {
         output: &Path,
         options: &ApplyOptions,
     ) -> Result<PlanReport> {
-        let compiled = recipes
-            .iter()
-            .map(|recipe| recipe.compile(self.base_dir()))
-            .collect::<Result<Vec<CompiledRecipe>>>()?;
+        let compiled = self.compile(recipes)?;
         let job = ApplyJob::for_plan(recipes.iter().zip(&compiled).collect(), source)?;
         if let Some(directory) = output.parent() {
             std::fs::create_dir_all(directory)
@@ -307,6 +315,20 @@ impl Workspace {
         let report = job.run(BufWriter::new(file), options)?;
         report.save(&Self::report_path(output))?;
         Ok(report)
+    }
+
+    /// Runs the recipes over the whole file without writing anything, to see how they would do.
+    pub fn dry_run(&self, recipes: &[Recipe], source: &CsvSource) -> Result<PlanReport> {
+        let compiled = self.compile(recipes)?;
+        let job = ApplyJob::for_plan(recipes.iter().zip(&compiled).collect(), source)?;
+        job.run(std::io::sink(), &self.apply_options())
+    }
+
+    fn compile(&self, recipes: &[Recipe]) -> Result<Vec<CompiledRecipe>> {
+        recipes
+            .iter()
+            .map(|recipe| recipe.compile(self.base_dir()))
+            .collect()
     }
 
     pub fn evaluate(&self, recipe: &Recipe, gold: &CsvSource) -> Result<EvaluationReport> {

@@ -67,7 +67,7 @@ pub const KEPT_AS_IT_IS: &str = "kept as it is";
 pub const COLUMNS_KEPT_AS_THEY_ARE: &str = "columns kept as they are";
 pub const UNKNOWN_COLUMN: &str = "the file has no column";
 pub const ALL_COLUMNS_CHECKED: &str = "All columns are checked.";
-pub const ALL_COLUMNS_CHECKED_HINT: &str = "Every column is kept as it is or split with a recipe. Write the split file, open the next file, or reopen a column to change it.";
+pub const ALL_COLUMNS_CHECKED_HINT: &str = "Every column is kept as it is or split with a recipe. Accept the file to write its split output, or reopen a column to change it.";
 pub const CHOOSE_COLUMN_LEFT: &str = "Choose a column on the left.";
 pub const PARTS_PER_VALUE: &str = "parts per value";
 pub const PARTS_PER_VALUE_HINT: &str = "Average number of words and numbers per filled value, from the first rows; from three on a column counts as text to split";
@@ -258,7 +258,7 @@ pub const NEW_RECIPE_AS_HINT: &str = "Start a new recipe under a name of your ch
 
 pub const ABOUT: &str =
     "Graphical review for splitter. Naming a column or a recipe starts the review right away.";
-pub const HELP_CSV: &str = "The CSV file to open";
+pub const HELP_CSV: &str = "The CSV file or folder to open";
 pub const HELP_COLUMN: &str = "The column to split";
 pub const HELP_RECIPE_PATH: &str = "The recipe file to create or resume";
 pub const HELP_RECIPE_NAME: &str =
@@ -286,3 +286,48 @@ pub const LESSON_UNDO: &str =
     "Every decision can be undone: press Undo (U) or click Undo in the message.";
 pub const LESSON_INSPECT: &str = "Click a step under Done to see its rule and how to remove it.";
 pub const LESSON_TEST: &str = "Open the Test tab: it checks the recipe against rows split by hand.";
+
+pub const SAME_COLUMNS_AS: &str = "Same columns as";
+pub const TAKEN_OVER_CLEAN: &str =
+    "its checks were taken over, and a dry run of its recipes found nothing to look at.";
+pub const TAKEN_OVER_TO_REVIEW: &str =
+    "its checks were taken over; a dry run raised warnings, so review";
+pub const CHECK_EVERY_COLUMN_FIRST: &str = "Check every column before accepting the file.";
+pub const ACCEPT_FILE: &str = "Accept file";
+pub const ACCEPT_AND_NEXT: &str = "Accept and open the next file";
+pub const ACCEPT_FILE_HINT: &str =
+    "Writes the split file, if a column is split, and marks the file as accepted";
+pub const FILE_ACCEPTED_WRITTEN: &str = "Accepted; written to";
+pub const FILE_ACCEPTED_NOTHING_WRITTEN: &str =
+    "Accepted; every column is kept, so nothing is written.";
+pub const NEXT_FILE: &str = "Next file";
+pub const BACK_TO_FOLDER: &str = "Back to folder";
+pub const FILES_ACCEPTED_SHORT: &str = "files";
+
+pub const FILE_NEW: &str = "new";
+pub const FILE_ACCEPTED: &str = "accepted";
+pub const ACCEPTED_FILES: &str = "Accepted";
+pub const FILE_CHANGED: &str = "changed";
+pub const FILE_CHANGED_HINT: &str =
+    "The file changed since it was accepted. Check it again and accept it to write a new output.";
+pub const OPEN_FILE: &str = "Open";
+pub const CONTINUE_FILE: &str = "Continue";
+pub const CHECK_FILE_AGAIN: &str = "Check again";
+pub const CSV_FILES_LOWER: &str = "CSV files";
+pub const OTHER_FOLDER: &str = "Other folder…";
+pub const OPEN_FOLDER: &str = "Open folder…";
+pub const OPEN_FOLDER_HINT: &str = "Work through every CSV file of a folder, one after another";
+pub const OR_FOLDER: &str = "Or check a whole folder:";
+pub const FILES_ACCEPTED: &str = "files accepted";
+pub const NO_FILE_LEFT: &str = "No file left to check.";
+pub const NO_CSV_FILES: &str = "There are no CSV files in this folder.";
+pub const COLUMNS_PREFIX: &str = "Columns:";
+pub const FOLDER_NEEDS_PROJECT: &str = "A folder is checked inside a project.";
+pub const FOLDER_NEEDS_PROJECT_HINT: &str = "The project keeps which files and columns are checked, the recipes and the log, so the work survives closing the window. It is a few files and folders next to your data.";
+pub const CREATE_PROJECT_HERE: &str = "Create project in this folder";
+pub const ALL_FILES_ACCEPTED: &str = "All files are accepted.";
+pub const FILES: &str = "Files";
+pub const ROWS_WRITTEN: &str = "Rows written";
+pub const KEPT_COLUMNS: &str = "Columns kept";
+pub const SPLIT_COLUMNS: &str = "Columns split";
+pub const COLUMN_NEEDS_FILE: &str = "--column, --recipe and --name need a CSV file, not a folder.";

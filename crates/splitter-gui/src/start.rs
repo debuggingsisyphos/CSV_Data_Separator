@@ -1,5 +1,6 @@
 use crate::app::{LaunchOptions, Transition};
 use crate::file_screen::FileScreen;
+use crate::folder_screen::FolderScreen;
 use crate::graphics::StepBadge;
 use crate::messages;
 use crate::tutorial::Practice;
@@ -28,6 +29,14 @@ impl StartScreen {
     /// Opens what the command line names; naming a column or a recipe starts its review.
     pub fn launch(&mut self, options: &LaunchOptions) -> Option<Transition> {
         let csv = options.csv.as_ref()?;
+        if csv.is_dir() {
+            if options.names_the_review() {
+                self.status
+                    .error(anyhow::anyhow!(messages::COLUMN_NEEDS_FILE));
+                return None;
+            }
+            return self.open_folder(csv);
+        }
         let mut screen = self.open(csv)?;
         let checks = screen.checks_mut();
         if let Some(column) = &options.column {
@@ -56,7 +65,11 @@ impl StartScreen {
                 .map(|file| file.path().to_path_buf())
         });
         if let Some(path) = dropped {
-            return self.open_file(&path);
+            return if path.is_dir() {
+                self.open_folder(&path)
+            } else {
+                self.open_file(&path)
+            };
         }
         CentralPanel::default()
             .show(ui, |ui| {
@@ -113,6 +126,21 @@ impl StartScreen {
             })
             .inner;
         ui.weak(messages::DROP_HINT);
+        let folder = ui
+            .horizontal(|ui| {
+                ui.label(messages::OR_FOLDER);
+                ui.button(messages::OPEN_FOLDER)
+                    .on_hover_text(messages::OPEN_FOLDER_HINT)
+                    .clicked()
+            })
+            .inner;
+        if folder {
+            let start = Path::new(self.csv_path.trim());
+            let picked = FileChoice::pick_folder(start.parent().unwrap_or(start));
+            if let Some(folder) = picked {
+                return self.open_folder(&folder);
+            }
+        }
         ui.add_space(Self::SECTION_SPACING);
         ui.horizontal(|ui| {
             ui.add(StepBadge(2));
@@ -128,6 +156,12 @@ impl StartScreen {
     fn open_file(&mut self, path: &Path) -> Option<Transition> {
         self.open(path)
             .map(|screen| Transition::OpenFile(Box::new(screen)))
+    }
+
+    fn open_folder(&mut self, directory: &Path) -> Option<Transition> {
+        self.status
+            .report(FolderScreen::open(directory))
+            .map(|screen| Transition::OpenFolder(Box::new(screen)))
     }
 
     fn open(&mut self, path: &Path) -> Option<FileScreen> {

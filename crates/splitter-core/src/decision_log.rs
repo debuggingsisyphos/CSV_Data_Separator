@@ -12,7 +12,7 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const LOG_SCHEMA_VERSION: u32 = 2;
+pub const LOG_SCHEMA_VERSION: u32 = 3;
 
 pub trait DecisionSink: Send {
     fn record(&mut self, record: &LogRecord) -> Result<()>;
@@ -101,6 +101,12 @@ pub enum LogEvent {
         sha256: String,
         column: String,
         outcome: Option<ColumnVerdict>,
+    },
+    FileAccepted {
+        input_file: String,
+        sha256: String,
+        rows: usize,
+        output: Option<String>,
     },
 }
 
@@ -355,6 +361,15 @@ impl DecisionLog {
             sha256: input.sha256.to_string(),
             column: column.to_string(),
             outcome: verdict.cloned(),
+        })
+    }
+
+    pub fn file_accepted(&mut self, input: &SessionInput, output: Option<&str>) -> Result<()> {
+        self.record(LogEvent::FileAccepted {
+            input_file: input.file_name.clone(),
+            sha256: input.sha256.to_string(),
+            rows: input.rows,
+            output: output.map(str::to_string),
         })
     }
 

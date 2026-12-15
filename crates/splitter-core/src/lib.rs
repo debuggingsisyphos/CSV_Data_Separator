@@ -5,6 +5,7 @@ pub mod decision_log;
 pub mod draft;
 pub mod error;
 pub mod evaluation;
+pub mod folder;
 pub mod identity;
 pub mod normalize;
 pub mod project;
@@ -21,7 +22,7 @@ pub mod working_sample;
 pub mod workspace;
 
 pub use apply::{ApplyJob, ApplyOptions, ApplyReport, PlanReport, StepReport};
-pub use checklist::{Checklist, ColumnVerdict, FileChecklist};
+pub use checklist::{AcceptedFile, Checklist, ColumnVerdict, FileChecklist};
 pub use csv_source::{
     ColumnParts, ColumnProfile, ColumnSample, CsvDialect, CsvSource, DialectOverrides,
     SourceProfile, TextEncoding,
@@ -33,6 +34,7 @@ pub use decision_log::{
 pub use draft::{ProposalDraft, VocabularyEntry};
 pub use error::{Result, SplitterError};
 pub use evaluation::{ColumnAccuracy, EvaluationReport, GoldRow, GoldStandard, Mismatch};
+pub use folder::{CsvFolder, FileState, FolderFile, FolderSummary};
 pub use identity::{ContentHash, ProposalId, RecipeId, SessionId, StepId};
 pub use normalize::{MapLookup, NormalizeOp, UnmappedPolicy};
 pub use project::{
