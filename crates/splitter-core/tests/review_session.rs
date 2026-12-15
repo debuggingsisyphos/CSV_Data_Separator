@@ -437,7 +437,7 @@ fn decision_log_records_features_and_respects_privacy() {
         .unwrap();
     assert_eq!(accepted["column_name"], "Kerne");
     assert_eq!(accepted["user"], "analyst");
-    assert_eq!(accepted["schema"], 1);
+    assert_eq!(accepted["schema"], 2);
     assert_eq!(accepted["proposal"]["rank"], 1);
     let example = accepted["proposal"]["stats"]["examples"][0]
         .as_str()

@@ -335,6 +335,7 @@ Semantics:
 ```
 <project>/
   project.toml
+  checks.toml     which columns of which files are kept or split (written by the GUI)
   recipes/        *.toml
   tests/          gold files (*.csv)
   log/            decision logs (*.jsonl)
@@ -468,18 +469,38 @@ at = "2026-12-11T10:17:40Z"
 ### Decision log
 
 - One file per session, `log/<UTC timestamp>_<user>_<session id>.jsonl`, written append-only. Separate files avoid merge conflicts when the project is synced with git.
-- Every line has the fields `schema`, `ts`, `session`, `user`, `recipe_id` and `event`.
+- Every line has the fields `schema` (currently 2), `ts`, `session`, `user`, `recipe_id` and `event`; `recipe_id` is left out on `column_checked`, which belongs to no recipe.
 - **Events:**
   - `session_start`: input file name, sha256, row count, column, engine version
   - `proposal_shown`
   - `decision`: one of `accept`, `ignore`, `hard_decline`, `soft_decline`, `skip`, `manual`, `name_residual`, `remove_step` or `undo`. It includes the proposal (kind, proposer, pattern, display, stats, rank, score), and the edited pattern and column name if there are any.
   - `session_end`
+  - `column_checked`: input file name, sha256, column and `outcome`, the verdict (`{"verdict":"keep"}` or `{"verdict":"split","recipe":"recipes/x.toml","done":true}`), or `null` when a verdict is taken back. Written by the GUI's column checklist into a log of its own per file visit.
+- Schema 2 added `column_checked` and the optional `recipe_id`; schema 1 lines stay valid.
 - **Privacy:** with `values = "hashed"`, example values and top values are replaced by sha256 hashes; with `"none"` they are left out.
 - **Purpose:** training data for a later ranking model. Record features, not just outcomes.
 
 ```json
-{"schema":1,"ts":"2026-12-11T10:16:02Z","session":"ses_…","user":"analyst1","recipe_id":"rcp_…","event":"decision","decision":"accept","proposal":{"id":"prp_…","kind":"value","proposer":"shape","pattern":"…","display":"[number] GHz","rank":1,"score":0.953,"stats":{"coverage":0.962,"uniqueness":0.991,"distinct":41}},"edited_pattern":null,"step_id":"stp_…","column_name":"Takt_GHz"}
+{"schema":2,"ts":"2026-12-11T10:16:02Z","session":"ses_…","user":"analyst1","recipe_id":"rcp_…","event":"decision","decision":"accept","proposal":{"id":"prp_…","kind":"value","proposer":"shape","pattern":"…","display":"[number] GHz","rank":1,"score":0.953,"stats":{"coverage":0.962,"uniqueness":0.991,"distinct":41}},"edited_pattern":null,"step_id":"stp_…","column_name":"Takt_GHz"}
 ```
+
+### Checklist (`checks.toml`)
+
+Kept in the project root, one table per file (path relative to the project, forward slashes), one entry per decided column:
+
+```toml
+format_version = 1
+
+[files."exports/januar.csv".columns.Artikelnummer]
+verdict = "keep"
+
+[files."exports/januar.csv".columns.Bezeichnung]
+verdict = "split"
+recipe = "recipes/januar.toml"
+done = true
+```
+
+Without a project nothing is written; the GUI says so and keeps the verdicts for the visit only.
 
 ### Apply output and report
 
@@ -698,8 +719,8 @@ Decisions made while implementing, where the code deviates from or refines the s
 - Single shares (coverage, uniqueness, fill rate, row accuracy) are small rings next to the number; comparisons (per-column coverage and accuracy, progress now and after accepting) are bars; to-do marks and step numbers are drawn too, because the default font lacks check and cross glyphs. All of it uses egui's painter, without a chart library. Explanations and full paths are tooltips; figures needed for the decision stay visible.
 - Decisions have the CLI's letters as keyboard shortcuts while no text field has focus and no window is open. Accept is the one filled button; the hard decline is a quiet button that asks for confirmation. After a decision a toast names what happened and offers Undo for six seconds.
 - Readability: slightly larger text, stronger "weak" text, a brighter accent in dark mode, and the system's light/dark setting.
-- Starting: the start card asks for the file, then the column, then the recipe, because the recipe follows from the column. `ReviewSetup` (GUI) holds these choices; the core supplies the guesses. `CsvSource::columns_by_parts` ranks columns by tokens per filled value from the first 1,000 records only, so large files open quickly; a column counts as text to split from three parts per value. `Workspace::own_recipe_path` names a file's recipe for a column `<file>` or, when that name holds a recipe for another column, `<file>_<column>`; `column_progress` reads that recipe (open, started, finished = leftover column named) and `columns_to_split` leaves finished ones out. `RecipeShelf` lists the readable recipes in the project's recipes folder or next to the CSV, so recipes for the same column in other files can be offered; they are offered, not chosen, because the same column name in another file may hold other data. The CLI uses the same naming when `--column` is given without `--name`.
-- Moving on: the review header has "Other column" (same file, next column suggested, the one just reviewed passed over) and "Other file…" (asks for a file and keeps column and recipe when the new file has the column and no recipe of its own). Naming a column or recipe on the command line skips the start card (`LaunchOptions`, clap with `try_parse`, so that help and errors appear in the window on Windows, where the GUI has no console).
+- Starting: the start card only asks for the file (or offers the practice); the file screen then lists its columns as a to-do list. `FileChecks` (GUI) holds the file, its columns with their verdicts, and the recipe choice for the selected column; the core supplies the facts. `CsvSource::columns_by_parts` ranks columns by tokens per filled value from the first 1,000 records only, so large files open quickly; from three parts per value a column counts as text to split, below that it "looks fine". `Workspace::own_recipe_path` names a file's recipe for a column `<file>` or, when that name holds a recipe for another column, `<file>_<column>`; `column_progress` reads that recipe (open, started, finished = leftover column named), which stands in for a verdict when there is none. `RecipeShelf` lists the readable recipes in the project's recipes folder or next to the CSV, so recipes for the same column in other files can be offered; they are offered, not chosen, because the same column name in another file may hold other data. The CLI uses the same naming when `--column` is given without `--name`.
+- Column checklist: a column is to check (text, no verdict), looks fine (few parts, no verdict), in progress (split, not done), split (done) or kept. Keep (K) and Keep all for the columns that look fine record `keep`; Split (Enter) opens the review with the chosen recipe, whose header has "Column done" (records `split` with `done = true` and selects the next column) and "Back to columns" (`done = false`, unless the column was done already). Reopen removes the verdict. Every verdict is saved to `checks.toml` and logged as `column_checked` right away; creating a project from the file screen carries the verdicts so far into it. `ReviewScreen` takes the `FileChecks` along and hands them back, so returning to the file needs no re-reading. Naming a column or recipe on the command line starts its review directly (`LaunchOptions`, clap with `try_parse`, so that help and errors appear in the window on Windows, where the GUI has no console).
 - Practice: the bundled processor list and its gold file are written to a `splitter-practice` folder in the system's temporary directory, emptied on every start, and reviewed like any file. `Tutorial` holds seven lessons, each learned by a `Moment` the review screen reports (accept, accept under another name, filter the preview, decline, undo, open a step, open the Test tab), in any order; lessons can be skipped. No progress is stored between runs, which would need a settings file.
 - Widgets turn clicks into a `Command`; the screen executes it on the session, saves the recipe when the number of decisions changed and rebuilds a cached `SessionView` (editor buffers, vocabulary, preview, leftover statistics), so nothing expensive runs per frame. A changed regex is measured only when its text changes.
 - Work runs on the UI thread; with the measured times (under 1 s for 100 000 rows) a background thread would add more complexity than it saves.
@@ -738,15 +759,15 @@ Open a folder and work through it like the review works through suggestions: fil
 
 ### Phases (each one shippable)
 
-1. **Done:** column guess from the first 1,000 rows, file's own recipe per column, recipes for the same column offered, Other column / Other file, command-line start.
-2. **Column checklist in a file.** The start card's column step becomes a file view: on the left the columns as a to-do list (text to split first, "N columns look fine" folded, with Keep all); in the centre the selected column with sample values and Keep (K) / Split (Enter) / Use recipe…. Split opens the review; its header gets "Column done", which marks the column and returns to the file view with the next column selected. Core: `ColumnVerdict`, `FileChecklist`, saving and loading, the two decisions. Size: medium.
+1. **Done:** column guess from the first 1,000 rows, file's own recipe per column, recipes for the same column offered, command-line start.
+2. **Done: column checklist in a file.** The start card's column step becomes a file view: on the left the columns as a to-do list (text to split first, "N columns look fine" folded, with Keep all); in the centre the selected column with sample values and Keep (K) / Split (Enter) / Use recipe…. Split opens the review; its header gets "Column done", which marks the column and returns to the file view with the next column selected. Core: `ColumnVerdict`, `FileChecklist`, saving and loading, the two decisions. Size: medium.
 3. **One output from several recipes.** Core: `FilePlan` and an apply that runs each recipe on its column and writes one file with all new columns, each placed after its source column; one report with a section per recipe. The Apply tab works on the plan; CLI: `splitter apply data.csv --recipe a.toml --recipe b.toml`. Size: medium; the biggest change to the core.
 4. **Folder queue.** Open a folder (start card or `splitter-gui <folder>`). Listing reads only file names and header lines, so a large folder opens at once; a file is read in full only when it is opened. Files with known columns get the known recipes and a dry run on the sample; clean ones can be accepted right away, writing the output. Breadcrumb and counts on every level; a short summary when the folder is done (files, columns kept, columns split, rows written). Size: large.
 5. **Optional, for automation:** `splitter check <folder>` (states and drift, exit code for CI or scheduled jobs) and `splitter apply <folder>` (writes the output of every accepted file whose fingerprint still matches).
 
-### Open questions
+### Decisions
 
-1. Where is the checklist stored? Proposed: folder review needs a project and offers to create one in the folder, so checklist, recipes, logs and output stay together; the alternative is a `splitter-checks.toml` next to the CSV files without a project.
-2. Is the output written when a file is accepted (proposed: yes, it gives immediate feedback and the report) or only by a separate "apply all"?
-3. Are known recipes taken over for a file with the same columns automatically when the dry run is clean (proposed), or always confirmed per column?
-4. Are columns that look fine kept with one click per file (proposed), or kept silently?
+1. The checklist lives in the project (`checks.toml`); folder review needs a project and offers to create one in the folder. A single file can be checked without a project, but the verdicts are not saved.
+2. Accepting a file writes its output and report right away.
+3. Known recipes are taken over for a file with the same columns when the dry run is clean.
+4. Columns that look fine are kept with one click per file (Keep all), not silently.

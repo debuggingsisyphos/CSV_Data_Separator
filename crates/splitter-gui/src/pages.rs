@@ -1,9 +1,9 @@
+use crate::file_checks::OpenedCsv;
 use crate::graphics::{ShareBar, ShareRing};
 use crate::messages;
 use crate::proposal_view::PatternCheck;
 use crate::review::Command;
-use crate::setup::OpenedCsv;
-use crate::widgets::{FileChoice, InlineError, StatusLine, path_label, percent};
+use crate::widgets::{FileChoice, InlineError, StatusLine, path_label, percent, primary_button};
 use eframe::egui::{
     Button, ComboBox, Context, DragValue, Grid, RichText, ScrollArea, TextEdit, TextStyle, Ui,
     Window,
@@ -160,8 +160,7 @@ impl ApplyPage {
             .on_hover_text(messages::STATUS_COLUMN_HINT);
         ui.checkbox(&mut self.byte_order_mark, messages::BYTE_ORDER_MARK)
             .on_hover_text(messages::BYTE_ORDER_MARK_HINT);
-        let run = Button::new(RichText::new(messages::RUN_APPLY).strong())
-            .fill(ui.visuals().selection.bg_fill);
+        let run = primary_button(ui, messages::RUN_APPLY);
         if ui.add(run).clicked() {
             self.run(opened, recipe);
         }
@@ -277,8 +276,7 @@ impl TestPage {
             );
             ui.end_row();
         });
-        let run = Button::new(RichText::new(messages::RUN_TEST).strong())
-            .fill(ui.visuals().selection.bg_fill);
+        let run = primary_button(ui, messages::RUN_TEST);
         if ui.add(run).clicked() {
             let report = Self::evaluate(workspace, recipe, Path::new(self.gold.trim()));
             self.report = self.status.report(report);

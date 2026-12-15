@@ -1,9 +1,9 @@
 mod support;
 
 use splitter_core::{
-    ApplyJob, ApplyOptions, ColumnProgress, CompiledRecipe, CsvSource, DialectOverrides,
-    FieldStatus, FlagExtraction, InputSettings, OnMultiple, Placement, Recipe, RuleDefinition,
-    SplitterError, Step, ValueExtraction, ValueRange, Workspace,
+    ApplyJob, ApplyOptions, Checklist, ColumnProgress, ColumnVerdict, CompiledRecipe, CsvSource,
+    DialectOverrides, FieldStatus, FlagExtraction, InputSettings, OnMultiple, Placement, Recipe,
+    RuleDefinition, SplitterError, Step, ValueExtraction, ValueRange, Workspace,
 };
 use std::path::Path;
 use support::{SEMICOLON, demo_path, demo_text};
@@ -370,4 +370,97 @@ fn the_recipe_shelf_lists_the_recipes_for_a_column() {
         .map(|stored| stored.name())
         .collect();
     assert_eq!(names, ["januar"]);
+}
+
+fn project_workspace(directory: &Path) -> Workspace {
+    Workspace::of_project(splitter_core::project::Project::init(directory).unwrap())
+}
+
+#[test]
+fn column_verdicts_are_kept_in_a_readable_checklist() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = project_workspace(directory.path());
+    let mut checklist = workspace.checklist().unwrap();
+    checklist.set_verdict(
+        "exports/januar.csv",
+        "Artikelnummer",
+        Some(ColumnVerdict::Keep),
+    );
+    let split = ColumnVerdict::Split {
+        recipe: "recipes/januar.toml".to_string(),
+        done: true,
+    };
+    checklist.set_verdict("exports/januar.csv", "Bezeichnung", Some(split.clone()));
+    workspace.save_checklist(&checklist).unwrap();
+
+    let text = std::fs::read_to_string(directory.path().join("checks.toml")).unwrap();
+    assert!(text.contains("verdict = \"keep\""), "{text}");
+    assert!(text.contains("recipe = \"recipes/januar.toml\""), "{text}");
+    let reloaded = workspace.checklist().unwrap();
+    assert_eq!(reloaded, checklist);
+    assert_eq!(
+        reloaded.verdict("exports/januar.csv", "Bezeichnung"),
+        Some(&split)
+    );
+    assert!(split.is_settled());
+}
+
+#[test]
+fn clearing_the_last_verdict_of_a_file_removes_the_file() {
+    let mut checklist = Checklist::default();
+    checklist.set_verdict("a.csv", "Nummer", Some(ColumnVerdict::Keep));
+    checklist.set_verdict("a.csv", "Nummer", None);
+    assert!(checklist.files.is_empty());
+    let unfinished = ColumnVerdict::Split {
+        recipe: "a.toml".to_string(),
+        done: false,
+    };
+    assert!(!unfinished.is_settled());
+}
+
+#[test]
+fn without_a_project_no_checklist_is_written() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = Workspace::locate(directory.path());
+    let mut checklist = workspace.checklist().unwrap();
+    checklist.set_verdict("a.csv", "Nummer", Some(ColumnVerdict::Keep));
+    workspace.save_checklist(&checklist).unwrap();
+    assert!(
+        std::fs::read_dir(directory.path())
+            .unwrap()
+            .next()
+            .is_none()
+    );
+}
+
+#[test]
+fn files_are_named_relative_to_the_project() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = project_workspace(directory.path());
+    let file = directory.path().join("exports").join("januar.csv");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "Nummer\n1\n").unwrap();
+    assert_eq!(workspace.project_path(&file), "exports/januar.csv");
+}
+
+#[test]
+fn checked_columns_are_logged_without_a_recipe() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = project_workspace(directory.path());
+    let source = named_source("artikel.csv", TWO_TEXT_COLUMNS);
+    let input = splitter_core::SessionInput::describe(&source, 2);
+    let mut log = workspace.checks_log().unwrap();
+    log.column_checked(&input, "Nummer", Some(&ColumnVerdict::Keep))
+        .unwrap();
+    log.column_checked(&input, "Nummer", None).unwrap();
+    let text = std::fs::read_to_string(log.path().unwrap()).unwrap();
+    let records: Vec<serde_json::Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(records[0]["event"], "column_checked");
+    assert_eq!(records[0]["column"], "Nummer");
+    assert_eq!(records[0]["outcome"]["verdict"], "keep");
+    assert!(records[0].get("recipe_id").is_none());
+    assert!(records[1]["outcome"].is_null());
 }

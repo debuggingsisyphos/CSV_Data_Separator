@@ -123,29 +123,33 @@ scripted.
 
 ## The graphical interface
 
-`splitter-gui` does the same review in a window. Start it, choose a CSV file (or drop it onto the window),
-check the column and the recipe it suggests, and press **Start review**.
+`splitter-gui` does the same review in a window. Start it and choose a CSV file (or drop it onto the
+window); its columns then appear as a to-do list.
 
 - New to it? **Practise with example data** on the start screen opens a short guided review of the bundled
   processor list in a temporary folder. A strip at the top gives one task at a time (accept, rename,
   filter the preview, decline, undo, look at a step, open the Test tab), and each is ticked off when you
   do it. None of your files are touched.
-- The column with the most parts per value is suggested; columns whose recipe is finished (the leftover
-  column is named) are passed over. Only the first 1,000 rows are read for this, so large files open
-  quickly. The column list shows which columns hold text to split and how far their recipes are.
-- The recipe follows the column: the file's own recipe for it (`<file>.toml`, or `<file>_<column>.toml`
-  when the first name is taken by a recipe for another column), other recipes for the same column in the
-  project or folder, or one of your choice (**Open…**, **New as…**).
+- **Columns:** text with three or more parts per value is listed under **To check**, the column with the
+  most parts first; columns with fewer parts (numbers, codes, dates) are folded under **Look fine** and
+  kept together with **Keep all as they are**. Only the first 1,000 rows are read for this, so large
+  files open quickly. For the selected column you see sample values, how full it is and its parts per
+  value, then **Keep as it is** (K) or **Split…** (Enter). Kept and split columns move to **Done**;
+  **Reopen** takes a decision back.
+- **Split…** opens the review below with the column's recipe: the file's own (`<file>.toml`, or
+  `<file>_<column>.toml` when the first name is taken by a recipe for another column), another recipe
+  for the same column in the project or folder, or one of your choice (**Open…**, **New as…**). In the
+  review, **Column done** saves the recipe, marks the column as split and goes on with the next column;
+  **Back to columns** leaves it in progress.
+- In a project the decisions are saved in `checks.toml` and logged, so the list looks the same the next
+  time you open the file. Without a project they last until the file is closed; **Create project…** in
+  the header keeps them.
 - From the command line, `splitter-gui delivery.csv` opens the file, and naming a column or recipe starts
-  the review right away: `splitter-gui delivery.csv --column Bezeichnung` (also `--recipe FILE` or
+  its review right away: `splitter-gui delivery.csv --column Bezeichnung` (also `--recipe FILE` or
   `--name NAME`).
-- In the review, **Other column** saves the recipe and goes back with the same file and the next column
-  suggested; **Other file…** asks for another file and offers the same column and recipe if they fit, for
-  example for the next monthly export.
 
 - The project is found from the folder of the CSV file upwards. Without a project the recipe is saved as a
-  single file; **Create project…** sets one up so that decisions are logged.
-- An existing recipe is resumed; its column is taken from the recipe.
+  single file next to the CSV and no decisions are logged.
 - The review works like a to-do list. On the left are the program's suggestions (**To do**), the strongest
   first and weaker ones folded away; suggestions found after your last decision are marked *new*. Click
   one to work on it, or just take them in order. Each is completed by accepting it (possibly after

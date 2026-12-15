@@ -1,3 +1,4 @@
+use crate::file_screen::FileScreen;
 use crate::messages;
 use crate::review::{FinishedReview, Leave, ReviewScreen};
 use crate::start::StartScreen;
@@ -37,12 +38,16 @@ impl LaunchOptions {
 }
 
 pub enum Transition {
+    OpenFile(Box<FileScreen>),
+    CloseFile,
+    SplitColumn,
     StartReview(Box<ReviewScreen>),
     Leave(Leave),
 }
 
 enum Screen {
     Start(Box<StartScreen>),
+    File(Box<FileScreen>),
     Review(Box<ReviewScreen>),
 }
 
@@ -71,19 +76,21 @@ impl SplitterApp {
 
     pub fn new(context: &egui::Context, launch: Result<LaunchOptions, String>) -> Self {
         Self::style(context);
-        let mut start = StartScreen::default();
-        let review = match launch {
-            Ok(options) => start.launch(&options),
-            Err(message) => {
-                start.show_message(message);
-                None
+        let mut app = Self {
+            screen: Screen::Start(Box::default()),
+        };
+        match launch {
+            Ok(options) => {
+                let mut start = StartScreen::default();
+                let transition = start.launch(&options);
+                app.screen = Screen::Start(Box::new(start));
+                app.follow(transition);
             }
-        };
-        let screen = match review {
-            Some(review) => Screen::Review(Box::new(review)),
-            None => Screen::Start(Box::new(start)),
-        };
-        Self { screen }
+            Err(message) => {
+                app.screen = Screen::Start(Box::new(StartScreen::with_message(message)))
+            }
+        }
+        app
     }
 
     fn style(context: &egui::Context) {
@@ -104,15 +111,43 @@ impl SplitterApp {
         });
     }
 
+    fn take_screen(&mut self) -> Screen {
+        std::mem::replace(&mut self.screen, Screen::Start(Box::default()))
+    }
+
     fn take_review(&mut self) -> Option<FinishedReview> {
-        let screen = std::mem::replace(&mut self.screen, Screen::Start(Box::default()));
-        match screen {
+        match self.take_screen() {
             Screen::Review(review) => Some(review.finish()),
-            Screen::Start(start) => {
-                self.screen = Screen::Start(start);
+            other => {
+                self.screen = other;
                 None
             }
         }
+    }
+
+    fn follow(&mut self, transition: Option<Transition>) {
+        let Some(transition) = transition else {
+            return;
+        };
+        self.screen = match transition {
+            Transition::OpenFile(file) => Screen::File(file),
+            Transition::CloseFile => Screen::Start(Box::default()),
+            Transition::StartReview(review) => Screen::Review(review),
+            Transition::SplitColumn => match self.take_screen() {
+                Screen::File(file) => match file.split() {
+                    Ok(review) => Screen::Review(Box::new(review)),
+                    Err(file) => Screen::File(file),
+                },
+                other => other,
+            },
+            Transition::Leave(leave) => match self.take_review() {
+                Some(_) if matches!(leave, Leave::EndPractice) => Screen::Start(Box::new(
+                    StartScreen::with_message(messages::PRACTICE_ENDED),
+                )),
+                Some(finished) => Screen::File(Box::new(FileScreen::after(finished, leave))),
+                None => self.take_screen(),
+            },
+        };
     }
 }
 
@@ -120,17 +155,10 @@ impl eframe::App for SplitterApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let transition = match &mut self.screen {
             Screen::Start(start) => start.show(ui),
+            Screen::File(file) => file.show(ui),
             Screen::Review(review) => review.show(ui),
         };
-        match transition {
-            Some(Transition::StartReview(review)) => self.screen = Screen::Review(review),
-            Some(Transition::Leave(leave)) => {
-                if let Some(finished) = self.take_review() {
-                    self.screen = Screen::Start(Box::new(StartScreen::after(finished, leave)));
-                }
-            }
-            None => {}
-        }
+        self.follow(transition);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

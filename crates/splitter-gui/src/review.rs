@@ -1,12 +1,12 @@
 use crate::app::Transition;
 use crate::decision_bar::DecisionBar;
+use crate::file_checks::FileChecks;
 use crate::messages;
 use crate::pages::{ApplyPage, ManualRuleDialog, TestPage};
 use crate::proposal_view::{ProposalEditor, ProposalSummary};
-use crate::setup::{OpenedCsv, PreviousReview};
 use crate::todo_list::TodoList;
 use crate::tutorial::{Moment, Tutorial, TutorialAction};
-use crate::widgets::{PreviewTable, StatusLine, Toast, path_label};
+use crate::widgets::{PreviewTable, StatusLine, Toast, path_label, primary_button};
 use eframe::egui::{
     Align, Button, CentralPanel, Context, Key, Layout, Modifiers, Panel, RichText, Ui,
 };
@@ -165,20 +165,21 @@ impl SessionView {
 /// Where to go when leaving a review.
 #[derive(Clone, Copy)]
 pub enum Leave {
-    OtherColumn,
-    OtherFile,
+    ColumnDone,
+    BackToColumns,
     EndPractice,
 }
 
 pub struct FinishedReview {
-    pub opened: OpenedCsv,
-    pub previous: PreviousReview,
+    pub file: FileChecks,
+    pub column: String,
+    pub recipe_path: PathBuf,
     pub summary: anyhow::Result<String>,
 }
 
 pub struct ReviewScreen {
     session: ReviewSession,
-    opened: OpenedCsv,
+    file: FileChecks,
     recipe_path: PathBuf,
     tab: Tab,
     view: SessionView,
@@ -199,9 +200,10 @@ impl ReviewScreen {
     const SECTION_SPACING: f32 = 8.0;
     const UNDO_KEY: Key = Key::U;
 
-    pub fn new(session: ReviewSession, opened: OpenedCsv, recipe_path: PathBuf) -> Self {
+    pub fn new(session: ReviewSession, file: FileChecks, recipe_path: PathBuf) -> Self {
         let mut decision_bar = DecisionBar::default();
         decision_bar.follow(&session);
+        let opened = &file.opened;
         let output = opened
             .workspace
             .default_output(session.recipe(), &opened.source);
@@ -211,7 +213,7 @@ impl ReviewScreen {
             apply: ApplyPage::new(&output),
             test: TestPage::new(opened.gold_file()),
             session,
-            opened,
+            file,
             recipe_path,
             tab: Tab::Review,
             preview_rows: PreviewRows::Spread,
@@ -239,12 +241,13 @@ impl ReviewScreen {
             Tab::Test => {
                 CentralPanel::default().show(ui, |ui| {
                     let recipe = self.session.recipe();
-                    self.test.show(ui, &self.opened.workspace, recipe);
+                    self.test.show(ui, &self.file.opened.workspace, recipe);
                 });
             }
             Tab::Apply => {
                 CentralPanel::default().show(ui, |ui| {
-                    self.apply.show(ui, &self.opened, self.session.recipe());
+                    self.apply
+                        .show(ui, &self.file.opened, self.session.recipe());
                 });
             }
         }
@@ -287,10 +290,7 @@ impl ReviewScreen {
         let decisions = self.session.decisions();
         let log_path = self.session.log().path().map(Path::to_path_buf);
         let recipe_path = self.recipe_path;
-        let previous = PreviousReview {
-            column: self.session.recipe().input.column.clone(),
-            recipe_path: recipe_path.clone(),
-        };
+        let column = self.session.recipe().input.column.clone();
         let summary = self.session.finish().and_then(|recipe| {
             recipe.save(&recipe_path)?;
             let mut summary = format!(
@@ -312,8 +312,9 @@ impl ReviewScreen {
             Ok(summary)
         });
         FinishedReview {
-            opened: self.opened,
-            previous,
+            file: self.file,
+            column,
+            recipe_path,
             summary: summary.map_err(Into::into),
         }
     }
@@ -352,7 +353,7 @@ impl ReviewScreen {
         let mut command = None;
         ui.horizontal(|ui| {
             ui.heading(self.session.input().file_name.as_str())
-                .on_hover_text(self.opened.path.display().to_string());
+                .on_hover_text(self.file.opened.path.display().to_string());
             ui.label(format!(
                 "{} '{}'",
                 messages::LOWERCASE_COLUMN,
@@ -360,7 +361,7 @@ impl ReviewScreen {
             ));
             ui.weak(messages::RECIPE_FILE);
             path_label(ui, &self.recipe_path);
-            if self.opened.workspace.project().is_none() {
+            if self.file.opened.workspace.project().is_none() {
                 ui.weak(messages::WITHOUT_DECISION_LOG)
                     .on_hover_text(messages::NO_DECISION_LOG);
             }
@@ -402,28 +403,25 @@ impl ReviewScreen {
     }
 
     fn leave_buttons(&mut self, ui: &mut Ui) {
-        let choices = [
-            (
-                Leave::OtherFile,
-                messages::OTHER_FILE,
-                messages::OTHER_FILE_HINT,
-            ),
-            (
-                Leave::OtherColumn,
-                messages::OTHER_COLUMN,
-                messages::OTHER_COLUMN_HINT,
-            ),
-        ];
-        for (leave, label, hint) in choices {
-            if ui.button(label).on_hover_text(hint).clicked() {
-                self.leave = Some(leave);
-            }
+        if ui
+            .add(primary_button(ui, messages::COLUMN_DONE))
+            .on_hover_text(messages::COLUMN_DONE_HINT)
+            .clicked()
+        {
+            self.leave = Some(Leave::ColumnDone);
+        }
+        if ui
+            .button(messages::BACK_TO_COLUMNS)
+            .on_hover_text(messages::BACK_TO_COLUMNS_HINT)
+            .clicked()
+        {
+            self.leave = Some(Leave::BackToColumns);
         }
     }
 
     fn open_tab(&mut self, tab: Tab) {
         if tab == Tab::Apply {
-            let opened = &self.opened;
+            let opened = &self.file.opened;
             let output = opened
                 .workspace
                 .default_output(self.session.recipe(), &opened.source);

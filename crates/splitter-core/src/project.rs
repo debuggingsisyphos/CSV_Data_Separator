@@ -178,6 +178,7 @@ pub struct Project {
 
 impl Project {
     pub const CONFIG_FILE: &'static str = "project.toml";
+    const CHECKLIST_FILE: &'static str = "checks.toml";
     const RECIPES_DIR: &'static str = "recipes";
     const TESTS_DIR: &'static str = "tests";
     const LOG_DIR: &'static str = "log";
@@ -262,6 +263,10 @@ impl Project {
         self.recipes_dir()
             .join(name)
             .with_extension(Self::RECIPE_EXTENSION)
+    }
+
+    pub fn checklist_path(&self) -> PathBuf {
+        self.root.join(Self::CHECKLIST_FILE)
     }
 
     pub fn log_dir(&self) -> PathBuf {

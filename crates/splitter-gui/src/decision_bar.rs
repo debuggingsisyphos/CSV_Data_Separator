@@ -1,6 +1,6 @@
 use crate::messages;
 use crate::review::Command;
-use crate::widgets::{InlineError, entered};
+use crate::widgets::{InlineError, entered, primary_button};
 use eframe::egui::{Button, Context, Id, Key, Modal, Modifiers, RichText, TextEdit, Ui};
 use splitter_core::{ProposalId, ReviewSession, SplitterError};
 
@@ -54,14 +54,8 @@ impl Decision {
     }
 
     fn button(self, ui: &Ui) -> Button<'static> {
-        let visuals = ui.visuals();
         let button = match self {
-            Self::Accept => Button::new(
-                RichText::new(self.label())
-                    .strong()
-                    .color(visuals.selection.stroke.color),
-            )
-            .fill(visuals.selection.bg_fill),
+            Self::Accept => primary_button(ui, self.label()),
             Self::HardDecline => Button::new(RichText::new(self.label()).weak()).frame(false),
             _ => Button::new(self.label()),
         };

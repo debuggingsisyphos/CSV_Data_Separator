@@ -12,7 +12,6 @@ pub const CSV_FILE: &str = "CSV file";
 pub const DELIMITER: &str = "delimiter";
 pub const ROWS: &str = "rows";
 pub const PROJECT: &str = "Project";
-pub const NO_PROJECT: &str = "No project";
 pub const NO_PROJECT_HINT: &str = "The recipe is saved as a single file next to the CSV and no decision log is written. \
 A project keeps recipes, gold files, decision logs and output together.";
 pub const CREATE_PROJECT: &str = "Create project…";
@@ -24,15 +23,12 @@ pub const RESUMES_RECIPE: &str = "Resumes the existing recipe:";
 pub const STEPS: &str = "steps";
 pub const COLUMN: &str = "Column";
 pub const LOWERCASE_COLUMN: &str = "column";
-pub const COLUMN_TO_SPLIT: &str = "Column to split";
 pub const CHOOSE_COLUMN: &str = "Choose a column";
 pub const FILLED: &str = "filled";
 pub const KEY_COLUMN: &str = "Key column";
 pub const KEY_COLUMN_HINT: &str =
     "Optional: a column that identifies rows in reports, e.g. an article number";
 pub const NO_KEY_COLUMN: &str = "(none)";
-pub const SAMPLE_VALUES: &str = "Sample values of";
-pub const START_REVIEW: &str = "Start review";
 
 pub const RECIPE_FILE: &str = "recipe";
 pub const WITHOUT_DECISION_LOG: &str = "no decision log";
@@ -42,11 +38,50 @@ pub const UNDO_HINT: &str = "Undo the last decision (U or Ctrl+Z)";
 pub const MANUAL_RULE: &str = "Manual rule…";
 pub const MANUAL_RULE_HINT: &str = "Add a column from your own regular expression";
 pub const APPLY_HINT: &str = "Split every row of the CSV with the recipe and write a new file";
-pub const OTHER_COLUMN: &str = "Other column";
-pub const OTHER_COLUMN_HINT: &str = "Save the recipe and choose another column of this file";
+pub const COLUMN_DONE: &str = "Column done";
+pub const COLUMN_DONE_HINT: &str =
+    "Save the recipe, mark the column as split and go on with the next column of the file";
+pub const BACK_TO_COLUMNS: &str = "Back to columns";
+pub const BACK_TO_COLUMNS_HINT: &str =
+    "Save the recipe and go back to the columns; the column stays in progress";
 pub const OTHER_FILE: &str = "Other file…";
 pub const OTHER_FILE_HINT: &str =
-    "Save the recipe and open another file; the same column and recipe are offered if they fit";
+    "Open another file; recipes for the same columns are offered there";
+pub const CLOSE_FILE: &str = "Close";
+
+pub const CHECKS_NOT_SAVED: &str = "No project: checks are not saved";
+pub const OF: &str = "of";
+pub const COLUMNS_CHECKED: &str = "columns checked";
+pub const TO_CHECK: &str = "To check";
+pub const NOTHING_TO_CHECK: &str = "No text left to check.";
+pub const LOOK_FINE: &str = "Look fine";
+pub const LOOKS_FINE: &str = "looks fine";
+pub const KEEP_ALL: &str = "Keep all as they are";
+pub const KEEP_ALL_HINT: &str =
+    "These columns have one or two parts per value, such as numbers, codes or dates";
+pub const IN_PROGRESS: &str = "in progress";
+pub const SPLIT_STATE: &str = "split";
+pub const KEPT: &str = "kept";
+pub const SPLIT_WITH: &str = "Split with";
+pub const KEPT_AS_IT_IS: &str = "kept as it is";
+pub const COLUMNS_KEPT_AS_THEY_ARE: &str = "columns kept as they are";
+pub const UNKNOWN_COLUMN: &str = "the file has no column";
+pub const ALL_COLUMNS_CHECKED: &str = "All columns are checked.";
+pub const ALL_COLUMNS_CHECKED_HINT: &str = "Every column is kept as it is or split with a recipe. Open the next file, or reopen a column to change it.";
+pub const CHOOSE_COLUMN_LEFT: &str = "Choose a column on the left.";
+pub const PARTS_PER_VALUE: &str = "parts per value";
+pub const PARTS_PER_VALUE_HINT: &str = "Average number of words and numbers per filled value, from the first rows; from three on a column counts as text to split";
+pub const SPLIT: &str = "Split…";
+pub const CONTINUE_SPLITTING: &str = "Continue splitting…";
+pub const SPLIT_HINT: &str = "Review suggestions for this column with the chosen recipe (Enter)";
+pub const KEEP_AS_IT_IS: &str = "Keep as it is";
+pub const KEEP_HINT: &str = "The column needs no splitting; go on with the next one (K)";
+pub const REVIEW_AGAIN: &str = "Review again…";
+pub const REVIEW_AGAIN_HINT: &str = "Open the review of this column with its recipe";
+pub const REOPEN: &str = "Reopen";
+pub const REOPEN_HINT: &str = "Take back the decision; the column goes back on the list";
+pub const THEN_COLUMNS: &str =
+    "Then go through its columns: keep the ones that are fine, split the others.";
 pub const RECIPE_SAVED: &str = "Recipe saved to";
 pub const DECISIONS: &str = "decisions";
 pub const DECISION_LOG: &str = "Decision log:";
@@ -206,17 +241,9 @@ pub const REMOVED_STEP: &str = "Removed";
 pub const UNDONE: &str = "Undone";
 
 pub const CSV_STEP: &str = "Choose the CSV file";
-pub const COLUMN_STEP: &str = "Choose the column to split";
-pub const RECIPE_STEP: &str = "Check the recipe";
-pub const START_NEEDS: &str = "Open a CSV file and choose the column to split first";
 pub const CHOOSE_RECIPE: &str = "choose a recipe first";
 pub const UNREADABLE: &str = "unreadable";
 pub const TEXT_TO_SPLIT: &str = "text to split";
-pub const RECIPE_STARTED: &str = "recipe started";
-pub const RECIPE_FINISHED: &str = "recipe finished";
-pub const SUGGESTED: &str = "suggested";
-pub const SUGGESTED_HINT: &str = "Of the columns not finished yet, this one has the most parts per value \
-(judged from the first rows, so large files open quickly)";
 pub const OPEN_RECIPE: &str = "Open…";
 pub const OPEN_RECIPE_HINT: &str =
     "Use another existing recipe; a recipe for another column switches the column";

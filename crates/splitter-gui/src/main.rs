@@ -2,12 +2,13 @@
 
 mod app;
 mod decision_bar;
+mod file_checks;
+mod file_screen;
 mod graphics;
 mod messages;
 mod pages;
 mod proposal_view;
 mod review;
-mod setup;
 mod start;
 mod todo_list;
 mod tutorial;

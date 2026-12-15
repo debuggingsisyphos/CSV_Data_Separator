@@ -1,3 +1,4 @@
+use crate::checklist::ColumnVerdict;
 use crate::draft::ProposalDraft;
 use crate::error::{Result, SplitterError};
 use crate::identity::{ProposalId, RecipeId, SessionId, StepId, now_timestamp};
@@ -11,7 +12,7 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const LOG_SCHEMA_VERSION: u32 = 1;
+pub const LOG_SCHEMA_VERSION: u32 = 2;
 
 pub trait DecisionSink: Send {
     fn record(&mut self, record: &LogRecord) -> Result<()>;
@@ -64,7 +65,8 @@ pub struct LogRecord {
     pub ts: String,
     pub session: SessionId,
     pub user: String,
-    pub recipe_id: RecipeId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recipe_id: Option<RecipeId>,
     #[serde(flatten)]
     pub event: LogEvent,
 }
@@ -93,6 +95,12 @@ pub enum LogEvent {
         decisions: usize,
         steps: usize,
         residual_share: f64,
+    },
+    ColumnChecked {
+        input_file: String,
+        sha256: String,
+        column: String,
+        outcome: Option<ColumnVerdict>,
     },
 }
 
@@ -199,7 +207,7 @@ pub struct DecisionLog {
     sink: Box<dyn DecisionSink>,
     session: SessionId,
     user: String,
-    recipe_id: RecipeId,
+    recipe_id: Option<RecipeId>,
     privacy: ValuePrivacy,
     path: Option<PathBuf>,
 }
@@ -208,11 +216,19 @@ impl DecisionLog {
     const FILE_EXTENSION: &'static str = "jsonl";
 
     pub fn new(sink: Box<dyn DecisionSink>, settings: &LogSettings, recipe_id: &RecipeId) -> Self {
+        Self::for_recipe(sink, settings, Some(recipe_id.clone()))
+    }
+
+    fn for_recipe(
+        sink: Box<dyn DecisionSink>,
+        settings: &LogSettings,
+        recipe_id: Option<RecipeId>,
+    ) -> Self {
         Self {
             sink,
             session: SessionId::generate(),
             user: settings.resolved_user(),
-            recipe_id: recipe_id.clone(),
+            recipe_id,
             privacy: settings.values,
             path: None,
         }
@@ -222,12 +238,29 @@ impl DecisionLog {
         Self::new(Box::new(DiscardingSink), settings, recipe_id)
     }
 
+    pub fn discarding_checks(settings: &LogSettings) -> Self {
+        Self::for_recipe(Box::new(DiscardingSink), settings, None)
+    }
+
     pub fn in_directory(
         directory: &Path,
         settings: &LogSettings,
         recipe_id: &RecipeId,
     ) -> Result<Self> {
-        let mut log = Self::discarding(settings, recipe_id);
+        Self::opened_in(directory, settings, Some(recipe_id.clone()))
+    }
+
+    /// A log for checking the columns of files, outside any recipe.
+    pub fn of_checks(directory: &Path, settings: &LogSettings) -> Result<Self> {
+        Self::opened_in(directory, settings, None)
+    }
+
+    fn opened_in(
+        directory: &Path,
+        settings: &LogSettings,
+        recipe_id: Option<RecipeId>,
+    ) -> Result<Self> {
+        let mut log = Self::for_recipe(Box::new(DiscardingSink), settings, recipe_id);
         if settings.enabled {
             let path = directory.join(log.file_name());
             log.sink = Box::new(JsonLinesFile::create(&path)?);
@@ -308,6 +341,20 @@ impl DecisionLog {
             decisions,
             steps,
             residual_share,
+        })
+    }
+
+    pub fn column_checked(
+        &mut self,
+        input: &SessionInput,
+        column: &str,
+        verdict: Option<&ColumnVerdict>,
+    ) -> Result<()> {
+        self.record(LogEvent::ColumnChecked {
+            input_file: input.file_name.clone(),
+            sha256: input.sha256.to_string(),
+            column: column.to_string(),
+            outcome: verdict.cloned(),
         })
     }
 

@@ -1,7 +1,7 @@
+use crate::file_checks::{FileChecks, OpenedCsv};
 use crate::graphics::{Mark, StepBadge};
 use crate::messages;
 use crate::review::ReviewScreen;
-use crate::setup::{OpenedCsv, ReviewSetup};
 use eframe::egui::{Align, Layout, RichText, Ui};
 use std::path::{Path, PathBuf};
 
@@ -145,10 +145,10 @@ impl Practice {
 
     pub fn start() -> anyhow::Result<ReviewScreen> {
         let csv = Self::fresh_files()?;
-        let mut setup = ReviewSetup::new(OpenedCsv::open(&csv)?)?;
-        setup.suggest_column(None);
-        let (session, recipe_path) = setup.start_session()?;
-        Ok(ReviewScreen::new(session, setup.opened, recipe_path).practising())
+        let mut file = FileChecks::new(OpenedCsv::open(&csv)?)?;
+        file.select_next();
+        let (session, recipe_path) = file.start_session()?;
+        Ok(ReviewScreen::new(session, file, recipe_path).practising())
     }
 
     fn fresh_files() -> anyhow::Result<PathBuf> {

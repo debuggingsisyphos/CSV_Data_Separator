@@ -1,8 +1,8 @@
 use crate::messages;
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align2, Area, Context, Frame, Grid, Id, Key, Order, Response, RichText, ScrollArea, Stroke,
-    TextEdit, TextFormat, TextStyle, Ui, Vec2,
+    Align2, Area, Button, Context, Frame, Grid, Id, Key, Order, Response, RichText, ScrollArea,
+    Stroke, TextEdit, TextFormat, TextStyle, Ui, Vec2,
 };
 use splitter_core::{FieldStatus, PatternStats, Preview, PreviewRow, Span, ValueCount};
 use std::fmt::Display;
@@ -116,6 +116,17 @@ pub fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string())
+}
+
+/// The one filled button of a screen: the action most likely next.
+pub fn primary_button(ui: &Ui, text: impl Into<String>) -> Button<'static> {
+    let visuals = ui.visuals();
+    Button::new(
+        RichText::new(text.into())
+            .strong()
+            .color(visuals.selection.stroke.color),
+    )
+    .fill(visuals.selection.bg_fill)
 }
 
 pub fn path_label(ui: &mut Ui, path: &Path) -> Response {

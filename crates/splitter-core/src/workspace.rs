@@ -1,4 +1,5 @@
 use crate::apply::{ApplyJob, ApplyOptions, ApplyReport};
+use crate::checklist::Checklist;
 use crate::csv_source::{ColumnParts, ColumnSample, CsvSource, DialectOverrides};
 use crate::decision_log::DecisionLog;
 use crate::error::{Result, SplitterError};
@@ -175,6 +176,49 @@ impl Workspace {
             .map(|parts| parts.column)
             .filter(|column| self.column_progress(source, column) != ColumnProgress::Finished)
             .collect())
+    }
+
+    /// The verdicts for the columns of the project's files; without a project nothing is kept.
+    pub fn checklist(&self) -> Result<Checklist> {
+        match &self.project {
+            Some(project) => Checklist::load(&project.checklist_path()),
+            None => Ok(Checklist::default()),
+        }
+    }
+
+    pub fn save_checklist(&self, checklist: &Checklist) -> Result<()> {
+        match &self.project {
+            Some(project) => checklist.save(&project.checklist_path()),
+            None => Ok(()),
+        }
+    }
+
+    pub fn checks_log(&self) -> Result<DecisionLog> {
+        let settings = self.config().log;
+        match &self.project {
+            Some(project) => DecisionLog::of_checks(&project.log_dir(), &settings),
+            None => Ok(DecisionLog::discarding_checks(&settings)),
+        }
+    }
+
+    /// How a path is written in project files: relative to the project, with forward slashes.
+    pub fn project_path(&self, path: &Path) -> String {
+        let absolute = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let path = absolute(path);
+        let relative = path
+            .strip_prefix(absolute(self.base_dir()))
+            .unwrap_or(&path)
+            .to_path_buf();
+        relative
+            .components()
+            .map(|component| component.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
+    /// The path a project file names, as written by `project_path`.
+    pub fn resolve_project_path(&self, path: &str) -> PathBuf {
+        self.base_dir().join(path)
     }
 
     pub fn open_csv(&self, path: &Path, overrides: DialectOverrides) -> Result<CsvSource> {

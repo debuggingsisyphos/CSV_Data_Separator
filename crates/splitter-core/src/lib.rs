@@ -1,4 +1,5 @@
 pub mod apply;
+pub mod checklist;
 pub mod csv_source;
 pub mod decision_log;
 pub mod draft;
@@ -20,6 +21,7 @@ pub mod working_sample;
 pub mod workspace;
 
 pub use apply::{ApplyJob, ApplyOptions, ApplyReport, StepReport};
+pub use checklist::{Checklist, ColumnVerdict, FileChecklist};
 pub use csv_source::{
     ColumnParts, ColumnProfile, ColumnSample, CsvDialect, CsvSource, DialectOverrides,
     SourceProfile, TextEncoding,
