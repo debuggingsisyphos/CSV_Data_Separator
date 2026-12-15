@@ -12,8 +12,9 @@ pub const CSV_FILE: &str = "CSV file";
 pub const DELIMITER: &str = "delimiter";
 pub const ROWS: &str = "rows";
 pub const PROJECT: &str = "Project";
-pub const NO_PROJECT: &str =
-    "No project found. The recipe is saved as a single file and no decision log is written.";
+pub const NO_PROJECT: &str = "No project";
+pub const NO_PROJECT_HINT: &str = "The recipe is saved as a single file next to the CSV and no decision log is written. \
+A project keeps recipes, gold files, decision logs and output together.";
 pub const CREATE_PROJECT: &str = "Create project…";
 pub const CREATE_PROJECT_HINT: &str =
     "Choose a folder for recipes/, tests/, log/ and out/; decisions are then logged";
@@ -34,11 +35,15 @@ pub const SAMPLE_VALUES: &str = "Sample values of";
 pub const START_REVIEW: &str = "Start review";
 pub const NO_CSV: &str = "open a CSV file first";
 
-pub const NO_DECISION_LOG: &str = "Outside a project no decision log is written.";
+pub const RECIPE_FILE: &str = "recipe";
+pub const WITHOUT_DECISION_LOG: &str = "no decision log";
+pub const NO_DECISION_LOG: &str = "Outside a project no decision log is written. Create a project on the start screen to log decisions.";
 pub const UNDO: &str = "Undo";
-pub const UNDO_HINT: &str = "Undo the last decision (Ctrl+Z)";
+pub const UNDO_HINT: &str = "Undo the last decision (U or Ctrl+Z)";
 pub const MANUAL_RULE: &str = "Manual rule…";
+pub const MANUAL_RULE_HINT: &str = "Add a column from your own regular expression";
 pub const APPLY: &str = "Apply to file…";
+pub const APPLY_HINT: &str = "Split every row of the CSV with the recipe and write a new file";
 pub const TEST_GOLD: &str = "Test with gold file…";
 pub const FINISH: &str = "Finish";
 pub const FINISH_HINT: &str = "Save the recipe, close the decision log and go back to the start";
@@ -50,25 +55,35 @@ pub const NO_STEPS: &str = "No steps yet. Accept a proposal to add one.";
 pub const NOISE: &str = "(noise)";
 pub const RESIDUAL: &str = "Leftover text";
 pub const OF_ROWS: &str = "of rows";
-pub const OF_ROWS_NON_EMPTY: &str = "of rows still have leftover text";
+pub const NOW: &str = "now";
 pub const IF_ACCEPTED: &str = "if accepted";
+pub const RESIDUAL_BAR_HINT: &str =
+    "Share of rows that still have leftover text: light now, dark after accepting the proposal";
 pub const LEFTOVERS: &str = "Most frequent leftovers";
-pub const HINT_RESIDUAL: &str = "The leftover text looks like one field of its own";
+pub const HINT_RESIDUAL: &str = "Looks like one field of its own: name the leftover column";
 pub const FOR_EXAMPLE: &str = "e.g.";
 pub const RESIDUAL_COLUMN: &str = "Column for the leftover text";
 pub const RESIDUAL_COLUMN_HINT: &str =
     "The leftover text is written to this column; name it after the field it holds";
 pub const RENAME: &str = "Rename";
-pub const PREVIEW: &str = "Preview with the current proposal";
+pub const PREVIEW: &str = "Preview";
+pub const SAMPLE_ROWS: &str = "sample rows";
+pub const PREVIEW_HINT: &str =
+    "Evenly spaced rows of the column, split by the recipe and the current proposal";
 pub const NO_PREVIEW: &str = "No preview available.";
 
 pub const COLUMN_NAME: &str = "Column name";
 pub const COLUMN_NAME_HINT: &str = "e.g. Cores";
 pub const ACCEPT: &str = "Accept";
-pub const ACCEPT_HINT: &str = "Add the proposal to the recipe as a column with this name (Enter)";
+pub const ACCEPT_HINT: &str =
+    "Add the proposal to the recipe as a column with this name (A, or Enter in the name field)";
+pub const ACCEPT_NEEDS_NAME: &str = "Enter a column name first";
 pub const IGNORE: &str = "Ignore as noise";
 pub const IGNORE_HINT: &str = "Remove the matched text from the leftovers without making a column";
 pub const HARD_DECLINE: &str = "Never propose";
+pub const HARD_DECLINE_ASK: &str = "Never propose…";
+pub const CONFIRM_HARD_DECLINE: &str = "Never propose this again?";
+pub const CANCEL: &str = "Cancel";
 pub const HARD_DECLINE_HINT: &str =
     "Decline for good: the recipe remembers it and it is not proposed again";
 pub const SOFT_DECLINE: &str = "Not now";
@@ -80,10 +95,18 @@ pub const NO_MORE_PROPOSALS: &str = "No more proposals.";
 pub const NO_MORE_PROPOSALS_HINT: &str = "Add a manual rule, name the leftover column, or finish.";
 pub const PROPOSAL: &str = "Proposal";
 pub const OPEN: &str = "open";
+pub const PROPOSED_BY: &str = "Proposed by";
 pub const EDITED: &str = "edited";
+pub const EDITED_HINT: &str = "You changed the proposal; Discard edits under Refine restores it";
 pub const COVERAGE: &str = "coverage";
+pub const COVERAGE_HINT: &str = "Share of rows in which the proposal finds a value";
 pub const UNIQUE: &str = "unique";
-pub const DISTINCT: &str = "distinct";
+pub const UNIQUE_HINT: &str =
+    "Share of matching rows in which the proposal finds exactly one value";
+pub const AMBIGUOUS_HINT: &str = "Rows in which the proposal finds more than one value";
+pub const DISTINCT: &str = "values";
+pub const REFINE: &str = "Refine proposal";
+pub const ADVANCED_REGEX: &str = "Regex (advanced)";
 pub const REGEX: &str = "Regex";
 pub const ENTER_REGEX: &str = "Enter a regular expression.";
 pub const USE_REGEX: &str = "Use this regex";
@@ -104,13 +127,14 @@ pub const MISSING_VALUE: &str = "When nothing is found";
 pub const MISSING_VALUE_HINT: &str = "Written when a row has no value; empty leaves the cell empty";
 pub const VOCABULARY: &str = "Values";
 pub const VOCABULARY_HINT: &str = "Untick values that do not belong to this column";
-pub const TOP_VALUES: &str = "Most frequent values";
-pub const EXAMPLES: &str = "Examples";
-pub const NO_MATCH: &str = "Rows without a match";
+pub const NO_MATCH: &str = "Rows without a match…";
 pub const ALTERNATIVES: &str = "Alternatives";
 pub const NEXT_ALTERNATIVE: &str = "Show next alternative";
 pub const ORIGINAL: &str = "Original";
+pub const ORIGINAL_HINT: &str =
+    "Highlighted and underlined: what the proposal takes. Shaded: what the recipe already takes.";
 pub const PROPOSED: &str = "(proposed)";
+pub const PROPOSED_COLUMN_HINT: &str = "The column the proposal would add";
 
 pub const MANUAL_RULE_TITLE: &str = "Manual rule";
 pub const STEP_KIND: &str = "Step type";
@@ -136,7 +160,7 @@ pub const GOLD_FILE: &str = "Gold file";
 pub const MIN_ROW_ACCURACY: &str = "Minimum row accuracy";
 pub const RUN_TEST: &str = "Test";
 pub const NOT_PRODUCED: &str = "not produced by the recipe";
-pub const ROW_ACCURACY: &str = "Row accuracy";
+pub const ROW_ACCURACY: &str = "of rows fully correct";
 pub const MINIMUM: &str = "minimum";
 pub const PASSED: &str = "passed";
 pub const FAILED: &str = "below the minimum";

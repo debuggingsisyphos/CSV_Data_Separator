@@ -136,12 +136,17 @@ impl WorkingSample {
             .map(|row| {
                 let cell = &self.cells()[row];
                 let split = self.compiled.split(cell);
+                let extraction = proposed.as_ref().map(|step| step.extract(cell));
                 PreviewRow {
                     original: cell.clone(),
-                    values: split.fields.into_iter().map(|field| field.value).collect(),
-                    proposed: proposed
+                    recipe_spans: self.covered[row].clone(),
+                    proposal_spans: extraction
                         .as_ref()
-                        .and_then(|step| step.extract(cell).field)
+                        .map(|extraction| extraction.covered().collect())
+                        .unwrap_or_default(),
+                    values: split.fields.into_iter().map(|field| field.value).collect(),
+                    proposed: extraction
+                        .and_then(|extraction| extraction.field)
                         .map(|field| field.value),
                     residual: split.residual.text().to_string(),
                 }
@@ -224,6 +229,8 @@ pub struct Preview {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewRow {
     pub original: String,
+    pub recipe_spans: Vec<Span>,
+    pub proposal_spans: Vec<Span>,
     pub values: Vec<String>,
     pub proposed: Option<String>,
     pub residual: String,

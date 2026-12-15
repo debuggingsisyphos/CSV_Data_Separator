@@ -1,10 +1,14 @@
+use crate::charts::ShareRing;
 use crate::messages;
 use crate::review::Command;
-use crate::widgets::{entered, highlighted, stats_summary, value_counts};
-use eframe::egui::{Button, ComboBox, Grid, RichText, TextEdit, TextStyle, Ui};
+use crate::widgets::{entered, stats_summary, value_counts, value_lines};
+use eframe::egui::{
+    Align, Button, CollapsingHeader, ComboBox, Grid, Layout, RichText, ScrollArea, TextEdit,
+    TextStyle, Ui,
+};
 use splitter_core::{
-    OnMultiple, PatternStats, ProposalDraft, ProposalKind, ReviewSession, Step, StepKind,
-    ValueRange, VocabularyEntry,
+    FieldStatus, OnMultiple, PatternStats, ProposalDraft, ProposalKind, ReviewSession, Step,
+    StepKind, ValueExtraction, ValueRange, VocabularyEntry,
 };
 
 #[derive(Default)]
@@ -36,6 +40,92 @@ impl PatternCheck {
     }
 }
 
+pub struct ProposalSummary<'a> {
+    pub session: &'a ReviewSession,
+    pub draft: &'a ProposalDraft,
+}
+
+impl ProposalSummary<'_> {
+    const TOP_VALUES_SHOWN: usize = 6;
+    const TOP_VALUES_ON_HOVER: usize = 20;
+
+    pub fn show(&self, ui: &mut Ui) {
+        self.headline(ui);
+        self.figures(ui);
+    }
+
+    fn headline(&self, ui: &mut Ui) {
+        let candidate = &self.draft.proposal().candidate;
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(candidate.kind.label().to_uppercase())
+                .on_hover_text(format!("{} {}", messages::PROPOSED_BY, candidate.proposer));
+            ui.label(RichText::new(&candidate.display).monospace().heading());
+            if self.draft.is_edited() {
+                ui.colored_label(ui.visuals().warn_fg_color, messages::EDITED)
+                    .on_hover_text(messages::EDITED_HINT);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.weak(format!(
+                    "{} {} · {} {}",
+                    messages::PROPOSAL,
+                    self.draft.rank(),
+                    self.session.queue_len(),
+                    messages::OPEN
+                ));
+            });
+        });
+    }
+
+    fn figures(&self, ui: &mut Ui) {
+        let stats = self.draft.stats();
+        ui.horizontal_wrapped(|ui| {
+            ShareRing::labelled(ui, stats.coverage, messages::COVERAGE)
+                .on_hover_text(messages::COVERAGE_HINT);
+            ShareRing::labelled(ui, stats.uniqueness, messages::UNIQUE)
+                .on_hover_text(messages::UNIQUE_HINT);
+            ui.separator();
+            ui.label(format!(
+                "{} {}: {}",
+                stats.distinct_values,
+                messages::DISTINCT,
+                value_counts(&stats.top_values, Self::TOP_VALUES_SHOWN)
+            ))
+            .on_hover_text(value_lines(&stats.top_values, Self::TOP_VALUES_ON_HOVER));
+            let ambiguous = FieldStatus::Ambiguous;
+            Self::problem_count(
+                ui,
+                stats.ambiguous_rows,
+                ambiguous,
+                messages::AMBIGUOUS_HINT,
+            );
+            let out_of_range = FieldStatus::OutOfRange;
+            Self::problem_count(
+                ui,
+                stats.out_of_range_rows,
+                out_of_range,
+                messages::RANGE_HINT,
+            );
+            if !stats.non_matching.is_empty() {
+                ui.separator();
+                ui.weak(messages::NO_MATCH)
+                    .on_hover_text(stats.non_matching.join("\n"));
+            }
+        });
+    }
+
+    fn problem_count(ui: &mut Ui, rows: usize, status: FieldStatus, hint: &str) {
+        if rows == 0 {
+            return;
+        }
+        ui.separator();
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            format!("{rows} {}", status.label()),
+        )
+        .on_hover_text(hint);
+    }
+}
+
 pub struct ProposalEditor {
     pattern: String,
     pattern_check: PatternCheck,
@@ -47,10 +137,10 @@ pub struct ProposalEditor {
 }
 
 impl ProposalEditor {
-    const TOP_VALUES_SHOWN: usize = 10;
     const NUMBER_FIELD_WIDTH: f32 = 80.0;
     const SECTION_SPACING: f32 = 8.0;
     const VOCABULARY_COLUMNS: usize = 4;
+    const MAX_HEIGHT: f32 = 320.0;
 
     pub fn for_current(session: &ReviewSession) -> Option<Self> {
         let draft = session.current()?;
@@ -80,168 +170,181 @@ impl ProposalEditor {
 
     pub fn show(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {
         let draft = session.current()?;
-        Self::header(ui, session, draft);
-        let mut command = self.rule_section(ui, session, draft);
-        if draft.extracts_values() {
-            command = command.or(self.value_settings(ui, session, draft));
-        }
-        if !self.vocabulary.is_empty() {
-            command = command.or(self.vocabulary_section(ui));
-        }
-        Self::results_section(ui, draft.stats());
-        command.or(Self::alternatives_section(ui, session))
+        CollapsingHeader::new(messages::REFINE)
+            .id_salt("refine")
+            .default_open(false)
+            .show(ui, |ui| {
+                ScrollArea::vertical()
+                    .max_height(Self::MAX_HEIGHT)
+                    .min_scrolled_height(Self::MAX_HEIGHT)
+                    .show(ui, |ui| self.contents(ui, session, draft))
+                    .inner
+            })
+            .body_returned
+            .flatten()
     }
 
-    fn header(ui: &mut Ui, session: &ReviewSession, draft: &ProposalDraft) {
-        let candidate = &draft.proposal().candidate;
-        ui.horizontal_wrapped(|ui| {
-            ui.heading(format!(
-                "{} {} · {} {}",
-                messages::PROPOSAL,
-                draft.rank(),
-                session.queue_len(),
-                messages::OPEN
-            ));
-            ui.strong(candidate.kind.label().to_uppercase());
-            ui.weak(candidate.proposer);
-            if draft.is_edited() {
-                ui.colored_label(ui.visuals().warn_fg_color, messages::EDITED);
-            }
-        });
-        ui.label(RichText::new(&candidate.display).monospace().heading());
-        ui.strong(stats_summary(draft.stats()));
-    }
-
-    fn rule_section(
+    fn contents(
         &mut self,
         ui: &mut Ui,
         session: &ReviewSession,
         draft: &ProposalDraft,
     ) -> Option<Command> {
         let mut command = None;
-        let current = draft.step().rule();
-        let current_pattern = current.effective_pattern().unwrap_or_default();
-        let current_unless = current.unless.clone().unwrap_or_default();
+        if !self.vocabulary.is_empty() {
+            command = self.vocabulary_section(ui);
+        }
+        let settings = Grid::new("refine_settings")
+            .num_columns(2)
+            .show(ui, |ui| {
+                let mut command = None;
+                if let Step::ExtractValue(extraction) = draft.step() {
+                    if draft.kind() == ProposalKind::Value {
+                        command = self.range_row(ui, session, extraction);
+                    }
+                    command = command.or(Self::on_multiple_row(ui, extraction));
+                    command = command.or(self.missing_value_row(ui, extraction));
+                }
+                command.or(self.unless_row(ui, draft))
+            })
+            .inner;
+        command = command.or(settings);
+        command = command.or(self.regex_section(ui, session, draft));
+        command = command.or(Self::alternatives_section(ui, session));
         ui.add_space(Self::SECTION_SPACING);
-        Grid::new("rule").num_columns(2).show(ui, |ui| {
-            ui.label(messages::REGEX);
-            ui.add(
-                TextEdit::multiline(&mut self.pattern)
-                    .font(TextStyle::Monospace)
-                    .desired_rows(1)
-                    .desired_width(f32::INFINITY),
-            );
-            ui.end_row();
-            if self.pattern != current_pattern {
-                ui.label("");
-                ui.horizontal_wrapped(|ui| {
-                    self.pattern_check
-                        .show(ui, session, draft.step().kind(), &self.pattern);
-                    let usable = self.pattern_check.is_valid();
-                    if ui
-                        .add_enabled(usable, Button::new(messages::USE_REGEX))
-                        .clicked()
-                    {
-                        command = Some(Command::EditPattern(self.pattern.clone()));
-                    }
-                    if ui.button(messages::RESET_TEXT).clicked() {
-                        self.pattern = current_pattern.clone();
-                    }
-                });
-                ui.end_row();
-            }
-            ui.label(messages::UNLESS)
-                .on_hover_text(messages::UNLESS_HINT);
-            ui.horizontal(|ui| {
+        let discard = Button::new(messages::DISCARD_EDITS);
+        let discarded = ui
+            .add_enabled(draft.is_edited(), discard)
+            .on_hover_text(messages::DISCARD_EDITS_HINT)
+            .clicked();
+        command.or(discarded.then_some(Command::DiscardEdits))
+    }
+
+    fn unless_row(&mut self, ui: &mut Ui, draft: &ProposalDraft) -> Option<Command> {
+        let current = draft.step().rule().unless.clone().unwrap_or_default();
+        ui.label(messages::UNLESS)
+            .on_hover_text(messages::UNLESS_HINT);
+        let command = ui
+            .horizontal(|ui| {
                 let field = ui.add(
                     TextEdit::singleline(&mut self.unless)
                         .font(TextStyle::Monospace)
                         .hint_text(messages::UNLESS_PLACEHOLDER),
                 );
-                let changed = self.unless != current_unless;
+                let changed = self.unless != current;
                 let set = ui
                     .add_enabled(changed, Button::new(messages::SET))
                     .clicked();
-                if changed && (set || entered(&field, ui)) {
-                    command = Some(Command::SetUnless(self.unless.clone()));
-                }
-            });
-            ui.end_row();
-        });
-        let discard = Button::new(messages::DISCARD_EDITS);
-        if ui
-            .add_enabled(draft.is_edited(), discard)
-            .on_hover_text(messages::DISCARD_EDITS_HINT)
-            .clicked()
-        {
-            command = Some(Command::DiscardEdits);
-        }
+                (changed && (set || entered(&field, ui)))
+                    .then(|| Command::SetUnless(self.unless.clone()))
+            })
+            .inner;
+        ui.end_row();
         command
     }
 
-    fn value_settings(
+    fn regex_section(
         &mut self,
         ui: &mut Ui,
         session: &ReviewSession,
         draft: &ProposalDraft,
     ) -> Option<Command> {
-        let Step::ExtractValue(extraction) = draft.step() else {
-            return None;
-        };
-        let mut command = None;
-        ui.add_space(Self::SECTION_SPACING);
-        Grid::new("value_settings").num_columns(2).show(ui, |ui| {
-            ui.label(messages::RANGE)
-                .on_hover_text(messages::RANGE_HINT);
-            ui.horizontal(|ui| {
+        let current = draft.step().rule().effective_pattern().unwrap_or_default();
+        CollapsingHeader::new(messages::ADVANCED_REGEX)
+            .id_salt("advanced_regex")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.add(
+                    TextEdit::multiline(&mut self.pattern)
+                        .font(TextStyle::Monospace)
+                        .desired_rows(1)
+                        .desired_width(f32::INFINITY),
+                );
+                if self.pattern == current {
+                    return None;
+                }
+                ui.horizontal_wrapped(|ui| {
+                    self.pattern_check
+                        .show(ui, session, draft.step().kind(), &self.pattern);
+                    let usable = self.pattern_check.is_valid();
+                    let used = ui
+                        .add_enabled(usable, Button::new(messages::USE_REGEX))
+                        .clicked();
+                    if ui.button(messages::RESET_TEXT).clicked() {
+                        self.pattern = current.clone();
+                    }
+                    used.then(|| Command::EditPattern(self.pattern.clone()))
+                })
+                .inner
+            })
+            .body_returned
+            .flatten()
+    }
+
+    fn range_row(
+        &mut self,
+        ui: &mut Ui,
+        session: &ReviewSession,
+        extraction: &ValueExtraction,
+    ) -> Option<Command> {
+        ui.label(messages::RANGE)
+            .on_hover_text(messages::RANGE_HINT);
+        let command = ui
+            .horizontal(|ui| {
                 let width = Self::NUMBER_FIELD_WIDTH;
                 ui.add(TextEdit::singleline(&mut self.range_min).desired_width(width));
                 ui.label("–");
                 ui.add(TextEdit::singleline(&mut self.range_max).desired_width(width));
                 let typed = self.typed_range();
                 let set = Button::new(messages::SET);
-                if ui.add_enabled(typed.is_some(), set).clicked() {
-                    command = Some(Command::SetRange(typed));
-                }
+                let mut command = ui
+                    .add_enabled(typed.is_some(), set)
+                    .clicked()
+                    .then_some(Command::SetRange(typed));
                 if ui.button(messages::SUGGEST).clicked() {
                     self.suggest_range(session);
                 }
-                if ui
-                    .add_enabled(extraction.range.is_some(), Button::new(messages::REMOVE))
-                    .clicked()
-                {
+                let remove = Button::new(messages::REMOVE);
+                if ui.add_enabled(extraction.range.is_some(), remove).clicked() {
                     command = Some(Command::SetRange(None));
                 }
+                command
+            })
+            .inner;
+        ui.end_row();
+        command
+    }
+
+    fn on_multiple_row(ui: &mut Ui, extraction: &ValueExtraction) -> Option<Command> {
+        ui.label(messages::ON_MULTIPLE)
+            .on_hover_text(messages::ON_MULTIPLE_HINT);
+        let mut mode = extraction.on_multiple;
+        ComboBox::from_id_salt("on_multiple")
+            .selected_text(mode.label())
+            .show_ui(ui, |ui| {
+                for option in OnMultiple::ALL {
+                    ui.selectable_value(&mut mode, option, option.label());
+                }
             });
-            ui.end_row();
-            ui.label(messages::ON_MULTIPLE)
-                .on_hover_text(messages::ON_MULTIPLE_HINT);
-            let mut mode = extraction.on_multiple;
-            ComboBox::from_id_salt("on_multiple")
-                .selected_text(mode.label())
-                .show_ui(ui, |ui| {
-                    for option in OnMultiple::ALL {
-                        ui.selectable_value(&mut mode, option, option.label());
-                    }
-                });
-            if mode != extraction.on_multiple {
-                command = Some(Command::SetOnMultiple(mode));
-            }
-            ui.end_row();
-            ui.label(messages::MISSING_VALUE)
-                .on_hover_text(messages::MISSING_VALUE_HINT);
-            ui.horizontal(|ui| {
+        ui.end_row();
+        (mode != extraction.on_multiple).then_some(Command::SetOnMultiple(mode))
+    }
+
+    fn missing_value_row(&mut self, ui: &mut Ui, extraction: &ValueExtraction) -> Option<Command> {
+        ui.label(messages::MISSING_VALUE)
+            .on_hover_text(messages::MISSING_VALUE_HINT);
+        let command = ui
+            .horizontal(|ui| {
                 let field = ui.text_edit_singleline(&mut self.missing_value);
                 let changed = self.missing_value != extraction.missing_value;
                 let set = ui
                     .add_enabled(changed, Button::new(messages::SET))
                     .clicked();
-                if changed && (set || entered(&field, ui)) {
-                    command = Some(Command::SetMissingValue(self.missing_value.clone()));
-                }
-            });
-            ui.end_row();
-        });
+                (changed && (set || entered(&field, ui)))
+                    .then(|| Command::SetMissingValue(self.missing_value.clone()))
+            })
+            .inner;
+        ui.end_row();
         command
     }
 
@@ -260,7 +363,6 @@ impl ProposalEditor {
     }
 
     fn vocabulary_section(&mut self, ui: &mut Ui) -> Option<Command> {
-        ui.add_space(Self::SECTION_SPACING);
         ui.strong(messages::VOCABULARY)
             .on_hover_text(messages::VOCABULARY_HINT);
         let mut toggled = false;
@@ -273,6 +375,7 @@ impl ProposalEditor {
                 }
             }
         });
+        ui.add_space(Self::SECTION_SPACING);
         toggled.then(|| {
             let kept = self
                 .vocabulary
@@ -282,32 +385,6 @@ impl ProposalEditor {
                 .collect();
             Command::KeepValues(kept)
         })
-    }
-
-    fn results_section(ui: &mut Ui, stats: &PatternStats) {
-        ui.add_space(Self::SECTION_SPACING);
-        ui.label(format!(
-            "{}: {}",
-            messages::TOP_VALUES,
-            value_counts(&stats.top_values, Self::TOP_VALUES_SHOWN)
-        ));
-        ui.add_space(Self::SECTION_SPACING);
-        ui.strong(messages::EXAMPLES);
-        Grid::new("examples").striped(true).show(ui, |ui| {
-            for example in &stats.examples {
-                ui.label(highlighted(ui, &example.cell, &example.spans));
-                ui.strong(&example.value);
-                ui.end_row();
-            }
-        });
-        if stats.non_matching.is_empty() {
-            return;
-        }
-        ui.add_space(Self::SECTION_SPACING);
-        ui.strong(messages::NO_MATCH);
-        for cell in &stats.non_matching {
-            ui.weak(cell);
-        }
     }
 
     fn alternatives_section(ui: &mut Ui, session: &ReviewSession) -> Option<Command> {

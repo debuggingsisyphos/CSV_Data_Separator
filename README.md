@@ -129,12 +129,18 @@ press **Start review**.
 - The project is found from the folder of the CSV file upwards. Without a project the recipe is saved as a
   single file; **Create project…** sets one up so that decisions are logged.
 - An existing recipe is resumed; its column is taken from the recipe.
-- The review screen shows the current proposal with its statistics and highlighted examples, the recipe so
-  far and the leftover text on the right, and a preview table at the bottom. Type a column name and press
-  Enter (or **Accept**), or choose **Ignore as noise**, **Never propose** (hard decline), **Not now** (soft
-  decline) or **Skip**. Undo is Ctrl+Z.
-- The regex, the unless-pattern, the range, the handling of several values, the missing value and the
-  vocabulary of a category can be edited in place; a changed regex shows its statistics before you use it.
+- The review screen follows the decision from top to bottom: the current proposal with rings for its
+  coverage and uniqueness and its most frequent values, the decision bar, and in the centre a preview of
+  sample rows. In the original text the proposal's match is highlighted and underlined, and what the
+  recipe already takes is shaded; the proposed column sits next to the columns accepted so far. The recipe
+  and the leftover text (a bar for now and after accepting) are on the right.
+- Type a column name and press Enter (or **Accept**), or choose **Ignore as noise**, **Skip**, **Not now**
+  (soft decline) or **Never propose…** (hard decline, asks first). Outside a text field the keys are the
+  same as in the terminal: A accept, I ignore, S skip, D not now, X never, U undo (also Ctrl+Z).
+- **Refine proposal** (closed by default) holds the settings that fit the proposal: the vocabulary of a
+  category, the range of a number, several values, the missing value and an unless-pattern. The raw regex
+  is under **Regex (advanced)**; a changed regex shows its statistics before you use it.
+- Explanations, full paths and long cell values are shown when hovering.
 - **Apply to file…** and **Test with gold file…** do what `splitter apply` and `splitter test` do.
 - The recipe is saved after every decision. **Finish** (or closing the window) also closes the decision log.
 

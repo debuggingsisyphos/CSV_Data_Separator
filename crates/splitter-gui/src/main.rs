@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod charts;
+mod decision_bar;
 mod dialogs;
 mod messages;
 mod proposal_view;

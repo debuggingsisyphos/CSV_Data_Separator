@@ -1,12 +1,15 @@
 use crate::app::Transition;
+use crate::charts::ShareBar;
+use crate::decision_bar::DecisionBar;
 use crate::dialogs::{ApplyDialog, EvaluationDialog, ManualRuleDialog};
 use crate::messages;
-use crate::proposal_view::ProposalEditor;
+use crate::proposal_view::{ProposalEditor, ProposalSummary};
 use crate::start::OpenedCsv;
-use crate::widgets::{PreviewTable, StatusLine, entered, percent, shortened, value_counts};
+use crate::widgets::{
+    PreviewTable, StatusLine, entered, path_label, percent, shortened, value_counts,
+};
 use eframe::egui::{
-    Align, Button, CentralPanel, Context, Grid, Key, Layout, Modifiers, Panel, RichText,
-    ScrollArea, TextEdit, Ui,
+    Align, Button, CentralPanel, Context, Grid, Key, Layout, Modifiers, Panel, ScrollArea, Ui,
 };
 use splitter_core::{
     OnMultiple, Preview, ResidualHint, ResidualSummary, ReviewSession, StepKind, ValueRange,
@@ -97,7 +100,7 @@ pub struct ReviewScreen {
     opened: OpenedCsv,
     recipe_path: PathBuf,
     view: SessionView,
-    column_name: String,
+    decision_bar: DecisionBar,
     manual_rule: Option<ManualRuleDialog>,
     apply: Option<ApplyDialog>,
     evaluation: Option<EvaluationDialog>,
@@ -107,26 +110,22 @@ pub struct ReviewScreen {
 
 impl ReviewScreen {
     const RECIPE_PANEL_WIDTH: f32 = 360.0;
-    const PREVIEW_HEIGHT: f32 = 240.0;
     const STEP_PATTERN_CHARS: usize = 40;
     const LEFTOVERS_SHOWN: usize = 12;
-    const COLUMN_NAME_WIDTH: f32 = 220.0;
+    const SECTION_SPACING: f32 = 8.0;
+    const UNDO_KEY: Key = Key::U;
 
     pub fn new(session: ReviewSession, opened: OpenedCsv, recipe_path: PathBuf) -> Self {
-        let mut status = StatusLine::default();
-        if opened.workspace.project().is_none() {
-            status.info(messages::NO_DECISION_LOG);
-        }
         Self {
             view: SessionView::of(&session),
             session,
             opened,
             recipe_path,
-            column_name: String::new(),
+            decision_bar: DecisionBar::default(),
             manual_rule: None,
             apply: None,
             evaluation: None,
-            status,
+            status: StatusLine::default(),
             finish_requested: false,
         }
     }
@@ -135,21 +134,15 @@ impl ReviewScreen {
         let mut command = Panel::top("review_header")
             .show(ui, |ui| self.header(ui))
             .inner;
+        command = command.or(Panel::top("proposal")
+            .show(ui, |ui| self.proposal_panel(ui))
+            .inner);
         command = command.or(Panel::right("recipe")
             .resizable(true)
             .default_size(Self::RECIPE_PANEL_WIDTH)
             .show(ui, |ui| self.recipe_panel(ui))
             .inner);
-        Panel::bottom("preview")
-            .resizable(true)
-            .default_size(Self::PREVIEW_HEIGHT)
-            .show(ui, |ui| self.preview_panel(ui));
-        command = command.or(Panel::bottom("decisions")
-            .show(ui, |ui| self.decision_bar(ui))
-            .inner);
-        command = command.or(CentralPanel::default()
-            .show(ui, |ui| self.proposal_area(ui))
-            .inner);
+        CentralPanel::default().show(ui, |ui| self.preview_area(ui));
         command = command.or(self.dialogs(ui.ctx()));
         command = command.or(self.shortcut(ui));
         if let Some(command) = command {
@@ -201,7 +194,7 @@ impl ReviewScreen {
             Err(error) => self.status.error(error),
         }
         if self.session.decisions() != decisions_before {
-            self.column_name.clear();
+            self.decision_bar.clear();
             let saved = self.session.recipe().save(&self.recipe_path);
             self.status.report(saved);
         }
@@ -211,13 +204,21 @@ impl ReviewScreen {
     fn header(&mut self, ui: &mut Ui) -> Option<Command> {
         let mut command = None;
         ui.horizontal(|ui| {
-            ui.heading(self.session.input().file_name.as_str());
+            ui.heading(self.session.input().file_name.as_str())
+                .on_hover_text(self.opened.path.display().to_string());
             ui.label(format!(
                 "{} '{}'",
-                messages::COLUMN,
+                messages::LOWERCASE_COLUMN,
                 self.session.recipe().input.column
             ));
-            ui.weak(self.recipe_path.display().to_string());
+            ui.separator();
+            ui.weak(messages::RECIPE_FILE);
+            path_label(ui, &self.recipe_path);
+            if self.opened.workspace.project().is_none() {
+                ui.separator();
+                ui.weak(messages::WITHOUT_DECISION_LOG)
+                    .on_hover_text(messages::NO_DECISION_LOG);
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .button(messages::FINISH)
@@ -226,23 +227,37 @@ impl ReviewScreen {
                 {
                     self.finish_requested = true;
                 }
-                if ui.button(messages::TEST_GOLD).clicked() {
+                ui.separator();
+                if ui
+                    .button(messages::TEST_GOLD)
+                    .on_hover_text(messages::TEST_INTRO)
+                    .clicked()
+                {
                     let gold = self.opened.gold_file();
                     self.evaluation
                         .get_or_insert_with(|| EvaluationDialog::new(gold));
                 }
-                if ui.button(messages::APPLY).clicked() {
+                if ui
+                    .button(messages::APPLY)
+                    .on_hover_text(messages::APPLY_HINT)
+                    .clicked()
+                {
                     let opened = &self.opened;
                     let output = opened
                         .workspace
                         .default_output(self.session.recipe(), &opened.source);
                     self.apply.get_or_insert_with(|| ApplyDialog::new(&output));
                 }
-                if ui.button(messages::MANUAL_RULE).clicked() {
+                if ui
+                    .button(messages::MANUAL_RULE)
+                    .on_hover_text(messages::MANUAL_RULE_HINT)
+                    .clicked()
+                {
                     self.manual_rule
                         .get_or_insert_with(ManualRuleDialog::default);
                 }
-                let undo = Button::new(messages::UNDO);
+                ui.separator();
+                let undo = Button::new(messages::UNDO).shortcut_text(Self::UNDO_KEY.name());
                 if ui
                     .add_enabled(self.session.can_undo(), undo)
                     .on_hover_text(messages::UNDO_HINT)
@@ -254,6 +269,24 @@ impl ReviewScreen {
         });
         self.status.show(ui);
         command
+    }
+
+    fn proposal_panel(&mut self, ui: &mut Ui) -> Option<Command> {
+        ui.add_space(Self::SECTION_SPACING);
+        let (Some(draft), Some(editor)) = (self.session.current(), &mut self.view.editor) else {
+            ui.heading(messages::NO_MORE_PROPOSALS);
+            ui.label(messages::NO_MORE_PROPOSALS_HINT);
+            ui.add_space(Self::SECTION_SPACING);
+            return None;
+        };
+        ProposalSummary {
+            session: &self.session,
+            draft,
+        }
+        .show(ui);
+        ui.add_space(Self::SECTION_SPACING);
+        let command = self.decision_bar.show(ui);
+        command.or(editor.show(ui, &self.session))
     }
 
     fn recipe_panel(&mut self, ui: &mut Ui) -> Option<Command> {
@@ -269,9 +302,8 @@ impl ReviewScreen {
     fn steps_section(&self, ui: &mut Ui) {
         let recipe = self.session.recipe();
         ui.heading(messages::RECIPE);
-        ui.label(format!(
-            "{} · {} {} · {} {}",
-            recipe.name,
+        ui.weak(format!(
+            "{} {} · {} {}",
             recipe.steps.len(),
             messages::STEPS,
             self.session.decisions(),
@@ -283,8 +315,8 @@ impl ReviewScreen {
         }
         Grid::new("recipe_steps").striped(true).show(ui, |ui| {
             for (_, step) in recipe.ordered_steps() {
-                ui.strong(step.output_column().unwrap_or(messages::NOISE));
-                ui.weak(step.kind().label());
+                ui.strong(step.output_column().unwrap_or(messages::NOISE))
+                    .on_hover_text(step.kind().label());
                 let pattern = step.rule().describe();
                 ui.monospace(shortened(&pattern, Self::STEP_PATTERN_CHARS))
                     .on_hover_text(pattern);
@@ -295,36 +327,42 @@ impl ReviewScreen {
 
     fn residual_section(&mut self, ui: &mut Ui) -> Option<Command> {
         let view = &mut self.view;
+        let now = view.residual.non_empty_share;
         ui.heading(messages::RESIDUAL);
-        let mut share = format!(
-            "{} {}",
-            percent(view.residual.non_empty_share),
-            messages::OF_ROWS_NON_EMPTY
-        );
-        if let Some(if_accepted) = view.residual_if_accepted {
-            share.push_str(&format!(
-                ", {} {}",
-                percent(if_accepted),
-                messages::IF_ACCEPTED
-            ));
-        }
-        ui.label(share);
+        let (bar, share) = match view.residual_if_accepted {
+            Some(if_accepted) => (
+                ShareBar::new(if_accepted).after(now),
+                format!(
+                    "{} {}, {} {}",
+                    percent(now),
+                    messages::NOW,
+                    percent(if_accepted),
+                    messages::IF_ACCEPTED
+                ),
+            ),
+            None => (ShareBar::new(now), percent(now)),
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.add(bar).on_hover_text(messages::RESIDUAL_BAR_HINT);
+            ui.label(share);
+        });
         ui.label(format!(
             "{}: {}",
             messages::LEFTOVERS,
             value_counts(&view.residual.top_tokens, Self::LEFTOVERS_SHOWN)
         ));
         if let Some(hint) = &view.hint {
-            let text = format!(
-                "{} ({} {}, {} \"{}\")",
-                messages::HINT_RESIDUAL,
+            let details = format!(
+                "{} {}, {} \"{}\"",
                 percent(hint.non_empty_share),
                 messages::OF_ROWS,
                 messages::FOR_EXAMPLE,
                 hint.examples.join("\", \"")
             );
-            ui.colored_label(ui.visuals().warn_fg_color, text);
+            ui.colored_label(ui.visuals().warn_fg_color, messages::HINT_RESIDUAL)
+                .on_hover_text(details);
         }
+        ui.add_space(Self::SECTION_SPACING);
         ui.label(messages::RESIDUAL_COLUMN)
             .on_hover_text(messages::RESIDUAL_COLUMN_HINT);
         ui.horizontal(|ui| {
@@ -335,72 +373,26 @@ impl ReviewScreen {
         .inner
     }
 
-    fn preview_panel(&self, ui: &mut Ui) {
-        ui.strong(messages::PREVIEW);
-        match &self.view.preview {
-            Some(preview) => PreviewTable(preview).show(ui),
-            None => {
-                ui.weak(messages::NO_PREVIEW);
-            }
+    fn preview_area(&self, ui: &mut Ui) {
+        let Some(preview) = &self.view.preview else {
+            ui.weak(messages::NO_PREVIEW);
+            return;
+        };
+        ui.horizontal(|ui| {
+            ui.strong(messages::PREVIEW);
+            ui.weak(format!("{} {}", preview.rows.len(), messages::SAMPLE_ROWS))
+                .on_hover_text(messages::PREVIEW_HINT);
+        });
+        let proposed_column = self.session.current().map(|_| {
+            self.decision_bar
+                .column_name()
+                .unwrap_or(messages::PROPOSED)
+        });
+        PreviewTable {
+            preview,
+            proposed_column,
         }
-    }
-
-    fn decision_bar(&mut self, ui: &mut Ui) -> Option<Command> {
-        let has_proposal = self.session.current().is_some();
-        ui.add_enabled_ui(has_proposal, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(messages::COLUMN_NAME);
-                let field = ui.add(
-                    TextEdit::singleline(&mut self.column_name)
-                        .hint_text(messages::COLUMN_NAME_HINT)
-                        .desired_width(Self::COLUMN_NAME_WIDTH),
-                );
-                let named = !self.column_name.trim().is_empty();
-                let accept = ui
-                    .add_enabled(named, Button::new(RichText::new(messages::ACCEPT).strong()))
-                    .on_hover_text(messages::ACCEPT_HINT)
-                    .clicked();
-                let mut decision = (accept || (named && entered(&field, ui)))
-                    .then(|| Command::Accept(self.column_name.clone()));
-                ui.separator();
-                let alternatives = [
-                    (messages::IGNORE, messages::IGNORE_HINT, Command::Ignore),
-                    (
-                        messages::HARD_DECLINE,
-                        messages::HARD_DECLINE_HINT,
-                        Command::HardDecline,
-                    ),
-                    (
-                        messages::SOFT_DECLINE,
-                        messages::SOFT_DECLINE_HINT,
-                        Command::SoftDecline,
-                    ),
-                    (messages::SKIP, messages::SKIP_HINT, Command::Skip),
-                ];
-                for (label, hint, command) in alternatives {
-                    if ui.button(label).on_hover_text(hint).clicked() {
-                        decision = Some(command);
-                    }
-                }
-                decision
-            })
-            .inner
-        })
-        .inner
-    }
-
-    fn proposal_area(&mut self, ui: &mut Ui) -> Option<Command> {
-        ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| match &mut self.view.editor {
-                Some(editor) => editor.show(ui, &self.session),
-                None => {
-                    ui.heading(messages::NO_MORE_PROPOSALS);
-                    ui.label(messages::NO_MORE_PROPOSALS_HINT);
-                    None
-                }
-            })
-            .inner
+        .show(ui);
     }
 
     fn dialogs(&mut self, context: &Context) -> Option<Command> {
@@ -417,12 +409,28 @@ impl ReviewScreen {
             .as_mut()
             .and_then(|dialog| dialog.show(context, &self.session));
         self.manual_rule.take_if(|dialog| !dialog.is_open());
-        command
+        command.or(self.decision_bar.confirmation(context))
     }
 
-    fn shortcut(&self, ui: &mut Ui) -> Option<Command> {
-        let typing = ui.ctx().egui_wants_keyboard_input();
-        let undo = !typing && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Z));
-        (undo && self.session.can_undo()).then_some(Command::Undo)
+    fn dialog_open(&self) -> bool {
+        self.manual_rule.is_some()
+            || self.apply.is_some()
+            || self.evaluation.is_some()
+            || self.decision_bar.is_confirming()
+    }
+
+    fn shortcut(&mut self, ui: &mut Ui) -> Option<Command> {
+        if ui.ctx().egui_wants_keyboard_input() || self.dialog_open() {
+            return None;
+        }
+        let undo = ui.input_mut(|input| {
+            input.consume_key(Modifiers::COMMAND, Key::Z)
+                || input.consume_key(Modifiers::NONE, Self::UNDO_KEY)
+        });
+        if undo {
+            return self.session.can_undo().then_some(Command::Undo);
+        }
+        self.session.current()?;
+        self.decision_bar.shortcut(ui)
     }
 }

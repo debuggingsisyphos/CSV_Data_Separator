@@ -1,8 +1,9 @@
+use crate::charts::{ShareBar, ShareRing};
 use crate::messages;
 use crate::proposal_view::PatternCheck;
 use crate::review::Command;
 use crate::start::OpenedCsv;
-use crate::widgets::{FileChoice, StatusLine, percent};
+use crate::widgets::{FileChoice, StatusLine, path_label, percent};
 use eframe::egui::{
     Button, ComboBox, Context, DragValue, Grid, RichText, ScrollArea, TextEdit, TextStyle, Ui,
     Window,
@@ -15,6 +16,13 @@ use std::path::{Path, PathBuf};
 
 const DIALOG_WIDTH: f32 = 640.0;
 const RESULT_HEIGHT: f32 = 320.0;
+
+fn share_cell(ui: &mut Ui, share: f64) {
+    ui.horizontal(|ui| {
+        ui.add(ShareBar::new(share));
+        ui.label(percent(share));
+    });
+}
 
 pub struct ManualRuleDialog {
     open: bool,
@@ -129,11 +137,10 @@ impl ApplyDialog {
     }
 
     fn contents(&mut self, ui: &mut Ui, opened: &OpenedCsv, recipe: &Recipe) {
-        ui.label(format!(
-            "{} {}",
-            messages::APPLY_INTRO,
-            opened.path.display()
-        ));
+        ui.horizontal(|ui| {
+            ui.label(messages::APPLY_INTRO);
+            path_label(ui, &opened.path);
+        });
         Grid::new("apply_form").num_columns(2).show(ui, |ui| {
             ui.label(messages::OUTPUT_FILE);
             FileChoice::SaveCsv.field(ui, &mut self.output);
@@ -171,18 +178,18 @@ impl ApplyDialog {
     fn show_report(ui: &mut Ui, applied: &AppliedFile) {
         let report = &applied.report;
         ui.separator();
-        ui.label(format!(
-            "{} {} {} {}",
-            report.rows,
-            messages::ROWS,
-            messages::WRITTEN_TO,
-            applied.output.display()
-        ));
-        ui.weak(format!(
-            "{} {}",
-            messages::REPORT,
-            Workspace::report_path(&applied.output).display()
-        ));
+        ui.horizontal(|ui| {
+            ui.label(format!(
+                "{} {} {}",
+                report.rows,
+                messages::ROWS,
+                messages::WRITTEN_TO
+            ));
+            path_label(ui, &applied.output);
+            ui.separator();
+            ui.weak(messages::REPORT);
+            path_label(ui, &Workspace::report_path(&applied.output));
+        });
         ScrollArea::vertical()
             .max_height(RESULT_HEIGHT)
             .show(ui, |ui| {
@@ -200,7 +207,7 @@ impl ApplyDialog {
                             .map(|(status, tally)| format!("{} {}", tally.rows, status.label()))
                             .collect();
                         ui.label(&step.column);
-                        ui.label(percent(step.coverage));
+                        share_cell(ui, step.coverage);
                         ui.label(step.rows_with(FieldStatus::NotMentioned).to_string());
                         ui.colored_label(ui.visuals().warn_fg_color, problems.join(", "));
                         ui.end_row();
@@ -256,9 +263,9 @@ impl EvaluationDialog {
     }
 
     fn contents(&mut self, ui: &mut Ui, workspace: &Workspace, recipe: &Recipe) {
-        ui.label(messages::TEST_INTRO);
         Grid::new("test_form").num_columns(2).show(ui, |ui| {
-            ui.label(messages::GOLD_FILE);
+            ui.label(messages::GOLD_FILE)
+                .on_hover_text(messages::TEST_INTRO);
             FileChoice::OpenCsv.field(ui, &mut self.gold);
             ui.end_row();
             ui.label(messages::MIN_ROW_ACCURACY);
@@ -296,7 +303,7 @@ impl EvaluationDialog {
         Grid::new("column_accuracy").striped(true).show(ui, |ui| {
             for column in &report.columns {
                 ui.label(&column.column);
-                ui.label(percent(column.accuracy));
+                share_cell(ui, column.accuracy);
                 if !column.produced {
                     ui.colored_label(ui.visuals().warn_fg_color, messages::NOT_PRODUCED);
                 }
@@ -304,20 +311,16 @@ impl EvaluationDialog {
             }
         });
         let minimum = self.min_row_accuracy / Self::PERCENT;
-        let summary = format!(
-            "{}: {} ({} {})",
-            messages::ROW_ACCURACY,
-            percent(report.row_accuracy),
-            messages::MINIMUM,
-            percent(minimum)
-        );
-        let summary = if report.meets(minimum) {
-            RichText::new(format!("{summary}: {}", messages::PASSED)).strong()
+        let verdict = if report.meets(minimum) {
+            RichText::new(messages::PASSED).strong()
         } else {
-            RichText::new(format!("{summary}: {}", messages::FAILED))
-                .color(ui.visuals().error_fg_color)
+            RichText::new(messages::FAILED).color(ui.visuals().error_fg_color)
         };
-        ui.label(summary);
+        ui.horizontal(|ui| {
+            ShareRing::labelled(ui, report.row_accuracy, messages::ROW_ACCURACY);
+            ui.weak(format!("({} {})", messages::MINIMUM, percent(minimum)));
+            ui.label(verdict);
+        });
         if report.mismatches.is_empty() {
             return;
         }

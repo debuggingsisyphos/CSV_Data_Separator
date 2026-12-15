@@ -1,7 +1,8 @@
 use crate::app::Transition;
+use crate::charts::ShareRing;
 use crate::messages;
 use crate::review::{FinishedReview, ReviewScreen};
-use crate::widgets::{FileChoice, StatusLine, VALUE_SEPARATOR, percent};
+use crate::widgets::{FileChoice, StatusLine, VALUE_SEPARATOR, path_label, percent};
 use eframe::egui::{Button, CentralPanel, ComboBox, Grid, RichText, ScrollArea, TextEdit, Ui};
 use splitter_core::project::Project;
 use splitter_core::{
@@ -66,6 +67,15 @@ impl OpenedCsv {
             .to_vec())
     }
 
+    fn filled_share(&self, column: &str) -> f64 {
+        self.profile
+            .columns
+            .iter()
+            .find(|profile| profile.name == column)
+            .map(|profile| self.profile.filled_share(profile))
+            .unwrap_or_default()
+    }
+
     fn create_project(&mut self, folder: &Path) -> anyhow::Result<()> {
         self.workspace = Workspace::of_project(Project::init(folder)?);
         Ok(())
@@ -116,6 +126,7 @@ impl RecipeCheck {
 
 struct ColumnPreview {
     column: String,
+    filled: f64,
     values: Vec<String>,
 }
 
@@ -233,16 +244,14 @@ impl StartScreen {
         ui.label(messages::PROJECT);
         match opened.workspace.project() {
             Some(project) => {
-                ui.label(format!(
-                    "{}  ({})",
-                    project.config().name,
-                    project.root().display()
-                ));
+                ui.label(&project.config().name)
+                    .on_hover_text(project.root().display().to_string());
             }
             None => {
                 let create = ui
-                    .vertical(|ui| {
-                        ui.label(messages::NO_PROJECT);
+                    .horizontal(|ui| {
+                        ui.label(messages::NO_PROJECT)
+                            .on_hover_text(messages::NO_PROJECT_HINT);
                         ui.button(messages::CREATE_PROJECT)
                             .on_hover_text(messages::CREATE_PROJECT_HINT)
                             .clicked()
@@ -273,7 +282,7 @@ impl StartScreen {
                         .desired_width(Self::NAME_FIELD_WIDTH),
                 );
                 if let Some(check) = &self.recipe_check {
-                    ui.weak(check.path.display().to_string());
+                    path_label(ui, &check.path);
                 }
             });
         } else {
@@ -350,7 +359,11 @@ impl StartScreen {
             return;
         };
         ui.add_space(Self::FORM_SPACING[1]);
-        ui.strong(format!("{} '{}'", messages::SAMPLE_VALUES, preview.column));
+        ui.horizontal(|ui| {
+            ui.strong(format!("{} '{}'", messages::SAMPLE_VALUES, preview.column));
+            ui.separator();
+            ShareRing::labelled(ui, preview.filled, messages::FILLED);
+        });
         for value in &preview.values {
             ui.monospace(value);
         }
@@ -413,10 +426,12 @@ impl StartScreen {
             return;
         };
         let values = opened.sample_values(&column, Self::SAMPLE_VALUES_SHOWN);
-        self.column_preview = self
-            .status
-            .report(values)
-            .map(|values| ColumnPreview { column, values });
+        let filled = opened.filled_share(&column);
+        self.column_preview = self.status.report(values).map(|values| ColumnPreview {
+            column,
+            filled,
+            values,
+        });
     }
 
     fn can_start(&self) -> bool {

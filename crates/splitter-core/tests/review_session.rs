@@ -2,7 +2,7 @@ mod support;
 
 use splitter_core::{
     ColumnSample, CsvSource, DecisionLog, DialectOverrides, GoldStandard, InputSettings,
-    OnMultiple, ProjectConfig, ProposalId, Recipe, ReviewSession, SessionInput, StepKind,
+    OnMultiple, ProjectConfig, ProposalId, Recipe, ReviewSession, SessionInput, Span, StepKind,
     ValuePrivacy, ValueRange,
 };
 use std::path::Path;
@@ -464,4 +464,24 @@ fn decision_log_can_leave_out_cell_values() {
     session.finish().unwrap();
     let text = std::fs::read_to_string(log_path).unwrap();
     assert!(!text.contains("examples") && !text.contains("top_values"));
+}
+
+#[test]
+fn preview_marks_what_the_recipe_and_the_proposal_take() {
+    let input = DemoInput::load(PROCESSORS);
+    let mut session = input.review(input.new_recipe());
+    accept(&mut session, "[number] C", "Kerne");
+    advance_to(&mut session, "[number] T");
+    let preview = session.preview(1).unwrap();
+    let row = &preview.rows[0];
+    let marked = |spans: &[Span]| -> Vec<String> {
+        spans
+            .iter()
+            .map(|span| row.original[span.clone()].to_string())
+            .collect()
+    };
+    assert!(row.original.contains("4C/8T"), "{}", row.original);
+    assert_eq!(marked(&row.recipe_spans), ["4C"]);
+    assert_eq!(marked(&row.proposal_spans), ["8T"]);
+    assert_eq!(row.proposed.as_deref(), Some("8"));
 }
