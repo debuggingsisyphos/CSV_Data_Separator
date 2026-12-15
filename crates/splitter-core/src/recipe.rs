@@ -158,6 +158,15 @@ impl Recipe {
         id
     }
 
+    pub fn remove_step(&mut self, id: &StepId) -> Result<Step> {
+        let step = self
+            .steps
+            .remove(id)
+            .ok_or_else(|| SplitterError::decision(format!("the recipe has no step '{id}'")))?;
+        self.order.retain(|ordered| ordered != id);
+        Ok(step)
+    }
+
     pub fn output_columns(&self) -> Vec<&str> {
         self.ordered_steps()
             .filter_map(|(_, step)| step.output_column())

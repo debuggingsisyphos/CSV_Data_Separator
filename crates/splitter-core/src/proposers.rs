@@ -1,7 +1,7 @@
 use crate::project::ProposalSettings;
 use crate::proposal::{AnalyzedSample, AnalyzedToken, Candidate};
 use crate::rule::RuleDefinition;
-use crate::shape::{Shape, ShapeElement, Spellings};
+use crate::shape::{NAME_SEPARATOR, Shape, ShapeElement, Spellings};
 use crate::step::ProposalKind;
 use crate::text::{Span, SpanRelations};
 use std::cell::OnceCell;
@@ -199,26 +199,34 @@ impl ShapeProposer {
             rule: RuleDefinition::pattern(RuleDefinition::token_pattern(&shape.regex_body())),
             proposer: Self::NAME,
             display: shape.display(),
+            suggested_name: shape.unit_name(),
         }
     }
 
     fn refined_candidate(shape: &Shape, neighbor: &Neighbor) -> Candidate {
         let body = shape.regex_body();
-        let (pattern, display) = match neighbor {
+        let (pattern, display, word) = match neighbor {
             Neighbor::Preceding(word) => (
                 format!("{}{CONTEXT_GAP_PATTERN}{body}", regex::escape(word)),
                 format!("{word} + {}", shape.display()),
+                word,
             ),
             Neighbor::Following(word) => (
                 format!("{body}{CONTEXT_GAP_PATTERN}{}", regex::escape(word)),
                 format!("{} + {word}", shape.display()),
+                word,
             ),
+        };
+        let suggested_name = match shape.unit_name() {
+            Some(unit) => format!("{word}{NAME_SEPARATOR}{unit}"),
+            None => word.to_string(),
         };
         Candidate {
             kind: ProposalKind::Value,
             rule: RuleDefinition::pattern(RuleDefinition::token_pattern(&pattern)),
             proposer: Self::NAME,
             display,
+            suggested_name: Some(suggested_name),
         }
     }
 }
@@ -342,6 +350,7 @@ impl Proposer for LiteralProposer {
                     kind: ProposalKind::Flag,
                     rule: RuleDefinition::pattern(RuleDefinition::literal_token_pattern(&spelling)),
                     proposer: Self::NAME,
+                    suggested_name: Some(spelling.clone()),
                     display: spelling,
                 }
             })
@@ -429,6 +438,7 @@ impl Proposer for CategoryProposer {
                     display: values.join(VALUE_SEPARATOR),
                     rule: RuleDefinition::vocabulary(values),
                     proposer: Self::NAME,
+                    suggested_name: None,
                 }
             })
             .collect()

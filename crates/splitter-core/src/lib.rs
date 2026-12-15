@@ -42,14 +42,16 @@ pub use proposal::{
 pub use proposers::{ProposalContext, Proposer};
 pub use recipe::{DeclinedProposal, InputSettings, OutputSettings, Placement, Recipe};
 pub use rule::{RuleDefinition, RuleMatch};
-pub use session::{ReviewSession, SessionInput};
+pub use session::{ReviewSession, SessionDecline, SessionInput, SplitProgress};
 pub use split::{CompiledRecipe, FieldOutcome, FieldStatus, Residual, SplitRow};
 pub use step::{
     CreationStats, FlagExtraction, NoiseRemoval, OnMultiple, Origin, ProposalKind, Provenance,
     Step, StepKind, ValueExtraction, ValueRange,
 };
 pub use text::{Span, TextSignature, Token, Tokenizer};
-pub use working_sample::{Preview, PreviewRow, ResidualHint, ResidualSummary, WorkingSample};
+pub use working_sample::{
+    Preview, PreviewRow, PreviewRows, ResidualHint, ResidualSummary, WorkingSample,
+};
 pub use workspace::Workspace;
 
 pub(crate) fn share(part: usize, total: usize) -> f64 {

@@ -42,9 +42,7 @@ pub const UNDO: &str = "Undo";
 pub const UNDO_HINT: &str = "Undo the last decision (U or Ctrl+Z)";
 pub const MANUAL_RULE: &str = "Manual rule…";
 pub const MANUAL_RULE_HINT: &str = "Add a column from your own regular expression";
-pub const APPLY: &str = "Apply to file…";
 pub const APPLY_HINT: &str = "Split every row of the CSV with the recipe and write a new file";
-pub const TEST_GOLD: &str = "Test with gold file…";
 pub const FINISH: &str = "Finish";
 pub const FINISH_HINT: &str = "Save the recipe, close the decision log and go back to the start";
 pub const RECIPE_SAVED: &str = "Recipe saved to";
@@ -55,19 +53,14 @@ pub const NO_STEPS: &str = "No steps yet. Accept a proposal to add one.";
 pub const NOISE: &str = "(noise)";
 pub const RESIDUAL: &str = "Leftover text";
 pub const OF_ROWS: &str = "of rows";
-pub const NOW: &str = "now";
 pub const IF_ACCEPTED: &str = "if accepted";
-pub const RESIDUAL_BAR_HINT: &str =
-    "Share of rows that still have leftover text: light now, dark after accepting the proposal";
 pub const LEFTOVERS: &str = "Most frequent leftovers";
-pub const HINT_RESIDUAL: &str = "Looks like one field of its own: name the leftover column";
 pub const FOR_EXAMPLE: &str = "e.g.";
 pub const RESIDUAL_COLUMN: &str = "Column for the leftover text";
 pub const RESIDUAL_COLUMN_HINT: &str =
     "The leftover text is written to this column; name it after the field it holds";
 pub const RENAME: &str = "Rename";
 pub const PREVIEW: &str = "Preview";
-pub const SAMPLE_ROWS: &str = "sample rows";
 pub const PREVIEW_HINT: &str =
     "Evenly spaced rows of the column, split by the recipe and the current proposal";
 pub const NO_PREVIEW: &str = "No preview available.";
@@ -168,3 +161,49 @@ pub const MISMATCHES: &str = "Mismatches";
 pub const LINE: &str = "Line";
 pub const EXPECTED: &str = "Expected";
 pub const ACTUAL: &str = "Got";
+
+pub const REVIEW_TAB: &str = "Review";
+pub const REVIEW_TAB_HINT: &str = "Work through the suggestions and build the recipe";
+pub const TEST_TAB: &str = "Test";
+pub const APPLY_TAB: &str = "Apply";
+
+pub const PROGRESS: &str = "Progress";
+pub const IN_COLUMNS: &str = "of the text is in columns";
+pub const PROGRESS_HINT: &str = "Share of letters and digits taken by the recipe, \
+counted over the sample; light: after accepting the current suggestion. \
+Naming the leftover column counts as the rest.";
+pub const TO_DO: &str = "To do";
+pub const WEAKER: &str = "weaker suggestions";
+pub const NEW: &str = "new";
+pub const NEW_HINT: &str = "Found after your last decision";
+pub const NAME_LEFTOVER_TASK: &str = "Name the leftover column";
+pub const DONE: &str = "Done";
+pub const STEP_DETAILS_HINT: &str = "Show the rule and remove the step";
+pub const REMOVE_STEP: &str = "Remove from recipe";
+pub const REMOVE_STEP_HINT: &str =
+    "The text this step takes goes back to the suggestions (undo with U)";
+pub const NEVER: &str = "never";
+pub const NOT_NOW: &str = "not now";
+pub const VALUE_STEP: &str = "value";
+pub const FLAG_STEP: &str = "yes/no";
+pub const NOISE_STEP: &str = "noise";
+
+pub const SPREAD_ROWS: &str = "Spread over the sample";
+pub const ROWS_WITHOUT_MATCH: &str = "Without a match";
+pub const ROWS_NEEDING_ATTENTION: &str = "Needing attention";
+pub const NO_ROWS_SELECTED: &str = "No sample rows fall into this group.";
+
+pub const ADDED_COLUMN: &str = "Added column";
+pub const ADDED_NOISE_RULE: &str = "Added a rule for noise";
+pub const IGNORED_AS_NOISE: &str = "ignored as noise";
+pub const DECLINED_FOR_NOW: &str = "declined for this session";
+pub const DECLINED_FOR_GOOD: &str = "will not be proposed again";
+pub const RESIDUAL_RENAMED: &str = "Leftover column named";
+pub const REMOVED_STEP: &str = "Removed";
+pub const UNDONE: &str = "Undone";
+
+pub const CSV_STEP: &str = "Choose the CSV file";
+pub const RECIPE_STEP: &str = "Choose or start a recipe";
+pub const COLUMN_STEP: &str = "Choose the column to split";
+pub const START_NEEDS: &str = "Open a CSV file and choose the column to split first";
+pub const FROM_RECIPE: &str = "(from the recipe)";

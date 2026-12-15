@@ -1,13 +1,14 @@
 #![windows_subsystem = "windows"]
 
 mod app;
-mod charts;
 mod decision_bar;
-mod dialogs;
+mod graphics;
 mod messages;
+mod pages;
 mod proposal_view;
 mod review;
 mod start;
+mod todo_list;
 mod widgets;
 
 use app::SplitterApp;
@@ -18,6 +19,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         messages::WINDOW_TITLE,
         SplitterApp::window_options(),
-        Box::new(|_| Ok(Box::new(SplitterApp::new(csv)))),
+        Box::new(|creation| Ok(Box::new(SplitterApp::new(&creation.egui_ctx, csv)))),
     )
 }

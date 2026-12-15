@@ -4,7 +4,7 @@ use crate::proposal::{
     AnalyzedSample, PatternStats, Proposal, ProposalEngine, RowSpans, RowTally, ValueCount,
 };
 use crate::recipe::Recipe;
-use crate::split::{CompiledRecipe, CompiledStep, Residual};
+use crate::split::{CompiledRecipe, CompiledStep, Residual, StepExtraction};
 use crate::step::Step;
 use crate::text::Span;
 use std::collections::{BTreeMap, BTreeSet};
@@ -103,11 +103,38 @@ impl WorkingSample {
         crate::share(non_empty, self.rows())
     }
 
-    pub(crate) fn non_empty_residual_share_with(&self, additional: &RowSpans) -> f64 {
+    fn spans_by_row(spans: &RowSpans) -> BTreeMap<usize, Vec<Span>> {
         let mut spans_by_row: BTreeMap<usize, Vec<Span>> = BTreeMap::new();
-        for (row, span) in additional {
+        for (row, span) in spans {
             spans_by_row.entry(*row).or_default().push(span.clone());
         }
+        spans_by_row
+    }
+
+    pub(crate) fn split_share(&self, additional: &RowSpans) -> f64 {
+        let spans_by_row = Self::spans_by_row(additional);
+        let mut covered = 0;
+        let mut total = 0;
+        for (row, cell) in self.cells().iter().enumerate() {
+            let spans: Vec<&Span> = self.covered[row]
+                .iter()
+                .chain(spans_by_row.get(&row).into_iter().flatten())
+                .collect();
+            for (index, character) in cell.char_indices() {
+                if !character.is_alphanumeric() {
+                    continue;
+                }
+                total += 1;
+                if spans.iter().any(|span| span.contains(&index)) {
+                    covered += 1;
+                }
+            }
+        }
+        crate::share(covered, total)
+    }
+
+    pub(crate) fn non_empty_residual_share_with(&self, additional: &RowSpans) -> f64 {
+        let spans_by_row = Self::spans_by_row(additional);
         let non_empty = (0..self.rows())
             .filter(|row| match spans_by_row.get(row) {
                 None => !self.residuals[*row].is_empty(),
@@ -126,17 +153,39 @@ impl WorkingSample {
         ResidualHint::assess(&self.residuals)
     }
 
-    pub(crate) fn preview(&self, proposed: Option<&Step>, rows: usize) -> Result<Preview> {
+    pub(crate) fn preview(
+        &self,
+        proposed: Option<&Step>,
+        rows: usize,
+        selection: PreviewRows,
+    ) -> Result<Preview> {
         let proposed = proposed
             .map(|step| CompiledStep::new(step, self.engine.base_dir()))
             .transpose()?;
-        let shown = rows.min(self.rows());
-        let preview_rows = (0..shown)
-            .map(|position| position * self.rows() / shown)
-            .map(|row| {
+        let extract = |row: usize| {
+            proposed
+                .as_ref()
+                .map(|step| step.extract(&self.cells()[row]))
+        };
+        let chosen: Vec<(usize, Option<StepExtraction>)> = match selection {
+            PreviewRows::Spread => {
+                let shown = rows.min(self.rows());
+                (0..shown)
+                    .map(|position| position * self.rows() / shown)
+                    .map(|row| (row, extract(row)))
+                    .collect()
+            }
+            PreviewRows::WithoutMatch | PreviewRows::NeedingAttention => (0..self.rows())
+                .map(|row| (row, extract(row)))
+                .filter(|(_, extraction)| selection.selects(extraction.as_ref()))
+                .take(rows)
+                .collect(),
+        };
+        let preview_rows = chosen
+            .into_iter()
+            .map(|(row, extraction)| {
                 let cell = &self.cells()[row];
                 let split = self.compiled.split(cell);
-                let extraction = proposed.as_ref().map(|step| step.extract(cell));
                 PreviewRow {
                     original: cell.clone(),
                     recipe_spans: self.covered[row].clone(),
@@ -216,6 +265,37 @@ impl ResidualHint {
             && hint.contiguous_share >= Self::MIN_CONTIGUOUS_SHARE
             && hint.dominant_share <= Self::MAX_DOMINANT_SHARE;
         looks_like_one_field.then_some(hint)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PreviewRows {
+    #[default]
+    Spread,
+    WithoutMatch,
+    NeedingAttention,
+}
+
+impl PreviewRows {
+    pub const ALL: [Self; 3] = [Self::Spread, Self::WithoutMatch, Self::NeedingAttention];
+
+    fn selects(self, extraction: Option<&StepExtraction>) -> bool {
+        let Some(extraction) = extraction else {
+            return false;
+        };
+        match self {
+            Self::Spread => true,
+            Self::WithoutMatch => {
+                extraction.matches.is_empty() && extraction.rejected_by_range.is_empty()
+            }
+            Self::NeedingAttention => {
+                !extraction.rejected_by_range.is_empty()
+                    || extraction
+                        .field
+                        .as_ref()
+                        .is_some_and(|field| field.status.needs_attention())
+            }
+        }
     }
 }
 

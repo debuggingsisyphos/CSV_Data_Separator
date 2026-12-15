@@ -2,8 +2,8 @@ mod support;
 
 use splitter_core::{
     ColumnSample, CsvSource, DecisionLog, DialectOverrides, GoldStandard, InputSettings,
-    OnMultiple, ProjectConfig, ProposalId, Recipe, ReviewSession, SessionInput, Span, StepKind,
-    ValuePrivacy, ValueRange,
+    OnMultiple, PreviewRows, ProjectConfig, ProposalId, Recipe, ReviewSession, SessionInput, Span,
+    StepKind, ValuePrivacy, ValueRange,
 };
 use std::path::Path;
 use support::{SEMICOLON, demo_path};
@@ -472,7 +472,7 @@ fn preview_marks_what_the_recipe_and_the_proposal_take() {
     let mut session = input.review(input.new_recipe());
     accept(&mut session, "[number] C", "Kerne");
     advance_to(&mut session, "[number] T");
-    let preview = session.preview(1).unwrap();
+    let preview = session.preview(1, PreviewRows::Spread).unwrap();
     let row = &preview.rows[0];
     let marked = |spans: &[Span]| -> Vec<String> {
         spans
@@ -484,4 +484,102 @@ fn preview_marks_what_the_recipe_and_the_proposal_take() {
     assert_eq!(marked(&row.recipe_spans), ["4C"]);
     assert_eq!(marked(&row.proposal_spans), ["8T"]);
     assert_eq!(row.proposed.as_deref(), Some("8"));
+}
+
+#[test]
+fn proposals_suggest_a_column_name_from_their_unit_or_word() {
+    let input = DemoInput::load(PROCESSORS);
+    let mut session = input.review(input.new_recipe());
+    advance_to(&mut session, "[number] GHz");
+    let suggested = |session: &ReviewSession| {
+        session
+            .current()
+            .and_then(|draft| draft.proposal().candidate.suggested_name.clone())
+    };
+    assert_eq!(suggested(&session).as_deref(), Some("GHz"));
+    advance_to(&mut session, "boxed | tray");
+    assert_eq!(suggested(&session), None);
+}
+
+#[test]
+fn any_open_proposal_can_be_taken_out_of_order() {
+    let input = DemoInput::load(PROCESSORS);
+    let mut session = input.review(input.new_recipe());
+    let last = session
+        .open_proposals()
+        .last()
+        .expect("proposals are open")
+        .clone();
+    session.focus(&last.id).unwrap();
+    assert_eq!(current_id(&session), last.id);
+    assert_eq!(session.decisions(), 0, "choosing an item is not a decision");
+}
+
+#[test]
+fn a_step_can_be_removed_and_the_removal_undone() {
+    let input = DemoInput::load(PROCESSORS);
+    let mut session = input.review(input.new_recipe());
+    accept(&mut session, "[number] C", "Kerne");
+    let (step_id, _) = session.recipe().ordered_steps().next().unwrap();
+    let step_id = step_id.clone();
+    session.remove_step(&step_id).unwrap();
+    assert!(session.recipe().steps.is_empty());
+    assert!(session.remove_step(&step_id).is_err());
+    session.undo().unwrap();
+    assert_eq!(session.recipe().output_columns(), ["Kerne"]);
+}
+
+#[test]
+fn split_progress_grows_with_every_accepted_column() {
+    let input = DemoInput::load(PROCESSORS);
+    let mut session = input.review(input.new_recipe());
+    let before = session.split_progress();
+    assert_eq!(before.share, 0.0);
+    advance_to(&mut session, "[number] C");
+    let expected = session.split_progress().if_accepted.unwrap();
+    session.accept("Kerne").unwrap();
+    let after = session.split_progress().share;
+    assert!(after > 0.0 && after < 1.0, "{after}");
+    assert!((after - expected).abs() < 1e-9);
+    session.name_residual("Modell").unwrap();
+    assert_eq!(session.split_progress().share, 1.0);
+}
+
+#[test]
+fn declined_proposals_are_listed_for_the_session() {
+    let input = DemoInput::load(PROCESSORS);
+    let mut session = input.review(input.new_recipe());
+    let first = current_display(&session);
+    session.soft_decline().unwrap();
+    let second = current_display(&session);
+    session.hard_decline().unwrap();
+    let declined: Vec<(&str, bool)> = session
+        .declined()
+        .iter()
+        .map(|declined| (declined.display.as_str(), declined.for_good))
+        .collect();
+    assert_eq!(declined, [(first.as_str(), false), (second.as_str(), true)]);
+}
+
+#[test]
+fn preview_can_show_only_rows_without_a_match() {
+    let input = DemoInput::load(NOTEBOOKS);
+    let mut session = input.review(input.new_recipe());
+    let partial = session
+        .open_proposals()
+        .find(|proposal| proposal.stats.coverage < 1.0)
+        .expect("some proposal misses rows")
+        .id
+        .clone();
+    session.focus(&partial).unwrap();
+    let without_match = session.preview(5, PreviewRows::WithoutMatch).unwrap();
+    assert!(!without_match.rows.is_empty());
+    assert!(
+        without_match
+            .rows
+            .iter()
+            .all(|row| row.proposal_spans.is_empty())
+    );
+    let spread = session.preview(5, PreviewRows::Spread).unwrap();
+    assert_eq!(spread.rows.len(), 5);
 }

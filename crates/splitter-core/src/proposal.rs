@@ -147,6 +147,7 @@ pub struct Candidate {
     pub rule: RuleDefinition,
     pub proposer: &'static str,
     pub display: String,
+    pub suggested_name: Option<String>,
 }
 
 impl Candidate {

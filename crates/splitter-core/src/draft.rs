@@ -267,6 +267,23 @@ impl ProposalQueue {
         self.entries.first()
     }
 
+    pub(crate) fn proposals(&self) -> impl Iterator<Item = &Proposal> {
+        self.entries.iter().map(|entry| &entry.proposal)
+    }
+
+    pub(crate) fn bring_to_front(&mut self, id: &ProposalId) -> bool {
+        let Some(position) = self
+            .entries
+            .iter()
+            .position(|entry| entry.proposal.id == *id)
+        else {
+            return false;
+        };
+        let entry = self.entries.remove(position);
+        self.entries.insert(0, entry);
+        true
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }

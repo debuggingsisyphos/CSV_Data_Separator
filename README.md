@@ -129,19 +129,31 @@ press **Start review**.
 - The project is found from the folder of the CSV file upwards. Without a project the recipe is saved as a
   single file; **Create project…** sets one up so that decisions are logged.
 - An existing recipe is resumed; its column is taken from the recipe.
-- The review screen follows the decision from top to bottom: the current proposal with rings for its
-  coverage and uniqueness and its most frequent values, the decision bar, and in the centre a preview of
-  sample rows. In the original text the proposal's match is highlighted and underlined, and what the
-  recipe already takes is shaded; the proposed column sits next to the columns accepted so far. The recipe
-  and the leftover text (a bar for now and after accepting) are on the right.
-- Type a column name and press Enter (or **Accept**), or choose **Ignore as noise**, **Skip**, **Not now**
-  (soft decline) or **Never propose…** (hard decline, asks first). Outside a text field the keys are the
-  same as in the terminal: A accept, I ignore, S skip, D not now, X never, U undo (also Ctrl+Z).
-- **Refine proposal** (closed by default) holds the settings that fit the proposal: the vocabulary of a
+- The review works like a to-do list. On the left are the program's suggestions (**To do**), the strongest
+  first and weaker ones folded away; suggestions found after your last decision are marked *new*. Click
+  one to work on it, or just take them in order. Each is completed by accepting it (possibly after
+  refining it), ignoring it as noise or declining it, and then moves to **Done**, which is also the
+  recipe: click a step to see its rule or remove it. When the leftover text looks like one field, "Name
+  the leftover column" appears as a task of its own.
+- The **Progress** bar shows how much of the text (letters and digits) is already in columns, and how
+  much it would be after accepting the current suggestion.
+- At the top is the current suggestion with rings for its coverage and uniqueness, its most frequent
+  values and the decision bar; in the centre a preview of sample rows. In the original text the
+  suggestion's match is highlighted and underlined, and what the recipe already takes is shaded and in
+  italics. The preview can also show only rows **without a match** or rows **needing attention**
+  (several values, out of range).
+- The column name is pre-filled where the suggestion gives one (a unit such as `GB`, a neighbouring word
+  such as `RAM_GB`, or the word of a yes/no column); names already in use are flagged next to the field.
+  Press Enter (or **Accept**), or choose **Ignore as noise**, **Skip**, **Not now** (soft decline) or
+  **Never propose…** (hard decline, asks first). Outside a text field the keys are the same as in the
+  terminal: A accept, I ignore, S skip, D not now, X never, U undo (also Ctrl+Z). After each decision a
+  short message offers **Undo**.
+- **Refine proposal** (closed by default) holds the settings that fit the suggestion: the vocabulary of a
   category, the range of a number, several values, the missing value and an unless-pattern. The raw regex
   is under **Regex (advanced)**; a changed regex shows its statistics before you use it.
-- Explanations, full paths and long cell values are shown when hovering.
-- **Apply to file…** and **Test with gold file…** do what `splitter apply` and `splitter test` do.
+- **Test** and **Apply** are tabs next to **Review** and do what `splitter test` and `splitter apply` do.
+- Explanations, full paths and long cell values are shown when hovering. The window follows the system's
+  light or dark setting.
 - The recipe is saved after every decision. **Finish** (or closing the window) also closes the decision log.
 
 ## Recipes

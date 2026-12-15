@@ -9,8 +9,7 @@ use crate::recipe::Recipe;
 use crate::rule::RuleDefinition;
 use crate::step::{OnMultiple, Origin, Provenance, Step, StepKind, ValueRange};
 use crate::text::Tokenizer;
-use crate::working_sample::{Preview, ResidualHint, ResidualSummary, WorkingSample};
-use std::collections::BTreeSet;
+use crate::working_sample::{Preview, PreviewRows, ResidualHint, ResidualSummary, WorkingSample};
 use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -32,16 +31,37 @@ impl SessionInput {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionDecline {
+    pub id: ProposalId,
+    pub display: String,
+    pub for_good: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SplitProgress {
+    pub share: f64,
+    pub if_accepted: Option<f64>,
+}
+
 #[derive(Debug, Clone)]
 struct SessionState {
     recipe: Recipe,
-    soft_declined: BTreeSet<ProposalId>,
+    declined: Vec<SessionDecline>,
     skipped: Vec<ProposalId>,
 }
 
 impl SessionState {
     fn excludes(&self, id: &ProposalId) -> bool {
-        self.recipe.is_declined(id) || self.soft_declined.contains(id)
+        self.recipe.is_declined(id) || self.declined.iter().any(|declined| declined.id == *id)
+    }
+
+    fn remember_decline(&mut self, draft: &ProposalDraft, for_good: bool) {
+        self.declined.push(SessionDecline {
+            id: draft.proposal().id.clone(),
+            display: draft.proposal().candidate.display.clone(),
+            for_good,
+        });
     }
 
     fn skip(&mut self, id: &ProposalId) {
@@ -90,7 +110,7 @@ impl ReviewSession {
             sample: working,
             state: SessionState {
                 recipe,
-                soft_declined: BTreeSet::new(),
+                declined: Vec::new(),
                 skipped: Vec::new(),
             },
             history: Vec::new(),
@@ -125,6 +145,21 @@ impl ReviewSession {
 
     pub fn current(&self) -> Option<&ProposalDraft> {
         self.draft.as_ref()
+    }
+
+    pub fn open_proposals(&self) -> impl Iterator<Item = &Proposal> {
+        self.queue.proposals()
+    }
+
+    pub fn declined(&self) -> &[SessionDecline] {
+        &self.state.declined
+    }
+
+    pub fn focus(&mut self, id: &ProposalId) -> Result<()> {
+        if !self.queue.bring_to_front(id) {
+            return Err(SplitterError::decision("the proposal is no longer open"));
+        }
+        self.show_front()
     }
 
     pub fn queue_len(&self) -> usize {
@@ -197,7 +232,7 @@ impl ReviewSession {
 
     pub fn accept(&mut self, name: &str) -> Result<StepId> {
         let draft = self.require_draft()?.clone();
-        let name = self.checked_column_name(name)?;
+        let name = self.check_column_name(name)?;
         let step = draft.finished_step(&name, self.log.user());
         let edited_pattern = draft.edited_pattern();
         self.record_step(
@@ -224,12 +259,13 @@ impl ReviewSession {
             state
                 .recipe
                 .decline(draft.proposal().id.clone(), draft.declined_by(&user));
+            state.remember_decline(draft, true);
         })
     }
 
     pub fn soft_decline(&mut self) -> Result<()> {
         self.decide_on_draft(Decision::SoftDecline, |state, draft| {
-            state.soft_declined.insert(draft.proposal().id.clone());
+            state.remember_decline(draft, false);
         })
     }
 
@@ -242,7 +278,7 @@ impl ReviewSession {
     pub fn add_manual(&mut self, kind: StepKind, name: &str, pattern: &str) -> Result<StepId> {
         let column_name = kind
             .produces_column()
-            .then(|| self.checked_column_name(name))
+            .then(|| self.check_column_name(name))
             .transpose()?;
         let mut step = self.manual_step(kind, column_name.as_deref().unwrap_or_default(), pattern);
         let (stats, _) = self.sample.measure(&step)?;
@@ -255,7 +291,7 @@ impl ReviewSession {
     }
 
     pub fn name_residual(&mut self, name: &str) -> Result<()> {
-        let name = self.checked_column_name(name)?;
+        let name = self.check_column_name(name)?;
         self.remember();
         self.state.recipe.output.residual_column = name.clone();
         let details = DecisionDetails {
@@ -263,6 +299,19 @@ impl ReviewSession {
             ..DecisionDetails::default()
         };
         self.conclude(Decision::NameResidual, None, details)
+    }
+
+    pub fn remove_step(&mut self, id: &StepId) -> Result<()> {
+        self.remember();
+        if let Err(error) = self.state.recipe.remove_step(id) {
+            self.history.pop();
+            return Err(error);
+        }
+        let details = DecisionDetails {
+            step_id: Some(id.clone()),
+            ..DecisionDetails::default()
+        };
+        self.conclude(Decision::RemoveStep, None, details)
     }
 
     pub fn undo(&mut self) -> Result<()> {
@@ -274,9 +323,25 @@ impl ReviewSession {
         self.conclude(Decision::Undo, None, DecisionDetails::default())
     }
 
-    pub fn preview(&self, rows: usize) -> Result<Preview> {
-        self.sample
-            .preview(self.draft.as_ref().map(ProposalDraft::step), rows)
+    pub fn preview(&self, rows: usize, selection: PreviewRows) -> Result<Preview> {
+        let proposed = self.draft.as_ref().map(ProposalDraft::step);
+        self.sample.preview(proposed, rows, selection)
+    }
+
+    pub fn split_progress(&self) -> SplitProgress {
+        if self.state.recipe.has_named_residual() {
+            return SplitProgress {
+                share: 1.0,
+                if_accepted: None,
+            };
+        }
+        SplitProgress {
+            share: self.sample.split_share(&Vec::new()),
+            if_accepted: self
+                .draft
+                .as_ref()
+                .map(|draft| self.sample.split_share(draft.spans())),
+        }
     }
 
     pub fn residual_summary(&self) -> ResidualSummary {
@@ -310,7 +375,7 @@ impl ReviewSession {
             .with_missing_value(&self.settings.missing_value)
     }
 
-    fn checked_column_name(&self, name: &str) -> Result<String> {
+    pub fn check_column_name(&self, name: &str) -> Result<String> {
         let name = name.trim();
         if name.is_empty() {
             return Err(SplitterError::decision("a column name must not be empty"));

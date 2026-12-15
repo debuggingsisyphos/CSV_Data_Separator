@@ -1,9 +1,9 @@
-use crate::charts::{ShareBar, ShareRing};
+use crate::graphics::{ShareBar, ShareRing};
 use crate::messages;
 use crate::proposal_view::PatternCheck;
 use crate::review::Command;
 use crate::start::OpenedCsv;
-use crate::widgets::{FileChoice, StatusLine, path_label, percent};
+use crate::widgets::{FileChoice, InlineError, StatusLine, path_label, percent};
 use eframe::egui::{
     Button, ComboBox, Context, DragValue, Grid, RichText, ScrollArea, TextEdit, TextStyle, Ui,
     Window,
@@ -15,7 +15,7 @@ use splitter_core::{
 use std::path::{Path, PathBuf};
 
 const DIALOG_WIDTH: f32 = 640.0;
-const RESULT_HEIGHT: f32 = 320.0;
+const PAGE_WIDTH: f32 = 960.0;
 
 fn share_cell(ui: &mut Ui, share: f64) {
     ui.horizontal(|ui| {
@@ -61,6 +61,9 @@ impl ManualRuleDialog {
     }
 
     fn contents(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {
+        let problem = (self.kind.produces_column() && !self.column.trim().is_empty())
+            .then(|| session.check_column_name(&self.column).err())
+            .flatten();
         Grid::new("manual_rule").num_columns(2).show(ui, |ui| {
             ui.label(messages::STEP_KIND);
             ComboBox::from_id_salt("manual_kind")
@@ -73,7 +76,10 @@ impl ManualRuleDialog {
             ui.end_row();
             if self.kind.produces_column() {
                 ui.label(messages::COLUMN_NAME);
-                ui.text_edit_singleline(&mut self.column);
+                ui.vertical(|ui| {
+                    ui.text_edit_singleline(&mut self.column);
+                    InlineError(problem.as_ref()).show(ui);
+                });
                 ui.end_row();
             }
             ui.label(messages::REGEX);
@@ -85,7 +91,7 @@ impl ManualRuleDialog {
             ui.end_row();
         });
         self.check.show(ui, session, self.kind, &self.pattern);
-        let named = !self.kind.produces_column() || !self.column.trim().is_empty();
+        let named = !self.kind.produces_column() || session.check_column_name(&self.column).is_ok();
         let addable = named && self.check.is_valid();
         ui.add_enabled(addable, Button::new(messages::ADD_RULE))
             .clicked()
@@ -102,8 +108,8 @@ struct AppliedFile {
     report: ApplyReport,
 }
 
-pub struct ApplyDialog {
-    open: bool,
+pub struct ApplyPage {
+    default_output: String,
     output: String,
     status_column: bool,
     byte_order_mark: bool,
@@ -111,11 +117,12 @@ pub struct ApplyDialog {
     status: StatusLine,
 }
 
-impl ApplyDialog {
+impl ApplyPage {
     pub fn new(default_output: &Path) -> Self {
+        let default_output = default_output.display().to_string();
         Self {
-            open: true,
-            output: default_output.display().to_string(),
+            output: default_output.clone(),
+            default_output,
             status_column: false,
             byte_order_mark: false,
             applied: None,
@@ -123,17 +130,20 @@ impl ApplyDialog {
         }
     }
 
-    pub fn is_open(&self) -> bool {
-        self.open
+    pub fn retarget(&mut self, default_output: &Path) {
+        let default_output = default_output.display().to_string();
+        if self.output == self.default_output {
+            self.output = default_output.clone();
+        }
+        self.default_output = default_output;
     }
 
-    pub fn show(&mut self, context: &Context, opened: &OpenedCsv, recipe: &Recipe) {
-        let mut open = self.open;
-        Window::new(messages::APPLY_TITLE)
-            .open(&mut open)
-            .default_width(DIALOG_WIDTH)
-            .show(context, |ui| self.contents(ui, opened, recipe));
-        self.open = open;
+    pub fn show(&mut self, ui: &mut Ui, opened: &OpenedCsv, recipe: &Recipe) {
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            ui.set_max_width(PAGE_WIDTH);
+            ui.heading(messages::APPLY_TITLE);
+            self.contents(ui, opened, recipe);
+        });
     }
 
     fn contents(&mut self, ui: &mut Ui, opened: &OpenedCsv, recipe: &Recipe) {
@@ -150,7 +160,9 @@ impl ApplyDialog {
             .on_hover_text(messages::STATUS_COLUMN_HINT);
         ui.checkbox(&mut self.byte_order_mark, messages::BYTE_ORDER_MARK)
             .on_hover_text(messages::BYTE_ORDER_MARK_HINT);
-        if ui.button(messages::RUN_APPLY).clicked() {
+        let run = Button::new(RichText::new(messages::RUN_APPLY).strong())
+            .fill(ui.visuals().selection.bg_fill);
+        if ui.add(run).clicked() {
             self.run(opened, recipe);
         }
         self.status.show(ui);
@@ -190,56 +202,50 @@ impl ApplyDialog {
             ui.weak(messages::REPORT);
             path_label(ui, &Workspace::report_path(&applied.output));
         });
-        ScrollArea::vertical()
-            .max_height(RESULT_HEIGHT)
-            .show(ui, |ui| {
-                Grid::new("apply_report").striped(true).show(ui, |ui| {
-                    ui.strong(messages::COLUMN);
-                    ui.strong(messages::COVERAGE);
-                    ui.strong(FieldStatus::NotMentioned.label());
-                    ui.strong(messages::NEEDS_ATTENTION);
-                    ui.end_row();
-                    for step in &report.steps {
-                        let problems: Vec<String> = step
-                            .statuses
-                            .iter()
-                            .filter(|(status, _)| status.needs_attention())
-                            .map(|(status, tally)| format!("{} {}", tally.rows, status.label()))
-                            .collect();
-                        ui.label(&step.column);
-                        share_cell(ui, step.coverage);
-                        ui.label(step.rows_with(FieldStatus::NotMentioned).to_string());
-                        ui.colored_label(ui.visuals().warn_fg_color, problems.join(", "));
-                        ui.end_row();
-                    }
-                });
-                ui.label(format!(
-                    "{}: {}",
-                    messages::RESIDUAL_ROWS,
-                    report.residual.non_empty_rows
-                ));
-                for warning in &report.warnings {
-                    ui.colored_label(ui.visuals().warn_fg_color, warning);
-                }
-            });
+        Grid::new("apply_report").striped(true).show(ui, |ui| {
+            ui.strong(messages::COLUMN);
+            ui.strong(messages::COVERAGE);
+            ui.strong(FieldStatus::NotMentioned.label());
+            ui.strong(messages::NEEDS_ATTENTION);
+            ui.end_row();
+            for step in &report.steps {
+                let problems: Vec<String> = step
+                    .statuses
+                    .iter()
+                    .filter(|(status, _)| status.needs_attention())
+                    .map(|(status, tally)| format!("{} {}", tally.rows, status.label()))
+                    .collect();
+                ui.label(&step.column);
+                share_cell(ui, step.coverage);
+                ui.label(step.rows_with(FieldStatus::NotMentioned).to_string());
+                ui.colored_label(ui.visuals().warn_fg_color, problems.join(", "));
+                ui.end_row();
+            }
+        });
+        ui.label(format!(
+            "{}: {}",
+            messages::RESIDUAL_ROWS,
+            report.residual.non_empty_rows
+        ));
+        for warning in &report.warnings {
+            ui.colored_label(ui.visuals().warn_fg_color, warning);
+        }
     }
 }
 
-pub struct EvaluationDialog {
-    open: bool,
+pub struct TestPage {
     gold: String,
     min_row_accuracy: f64,
     report: Option<EvaluationReport>,
     status: StatusLine,
 }
 
-impl EvaluationDialog {
+impl TestPage {
     const PERCENT: f64 = 100.0;
     const MISMATCHES_SHOWN: usize = 100;
 
     pub fn new(gold: Option<PathBuf>) -> Self {
         Self {
-            open: true,
             gold: gold
                 .map(|path| path.display().to_string())
                 .unwrap_or_default(),
@@ -249,23 +255,18 @@ impl EvaluationDialog {
         }
     }
 
-    pub fn is_open(&self) -> bool {
-        self.open
-    }
-
-    pub fn show(&mut self, context: &Context, workspace: &Workspace, recipe: &Recipe) {
-        let mut open = self.open;
-        Window::new(messages::TEST_TITLE)
-            .open(&mut open)
-            .default_width(DIALOG_WIDTH)
-            .show(context, |ui| self.contents(ui, workspace, recipe));
-        self.open = open;
+    pub fn show(&mut self, ui: &mut Ui, workspace: &Workspace, recipe: &Recipe) {
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            ui.set_max_width(PAGE_WIDTH);
+            ui.heading(messages::TEST_TITLE);
+            ui.weak(messages::TEST_INTRO);
+            self.contents(ui, workspace, recipe);
+        });
     }
 
     fn contents(&mut self, ui: &mut Ui, workspace: &Workspace, recipe: &Recipe) {
         Grid::new("test_form").num_columns(2).show(ui, |ui| {
-            ui.label(messages::GOLD_FILE)
-                .on_hover_text(messages::TEST_INTRO);
+            ui.label(messages::GOLD_FILE);
             FileChoice::OpenCsv.field(ui, &mut self.gold);
             ui.end_row();
             ui.label(messages::MIN_ROW_ACCURACY);
@@ -276,7 +277,9 @@ impl EvaluationDialog {
             );
             ui.end_row();
         });
-        if ui.button(messages::RUN_TEST).clicked() {
+        let run = Button::new(RichText::new(messages::RUN_TEST).strong())
+            .fill(ui.visuals().selection.bg_fill);
+        if ui.add(run).clicked() {
             let report = Self::evaluate(workspace, recipe, Path::new(self.gold.trim()));
             self.report = self.status.report(report);
             if self.report.is_some() {
@@ -329,7 +332,7 @@ impl EvaluationDialog {
             messages::MISMATCHES,
             report.mismatches.len()
         ));
-        ScrollArea::both().max_height(RESULT_HEIGHT).show(ui, |ui| {
+        ScrollArea::horizontal().show(ui, |ui| {
             Grid::new("mismatches").striped(true).show(ui, |ui| {
                 for heading in [
                     messages::LINE,

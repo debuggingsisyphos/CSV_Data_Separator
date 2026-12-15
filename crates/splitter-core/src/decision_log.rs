@@ -106,6 +106,7 @@ pub enum Decision {
     Skip,
     Manual,
     NameResidual,
+    RemoveStep,
     Undo,
 }
 

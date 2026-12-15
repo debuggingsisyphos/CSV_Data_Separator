@@ -1,9 +1,11 @@
 use crate::app::Transition;
-use crate::charts::ShareRing;
+use crate::graphics::{ShareRing, StepBadge};
 use crate::messages;
 use crate::review::{FinishedReview, ReviewScreen};
 use crate::widgets::{FileChoice, StatusLine, VALUE_SEPARATOR, path_label, percent};
-use eframe::egui::{Button, CentralPanel, ComboBox, Grid, RichText, ScrollArea, TextEdit, Ui};
+use eframe::egui::{
+    Align, Button, CentralPanel, ComboBox, Frame, Grid, Layout, RichText, ScrollArea, TextEdit, Ui,
+};
 use splitter_core::project::Project;
 use splitter_core::{
     ColumnSample, CsvSource, DialectOverrides, InputSettings, Recipe, SourceProfile, Workspace,
@@ -145,6 +147,11 @@ pub struct StartScreen {
 
 impl StartScreen {
     const FORM_SPACING: [f32; 2] = [16.0, 10.0];
+    const SECTION_SPACING: f32 = 14.0;
+    const CARD_WIDTH: f32 = 760.0;
+    const CARD_MARGIN: f32 = 24.0;
+    const CARD_TOP_MARGIN: f32 = 32.0;
+    const LABEL_WIDTH: f32 = 130.0;
     const SAMPLE_VALUES_SHOWN: usize = 8;
     const NAME_FIELD_WIDTH: f32 = 240.0;
     const COLUMN_LIST_WIDTH: f32 = 360.0;
@@ -184,44 +191,79 @@ impl StartScreen {
         CentralPanel::default()
             .show(ui, |ui| {
                 ScrollArea::vertical()
-                    .show(ui, |ui| self.contents(ui))
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.add_space(Self::CARD_TOP_MARGIN);
+                            Frame::group(ui.style())
+                                .inner_margin(Self::CARD_MARGIN)
+                                .show(ui, |ui| {
+                                    ui.set_width(Self::CARD_WIDTH);
+                                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                                        self.contents(ui)
+                                    })
+                                    .inner
+                                })
+                                .inner
+                        })
+                        .inner
+                    })
                     .inner
             })
             .inner
     }
 
     fn contents(&mut self, ui: &mut Ui) -> Option<Transition> {
-        ui.heading(messages::APP_NAME);
+        ui.heading(RichText::new(messages::APP_NAME).strong());
         ui.label(messages::TAGLINE);
         ui.add_space(Self::FORM_SPACING[1]);
         self.status.show(ui);
-        Grid::new("start_form")
-            .num_columns(2)
-            .spacing(Self::FORM_SPACING)
-            .show(ui, |ui| {
-                self.file_rows(ui);
-                if self.opened.is_some() {
-                    self.project_row(ui);
-                    self.recipe_rows(ui);
-                    self.column_rows(ui);
-                }
+        Self::step_heading(ui, 1, messages::CSV_STEP);
+        self.form(ui, "csv_step", Self::file_rows);
+        if self.opened.is_some() {
+            Self::step_heading(ui, 2, messages::RECIPE_STEP);
+            self.form(ui, "recipe_step", |screen, ui| {
+                screen.project_row(ui);
+                screen.recipe_rows(ui);
             });
-        self.column_preview_section(ui);
-        ui.add_space(Self::FORM_SPACING[1]);
-        let ready = self.can_start();
-        let clicked = ui
-            .add_enabled(
-                ready,
-                Button::new(RichText::new(messages::START_REVIEW).heading()),
-            )
-            .clicked();
-        if !ready && self.opened.is_none() {
+            Self::step_heading(ui, 3, messages::COLUMN_STEP);
+            self.form(ui, "column_step", Self::column_rows);
+            self.column_preview_section(ui);
+        } else {
             ui.weak(messages::DROP_HINT);
         }
+        ui.add_space(Self::SECTION_SPACING);
+        let ready = self.can_start();
+        let start = Button::new(
+            RichText::new(messages::START_REVIEW)
+                .heading()
+                .color(ui.visuals().selection.stroke.color),
+        )
+        .fill(ui.visuals().selection.bg_fill);
+        let clicked = ui
+            .add_enabled(ready, start)
+            .on_disabled_hover_text(messages::START_NEEDS)
+            .clicked();
         clicked
             .then(|| self.start())
             .flatten()
             .map(|review| Transition::StartReview(Box::new(review)))
+    }
+
+    fn step_heading(ui: &mut Ui, number: usize, title: &str) {
+        ui.add_space(Self::SECTION_SPACING);
+        ui.horizontal(|ui| {
+            ui.add(StepBadge(number));
+            ui.heading(title);
+        });
+    }
+
+    fn form(&mut self, ui: &mut Ui, id: &str, rows: impl FnOnce(&mut Self, &mut Ui)) {
+        Grid::new(id)
+            .num_columns(2)
+            .spacing(Self::FORM_SPACING)
+            .min_col_width(Self::LABEL_WIDTH)
+            .show(ui, |ui| rows(self, ui));
     }
 
     fn file_rows(&mut self, ui: &mut Ui) {
@@ -312,11 +354,14 @@ impl StartScreen {
         let Some(opened) = &self.opened else {
             return;
         };
-        if self
-            .recipe_check
-            .as_ref()
-            .is_some_and(|check| check.existing().is_some())
-        {
+        if let Some(recipe) = self.recipe_check.as_ref().and_then(RecipeCheck::existing) {
+            ui.label(messages::COLUMN_TO_SPLIT);
+            ui.label(format!(
+                "'{}' {}",
+                recipe.input.column,
+                messages::FROM_RECIPE
+            ));
+            ui.end_row();
             return;
         }
         ui.label(messages::COLUMN_TO_SPLIT);

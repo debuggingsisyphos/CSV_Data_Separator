@@ -6,6 +6,7 @@ const NUMBER_PATTERN: &str = r"\d+(?:[.,]\d+)*";
 const LETTERS_PATTERN: &str = r"\p{L}+";
 const OPTIONAL_LETTERS_PATTERN: &str = r"\p{L}*";
 const OPTIONAL_SPACE_PATTERN: &str = r"\s?";
+pub const NAME_SEPARATOR: &str = "_";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ShapeElement {
@@ -85,6 +86,18 @@ impl Shape {
                 ShapeElement::Literal(_) | ShapeElement::Symbol(_)
             ]
         )
+    }
+
+    pub fn unit_name(&self) -> Option<String> {
+        let units: Vec<&str> = self
+            .0
+            .iter()
+            .filter_map(|element| match element {
+                ShapeElement::Literal(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        (!units.is_empty()).then(|| units.join(NAME_SEPARATOR))
     }
 
     pub fn regex_body(&self) -> String {

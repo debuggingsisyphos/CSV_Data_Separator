@@ -2,7 +2,9 @@ use crate::messages;
 use crate::review_screen::{PreviewTable, ReviewScreen, StatsLine, VocabularyList};
 use crate::terminal::Terminal;
 use console::style;
-use splitter_core::{OnMultiple, ProposalDraft, ProposalKind, ReviewSession, StepKind, ValueRange};
+use splitter_core::{
+    OnMultiple, PreviewRows, ProposalDraft, ProposalKind, ReviewSession, StepKind, ValueRange,
+};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -172,7 +174,14 @@ impl ReviewLoop {
     }
 
     fn accept(&mut self) -> anyhow::Result<()> {
-        let name = self.terminal.line(messages::PROMPT_COLUMN_NAME)?;
+        let suggested = self
+            .session
+            .current()
+            .and_then(|draft| draft.proposal().candidate.suggested_name.clone())
+            .unwrap_or_default();
+        let name = self
+            .terminal
+            .line_with_default(messages::PROMPT_COLUMN_NAME, &suggested)?;
         if name.trim().is_empty() {
             return Ok(());
         }
@@ -331,7 +340,9 @@ impl ReviewLoop {
     }
 
     fn show_preview(&mut self) -> anyhow::Result<()> {
-        let preview = self.session.preview(Self::PREVIEW_ROWS)?;
+        let preview = self
+            .session
+            .preview(Self::PREVIEW_ROWS, PreviewRows::Spread)?;
         println!("{}", PreviewTable(&preview));
         self.terminal.wait_for_key(messages::PRESS_ANY_KEY)?;
         Ok(())

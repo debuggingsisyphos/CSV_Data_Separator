@@ -281,8 +281,15 @@ impl ReviewSession {
     pub fn current(&self) -> Option<&Proposal>;
     pub fn alternatives(&self) -> &[Proposal];
     pub fn queue_len(&self) -> usize;
-    /// Rows with the original, the accepted columns, the current proposal (shown dimmed) and the residual.
-    pub fn preview(&self, rows: usize) -> Preview;
+    pub fn open_proposals(&self) -> impl Iterator<Item = &Proposal>;
+    /// Brings any open proposal to the front; not a decision.
+    pub fn focus(&mut self, id: &ProposalId) -> Result<()>;
+    /// Rows with the original, the accepted columns, the current proposal (shown dimmed) and the residual,
+    /// spread over the sample or limited to rows without a match or needing attention.
+    pub fn preview(&self, rows: usize, selection: PreviewRows) -> Preview;
+    /// Share of letters and digits in columns, now and if the current proposal is accepted.
+    pub fn split_progress(&self) -> SplitProgress;
+    pub fn remove_step(&mut self, id: &StepId) -> Result<()>;
     /// Live check of an edited or manual regex before confirming it.
     pub fn evaluate_pattern(&self, kind: Kind, pattern: &str, group: usize) -> Result<PatternStats>;
     pub fn accept(&mut self, name: &str, edited: Option<PatternEdit>) -> Result<StepId>;
@@ -465,7 +472,7 @@ at = "2026-12-11T10:17:40Z"
 - **Events:**
   - `session_start`: input file name, sha256, row count, column, engine version
   - `proposal_shown`
-  - `decision`: one of `accept`, `ignore`, `hard_decline`, `soft_decline`, `skip`, `manual` or `undo`. It includes the proposal (kind, proposer, pattern, display, stats, rank, score), and the edited pattern and column name if there are any.
+  - `decision`: one of `accept`, `ignore`, `hard_decline`, `soft_decline`, `skip`, `manual`, `name_residual`, `remove_step` or `undo`. It includes the proposal (kind, proposer, pattern, display, stats, rank, score), and the edited pattern and column name if there are any.
   - `session_end`
 - **Privacy:** with `values = "hashed"`, example values and top values are replaced by sha256 hashes; with `"none"` they are left out.
 - **Purpose:** training data for a later ranking model. Record features, not just outcomes.
@@ -684,9 +691,13 @@ Decisions made while implementing, where the code deviates from or refines the s
 - `splitter-gui` is a separate binary on top of `ReviewSession`, so the CLI stays free of graphics libraries. It uses `eframe` with the OpenGL (`glow`) renderer instead of the default `wgpu`: 139 instead of 262 crates on Linux and a smaller binary. AccessKit (screen readers) is left out for now; it would add about 60 crates on Linux and can be switched on with eframe's `accesskit` feature.
 - File dialogs come from `rfd` (native dialogs; on Linux through the XDG desktop portal). Paths can also be typed, dropped onto the window or passed on the command line.
 - `Workspace` (project discovery or a plain folder, sampling, starting a review, apply, evaluation) moved from the CLI into core, so both front ends share it. Without a project the GUI saves the recipe as `<csv name>.toml` next to the CSV file; the project is looked up from the CSV file's folder, not the working directory.
-- The review screen is laid out in the order of a decision: proposal summary and decision bar at the top, the preview in the centre (the proposal's match and the recipe's earlier matches are marked in the original text; `PreviewRow` carries both span lists for this), recipe and leftover text on the right, plus windows for a manual rule, apply and gold-file tests. Settings that change a proposal sit in a collapsed "Refine" section and only those that fit the proposal kind are shown; the raw regex is one level deeper.
-- Single shares (coverage, uniqueness, fill rate, row accuracy) are small rings next to the number; comparisons (coverage and accuracy per column, leftover now and after accepting) are bars. Both are drawn with egui's painter, without a chart library. Explanations and full paths are tooltips; figures needed for the decision stay visible.
-- Decisions have the CLI's letters as keyboard shortcuts while no text field has focus and no window is open. Accept is the one filled button; the hard decline is a quiet button that asks for confirmation.
+- The review is a to-do list: the open suggestions (`ReviewSession::open_proposals`) on the left, any of which can be picked with `focus` (not a decision, so not logged as one and not undoable), and a Done part built from the recipe's steps plus this session's declines (`declined`). A step can be removed (`remove_step`, an undoable decision). The queue is recomputed after every decision, so items can vanish or appear; new ones are tagged, weaker ones folded away, and the count is shown as open/done rather than "n of m". Because an empty list does not mean the text is fully split, "name the leftover column" is a task in the list when the residual hint fires.
+- Progress is the share of letters and digits in the sample covered by the recipe (`split_progress`), with the value after accepting the current proposal; it only grows with accepts and reaches 100 % once the leftover column is named. The row-based leftover share stayed flat until nearly every field was extracted.
+- Proposers suggest a column name (`Candidate::suggested_name`): the unit of a number shape, the neighbouring word plus unit for a refined shape, the word of a flag; categories get none. The CLI pre-fills its prompt with it too. Column names are checked while typing (`check_column_name`).
+- Layout: header with Review | Test | Apply tabs, the to-do list on the left, the proposal summary and decision bar at the top, the preview in the centre. The original text marks the proposal's match (highlight and underline) and the recipe's earlier matches (shade and italics), so neither relies on colour alone; `PreviewRow` carries both span lists. The preview can show spread rows, rows without a match or rows needing attention (`PreviewRows`). Settings that change a proposal sit in a collapsed "Refine" section with only those that fit the proposal kind; the raw regex is one level deeper.
+- Single shares (coverage, uniqueness, fill rate, row accuracy) are small rings next to the number; comparisons (per-column coverage and accuracy, progress now and after accepting) are bars; to-do marks and step numbers are drawn too, because the default font lacks check and cross glyphs. All of it uses egui's painter, without a chart library. Explanations and full paths are tooltips; figures needed for the decision stay visible.
+- Decisions have the CLI's letters as keyboard shortcuts while no text field has focus and no window is open. Accept is the one filled button; the hard decline is a quiet button that asks for confirmation. After a decision a toast names what happened and offers Undo for six seconds.
+- Readability: slightly larger text, stronger "weak" text, a brighter accent in dark mode, and the system's light/dark setting.
 - Widgets turn clicks into a `Command`; the screen executes it on the session, saves the recipe when the number of decisions changed and rebuilds a cached `SessionView` (editor buffers, vocabulary, preview, leftover statistics), so nothing expensive runs per frame. A changed regex is measured only when its text changes.
 - Work runs on the UI thread; with the measured times (under 1 s for 100 000 rows) a background thread would add more complexity than it saves.
 - The crate needs Rust 1.95 (eframe 0.38); core and CLI keep their lower minimum.

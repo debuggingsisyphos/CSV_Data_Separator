@@ -1,4 +1,4 @@
-use crate::charts::ShareRing;
+use crate::graphics::ShareRing;
 use crate::messages;
 use crate::review::Command;
 use crate::widgets::{entered, stats_summary, value_counts, value_lines};

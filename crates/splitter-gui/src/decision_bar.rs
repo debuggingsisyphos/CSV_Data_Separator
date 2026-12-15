@@ -1,7 +1,8 @@
 use crate::messages;
 use crate::review::Command;
-use crate::widgets::entered;
+use crate::widgets::{InlineError, entered};
 use eframe::egui::{Button, Context, Id, Key, Modal, Modifiers, RichText, TextEdit, Ui};
+use splitter_core::{ProposalId, ReviewSession, SplitterError};
 
 #[derive(Clone, Copy)]
 enum Decision {
@@ -70,6 +71,7 @@ impl Decision {
 
 #[derive(Default)]
 pub struct DecisionBar {
+    proposal: Option<ProposalId>,
     column_name: String,
     focus_column_name: bool,
     confirming_hard_decline: bool,
@@ -83,14 +85,34 @@ impl DecisionBar {
     }
 
     pub fn clear(&mut self) {
+        self.proposal = None;
         self.column_name.clear();
+    }
+
+    pub fn follow(&mut self, session: &ReviewSession) {
+        let proposal = session.current().map(|draft| draft.proposal());
+        let id = proposal.map(|proposal| proposal.id.clone());
+        if id == self.proposal {
+            return;
+        }
+        self.proposal = id;
+        self.column_name = proposal
+            .and_then(|proposal| proposal.candidate.suggested_name.clone())
+            .unwrap_or_default();
+    }
+
+    fn accepted_name(&self, session: &ReviewSession) -> Result<String, SplitterError> {
+        session.check_column_name(&self.column_name)
     }
 
     pub fn is_confirming(&self) -> bool {
         self.confirming_hard_decline
     }
 
-    pub fn show(&mut self, ui: &mut Ui) -> Option<Command> {
+    pub fn show(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {
+        let problem = self
+            .column_name()
+            .and_then(|_| self.accepted_name(session).err());
         let chosen = ui
             .horizontal_wrapped(|ui| {
                 ui.label(messages::COLUMN_NAME);
@@ -102,7 +124,7 @@ impl DecisionBar {
                 if std::mem::take(&mut self.focus_column_name) {
                     field.request_focus();
                 }
-                let named = self.column_name().is_some();
+                let named = self.column_name().is_some() && problem.is_none();
                 let accepted = Self::offer(ui, Decision::Accept, named) || entered(&field, ui);
                 let mut chosen = accepted.then_some(Decision::Accept);
                 ui.separator();
@@ -118,14 +140,15 @@ impl DecisionBar {
                 chosen
             })
             .inner;
-        chosen.and_then(|decision| self.decide(decision))
+        InlineError(problem).show(ui);
+        chosen.and_then(|decision| self.decide(decision, session))
     }
 
-    pub fn shortcut(&mut self, ui: &mut Ui) -> Option<Command> {
+    pub fn shortcut(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {
         let pressed = Decision::ALL.into_iter().find(|decision| {
             ui.input_mut(|input| input.consume_key(Modifiers::NONE, decision.key()))
         });
-        pressed.and_then(|decision| self.decide(decision))
+        pressed.and_then(|decision| self.decide(decision, session))
     }
 
     pub fn confirmation(&mut self, context: &Context) -> Option<Command> {
@@ -157,10 +180,10 @@ impl DecisionBar {
             .clicked()
     }
 
-    fn decide(&mut self, decision: Decision) -> Option<Command> {
+    fn decide(&mut self, decision: Decision, session: &ReviewSession) -> Option<Command> {
         match decision {
             Decision::Accept => {
-                let name = self.column_name().map(str::to_string);
+                let name = self.accepted_name(session).ok();
                 self.focus_column_name = name.is_none();
                 name.map(Command::Accept)
             }
