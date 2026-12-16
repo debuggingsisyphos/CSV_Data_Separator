@@ -265,6 +265,19 @@ fn residual_collapses_separators_and_keeps_decimal_commas() {
 }
 
 #[test]
+fn cleaned_spaces_are_single_before_splitting_and_saved_only_when_set() {
+    let mut recipe = single_step_recipe(Step::ExtractValue(value_step("Maß", r"(\d+ mm)")));
+    assert!(!recipe.to_toml().contains("clean_spaces"));
+    assert_eq!(split_one(&recipe, " 45  mm rot").fields[0].value, "");
+    recipe.input.clean_spaces = true;
+    let split = split_one(&recipe, " 45  mm\u{A0} rot ");
+    assert_eq!(split.fields[0].value, "45 mm");
+    assert_eq!(split.residual.text(), "rot");
+    let reloaded = Recipe::from_toml(&recipe.to_toml(), Path::new("test.toml")).unwrap();
+    assert!(reloaded.input.clean_spaces);
+}
+
+#[test]
 fn status_column_lists_fields_needing_attention() {
     let recipe = single_step_recipe(Step::ExtractValue(value_step("RAM", r"(\d+)\s?GB")));
     let (output, report) = run(&recipe, &source("Bezeichnung\n\"16GB, 32GB\"\n8GB\n"));
@@ -387,7 +400,7 @@ fn column_verdicts_are_kept_in_a_readable_checklist() {
     checklist.set_verdict(
         "exports/januar.csv",
         "Artikelnummer",
-        Some(ColumnVerdict::Keep),
+        Some(ColumnVerdict::keep()),
     );
     let split = ColumnVerdict::Split {
         recipe: "recipes/januar.toml".to_string(),
@@ -411,7 +424,7 @@ fn column_verdicts_are_kept_in_a_readable_checklist() {
 #[test]
 fn clearing_the_last_verdict_of_a_file_removes_the_file() {
     let mut checklist = Checklist::default();
-    checklist.set_verdict("a.csv", "Nummer", Some(ColumnVerdict::Keep));
+    checklist.set_verdict("a.csv", "Nummer", Some(ColumnVerdict::keep()));
     checklist.set_verdict("a.csv", "Nummer", None);
     assert!(checklist.files.is_empty());
     let unfinished = ColumnVerdict::Split {
@@ -426,7 +439,7 @@ fn without_a_project_no_checklist_is_written() {
     let directory = tempfile::tempdir().unwrap();
     let workspace = Workspace::locate(directory.path());
     let mut checklist = workspace.checklist().unwrap();
-    checklist.set_verdict("a.csv", "Nummer", Some(ColumnVerdict::Keep));
+    checklist.set_verdict("a.csv", "Nummer", Some(ColumnVerdict::keep()));
     workspace.save_checklist(&checklist).unwrap();
     assert!(
         std::fs::read_dir(directory.path())
@@ -453,7 +466,7 @@ fn checked_columns_are_logged_without_a_recipe() {
     let source = named_source("artikel.csv", TWO_TEXT_COLUMNS);
     let input = splitter_core::SessionInput::describe(&source, 2);
     let mut log = workspace.checks_log().unwrap();
-    log.column_checked(&input, "Nummer", Some(&ColumnVerdict::Keep))
+    log.column_checked(&input, "Nummer", Some(&ColumnVerdict::keep()))
         .unwrap();
     log.column_checked(&input, "Nummer", None).unwrap();
     let text = std::fs::read_to_string(log.path().unwrap()).unwrap();

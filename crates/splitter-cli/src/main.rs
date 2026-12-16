@@ -2,6 +2,7 @@ mod commands;
 mod failure;
 mod messages;
 mod render;
+mod render_profile;
 mod review;
 mod review_screen;
 mod terminal;

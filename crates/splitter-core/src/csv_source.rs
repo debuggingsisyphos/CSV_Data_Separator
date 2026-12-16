@@ -2,6 +2,7 @@ use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
 use crate::problem::{Problem, ProblemKind};
 use crate::profile::ColumnProfile;
+use crate::recipe::InputSettings;
 use crate::text::Tokenizer;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -405,6 +406,36 @@ impl ColumnSample {
         Self {
             column: column.to_string(),
             cells,
+        }
+    }
+
+    /// An evenly spaced sample that also contains the filled values of the wanted rows.
+    pub fn evenly_spaced_including(
+        column: &str,
+        values: Vec<String>,
+        max_size: usize,
+        wanted_rows: &[usize],
+    ) -> Self {
+        let wanted: Vec<String> = wanted_rows
+            .iter()
+            .filter_map(|&row| values.get(row))
+            .filter(|value| !value.trim().is_empty())
+            .cloned()
+            .collect();
+        let mut sample = Self::evenly_spaced(column, values, max_size.saturating_sub(wanted.len()));
+        sample.cells.extend(wanted);
+        sample
+    }
+
+    /// The sample as the steps of a recipe with these input settings see it.
+    pub fn read_with(&self, input: &InputSettings) -> Self {
+        Self {
+            column: self.column.clone(),
+            cells: self
+                .cells
+                .iter()
+                .map(|cell| input.read_cell(cell).into_owned())
+                .collect(),
         }
     }
 

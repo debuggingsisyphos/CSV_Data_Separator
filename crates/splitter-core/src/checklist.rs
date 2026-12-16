@@ -10,7 +10,11 @@ pub const CHECKLIST_FORMAT_VERSION: u32 = 1;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "verdict", rename_all = "snake_case")]
 pub enum ColumnVerdict {
-    Keep,
+    Keep {
+        /// The common shapes of the column when it was kept, expected in the next files too.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        expected: Vec<String>,
+    },
     Split {
         recipe: String,
         #[serde(default)]
@@ -19,9 +23,23 @@ pub enum ColumnVerdict {
 }
 
 impl ColumnVerdict {
+    pub fn keep() -> Self {
+        Self::Keep {
+            expected: Vec::new(),
+        }
+    }
+
+    pub fn keep_expecting(expected: Vec<String>) -> Self {
+        Self::Keep { expected }
+    }
+
+    pub fn is_keep(&self) -> bool {
+        matches!(self, Self::Keep { .. })
+    }
+
     pub fn is_settled(&self) -> bool {
         match self {
-            Self::Keep => true,
+            Self::Keep { .. } => true,
             Self::Split { done, .. } => *done,
         }
     }
@@ -54,7 +72,7 @@ impl FileChecklist {
     pub fn kept_columns(&self) -> usize {
         self.columns
             .values()
-            .filter(|verdict| **verdict == ColumnVerdict::Keep)
+            .filter(|verdict| verdict.is_keep())
             .count()
     }
 

@@ -1,6 +1,7 @@
 use crate::csv_source::ColumnSample;
 use crate::error::Result;
 use crate::identity::ProposalId;
+use crate::profile::PartKind;
 use crate::project::ProposalSettings;
 use crate::proposers::{
     CategoryProposer, LiteralProposer, ProposalContext, Proposer, ShapeProposer,
@@ -9,6 +10,7 @@ use crate::rule::{RuleDefinition, RuleMatch};
 use crate::shape::{Anchors, Shape, UnitSuffixes};
 use crate::split::CompiledStep;
 use crate::step::{CreationStats, ProposalKind, Step};
+use crate::suggestion::PreparedProposals;
 use crate::text::{Span, SpanRelations, TextSignature, Token, Tokenizer};
 use rayon::prelude::*;
 use serde::Serialize;
@@ -431,6 +433,22 @@ pub struct Proposal {
 }
 
 impl Proposal {
+    const JUDGED_MATCHES: usize = 20;
+
+    /// The kind of part most of the proposal's first matches are.
+    pub fn part_kind(&self, cells: &[String]) -> Option<PartKind> {
+        let mut kinds: BTreeMap<PartKind, usize> = BTreeMap::new();
+        for (row, span) in self.spans.iter().take(Self::JUDGED_MATCHES) {
+            *kinds
+                .entry(PartKind::of_text(&cells[*row][span.clone()]))
+                .or_default() += 1;
+        }
+        kinds
+            .into_iter()
+            .max_by_key(|&(_, matches)| matches)
+            .map(|(kind, _)| kind)
+    }
+
     fn overlap_with(&self, other: &Proposal) -> f64 {
         let (smaller, larger) = if self.spans.len() <= other.spans.len() {
             (&self.spans, &other.spans)
@@ -477,6 +495,7 @@ pub struct ProposalEngine {
     source_column: String,
     base_dir: PathBuf,
     cache: BTreeMap<ProposalId, Arc<MatchTable>>,
+    prepared: PreparedProposals,
 }
 
 impl ProposalEngine {
@@ -512,7 +531,12 @@ impl ProposalEngine {
             source_column: source_column.to_string(),
             base_dir: base_dir.to_path_buf(),
             cache: BTreeMap::new(),
+            prepared: PreparedProposals::default(),
         }
+    }
+
+    pub fn prepare(&mut self, prepared: PreparedProposals) {
+        self.prepared = prepared;
     }
 
     pub fn propose(
@@ -523,15 +547,21 @@ impl ProposalEngine {
     ) -> Vec<Proposal> {
         let context = ProposalContext::new(sample, covered, &self.settings);
         let mut candidates: BTreeMap<ProposalId, Candidate> = BTreeMap::new();
-        for proposer in &self.proposers {
-            for candidate in proposer.propose(&context) {
-                let id = candidate.id();
-                if !is_excluded(&id) {
-                    candidates.entry(id).or_insert(candidate);
-                }
+        let pinned: BTreeSet<ProposalId> =
+            self.prepared.pinned().iter().map(Candidate::id).collect();
+        let found = self
+            .proposers
+            .iter()
+            .flat_map(|proposer| proposer.propose(&context))
+            .map(|candidate| self.prepared.with_aliases(candidate));
+        for candidate in self.prepared.pinned().iter().cloned().chain(found) {
+            let id = candidate.id();
+            if !is_excluded(&id) {
+                candidates.entry(id).or_insert(candidate);
             }
         }
         self.fill_cache(&candidates, sample.cells());
+        let min_coverage = self.settings.min_coverage;
         let mut proposals: Vec<Proposal> = candidates
             .into_par_iter()
             .filter_map(|(id, candidate)| {
@@ -547,7 +577,10 @@ impl ProposalEngine {
                     spans,
                 })
             })
-            .filter(|proposal| proposal.stats.coverage >= self.settings.min_coverage)
+            .filter(|proposal| {
+                let is_wanted = pinned.contains(&proposal.id) && proposal.stats.matched_rows > 0;
+                is_wanted || proposal.stats.coverage >= min_coverage
+            })
             .collect();
         proposals.sort_by(|first, second| {
             second
@@ -561,6 +594,10 @@ impl ProposalEngine {
                         .describe()
                         .cmp(&second.candidate.rule.describe())
                 })
+        });
+        proposals.sort_by_cached_key(|proposal| {
+            let is_preferred = self.prepared.prefers(proposal.part_kind(sample.cells()));
+            (!pinned.contains(&proposal.id), !is_preferred)
         });
         Self::merge_duplicates(proposals)
     }

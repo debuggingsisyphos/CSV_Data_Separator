@@ -46,7 +46,7 @@ pub struct FileColumn {
 impl FileColumn {
     pub fn state(&self) -> ColumnState {
         match (&self.verdict, self.progress) {
-            (Some(ColumnVerdict::Keep), _) => ColumnState::Kept,
+            (Some(ColumnVerdict::Keep { .. }), _) => ColumnState::Kept,
             (Some(ColumnVerdict::Split { done: true, .. }), _) => ColumnState::Split,
             (Some(ColumnVerdict::Split { done: false, .. }), _) => ColumnState::InProgress,
             (None, ColumnProgress::Finished) => ColumnState::Split,
@@ -350,12 +350,12 @@ impl FileChecks {
         let session = self
             .opened
             .workspace
-            .start_review(&self.opened.source, recipe)?;
+            .start_review(&self.opened.source, recipe, &[])?;
         Ok((session, check.path.clone()))
     }
 
     pub fn keep(&mut self, column: &str) -> anyhow::Result<()> {
-        self.decide(column, Some(ColumnVerdict::Keep))
+        self.decide(column, Some(ColumnVerdict::keep()))
     }
 
     /// Keeps every column that looks fine; returns how many.

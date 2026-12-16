@@ -1,5 +1,8 @@
 pub const ABOUT: &str = "Split a messy CSV text column into clean columns";
 pub const ABOUT_INSPECT: &str = "Show the detected dialect, the columns and sample values";
+pub const ABOUT_PROFILE: &str =
+    "Profile one column over all rows: its views as text and the suggestions with their rules";
+pub const HELP_PROFILE_COLUMN: &str = "The column to profile";
 pub const ABOUT_APPLY: &str =
     "Apply recipes to a CSV file without interaction, one recipe per column, into one output file";
 pub const HELP_APPLY_RECIPE: &str =

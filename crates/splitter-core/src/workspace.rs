@@ -8,6 +8,7 @@ use crate::project::{Project, ProjectConfig};
 use crate::recipe::Recipe;
 use crate::session::{ReviewSession, SessionInput};
 use crate::split::CompiledRecipe;
+use crate::suggestion::PreparedStep;
 use crate::text::Tokenizer;
 use std::fs::File;
 use std::io::BufWriter;
@@ -246,8 +247,24 @@ impl Workspace {
         }
     }
 
-    pub fn start_review(&self, source: &CsvSource, recipe: Recipe) -> Result<ReviewSession> {
-        let (sample, rows) = self.sample(source, &recipe.input.column)?;
+    pub fn start_review(
+        &self,
+        source: &CsvSource,
+        recipe: Recipe,
+        prepared: &[PreparedStep],
+    ) -> Result<ReviewSession> {
+        let values = source.column_values(&recipe.input.column)?;
+        let rows = values.len();
+        let wanted_rows: Vec<usize> = prepared
+            .iter()
+            .flat_map(|step| step.rows.iter().copied())
+            .collect();
+        let sample = ColumnSample::evenly_spaced_including(
+            &recipe.input.column,
+            values,
+            self.config().proposals.sample_size,
+            &wanted_rows,
+        );
         let log = self.decision_log(&recipe)?;
         ReviewSession::start(
             &sample,
@@ -256,6 +273,7 @@ impl Workspace {
             &self.config(),
             self.base_dir(),
             log,
+            prepared,
         )
     }
 

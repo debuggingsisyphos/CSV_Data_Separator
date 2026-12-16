@@ -1,96 +1,12 @@
-use super::*;
+mod support;
 
-const ROWS: usize = 1_000;
+use splitter_core::profile::ShapeCount;
+use splitter_core::{
+    AmountFilter, CharacterIssue, ColumnProfile, DecimalMark, PartKind, ProfileView, RowFilter,
+};
+use support::generated::{Generated, ROWS};
+
 const DELIMITER: char = ';';
-
-/// A small reproducible random source, so generated columns are the same in every run.
-struct Seeded(u64);
-
-impl Seeded {
-    fn below(&mut self, bound: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 % bound as u64) as usize
-    }
-
-    fn pick<'a>(&mut self, choices: &[&'a str]) -> &'a str {
-        choices[self.below(choices.len())]
-    }
-}
-
-/// Generated columns with known oddities at known rows.
-struct Generated;
-
-impl Generated {
-    const ZERO_ROWS: [usize; 3] = [10, 400, 777];
-    const PLACEHOLDER_ROWS: [usize; 2] = [500, 503];
-    const DOUBLE_SPACE_ROWS: [usize; 2] = [3, 30];
-    const VARIANT_ROW: usize = 42;
-    const BRACKET_ROWS: [usize; 4] = [5, 6, 7, 8];
-
-    fn prices(seed: u64) -> Vec<String> {
-        let mut random = Seeded(seed);
-        (0..ROWS)
-            .map(|row| {
-                if Self::ZERO_ROWS.contains(&row) {
-                    "0,00 €".to_string()
-                } else if Self::PLACEHOLDER_ROWS.contains(&row) {
-                    "k.A.".to_string()
-                } else {
-                    let euros = 1 + random.below(2_000);
-                    let cents = random.below(100);
-                    format!("{euros},{cents:02} €")
-                }
-            })
-            .collect()
-    }
-
-    fn mixed_text(seed: u64) -> Vec<String> {
-        let mut random = Seeded(seed);
-        let words = ["Gehäuse", "Rahmen", "Platte", "Deckel"];
-        let colours = ["rot", "blau", "grün"];
-        (0..ROWS)
-            .map(|row| {
-                let word = if row == Self::VARIANT_ROW {
-                    "Gehause"
-                } else {
-                    random.pick(&words)
-                };
-                let gap = if Self::DOUBLE_SPACE_ROWS.contains(&row) {
-                    "  "
-                } else {
-                    " "
-                };
-                let size = 10 + random.below(90);
-                let tail = if Self::BRACKET_ROWS.contains(&row) {
-                    " (Muster)"
-                } else {
-                    ""
-                };
-                format!("{word}{gap}{}, {size}mm{tail}", random.pick(&colours))
-            })
-            .collect()
-    }
-
-    fn ids(seed: u64) -> Vec<String> {
-        let mut random = Seeded(seed);
-        (0..ROWS)
-            .map(|_| format!("{}", 1_000_000 + random.below(9_000_000)))
-            .collect()
-    }
-
-    fn dates(seed: u64) -> Vec<String> {
-        let mut random = Seeded(seed);
-        (0..ROWS)
-            .map(|_| {
-                let day = 1 + random.below(28);
-                let month = 1 + random.below(12);
-                format!("{day:02}.{month:02}.2024")
-            })
-            .collect()
-    }
-}
 
 fn profile(values: Vec<String>) -> ColumnProfile {
     ColumnProfile::of("Spalte", values, DELIMITER)
@@ -129,7 +45,7 @@ fn rare_placeholders_are_rare_shapes_that_sit_together() {
     let rare: Vec<&ShapeCount> = profile.shapes().rare().collect();
     assert_eq!(rare.len(), 1);
     assert_eq!(rare[0].rows, Generated::PLACEHOLDER_ROWS);
-    let filter = RowFilter::Shape(rare[0].shape.clone());
+    let filter = RowFilter::Shapes(vec![rare[0].shape.clone()]);
     assert_eq!(profile.rows_matching(&filter), Generated::PLACEHOLDER_ROWS);
 
     assert_eq!(
@@ -146,7 +62,7 @@ fn mixed_text_shows_parts_spaces_spellings_and_brackets() {
     assert!(profile.amounts().is_none());
     assert!(!profile.views().contains(&ProfileView::Distribution));
 
-    let double_spaces = RowFilter::Character(CharacterIssue::DoubleSpace);
+    let double_spaces = RowFilter::Characters(vec![CharacterIssue::DoubleSpace]);
     assert_eq!(
         profile.rows_matching(&double_spaces),
         Generated::DOUBLE_SPACE_ROWS
@@ -177,7 +93,7 @@ fn mixed_text_shows_parts_spaces_spellings_and_brackets() {
     let group = &profile.spellings().groups()[0];
     assert_eq!(group.usual, "Gehäuse");
     assert_eq!(group.variants[0].spelling, "Gehause");
-    let variant = RowFilter::Spelling("Gehause".to_string());
+    let variant = RowFilter::Spellings(vec!["Gehause".to_string()]);
     assert_eq!(profile.rows_matching(&variant), [Generated::VARIANT_ROW]);
     let value = &profile.values()[Generated::VARIANT_ROW];
     let marked: Vec<&str> = variant
@@ -227,7 +143,7 @@ fn an_empty_column_has_nothing_to_report() {
     );
     assert_eq!(
         profile
-            .rows_matching(&RowFilter::Value(String::new()))
+            .rows_matching(&RowFilter::Values(vec![String::new()]))
             .len(),
         ROWS
     );
@@ -244,7 +160,7 @@ fn a_repeated_value_is_one_frequent_value() {
             .iter()
             .all(|&view| !profile.has_findings(view))
     );
-    let block = RowFilter::Rows(100..200);
+    let block = RowFilter::Block(100..200);
     assert_eq!(
         profile.rows_matching(&block),
         (100..200).collect::<Vec<_>>()

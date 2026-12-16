@@ -73,6 +73,26 @@ impl ShapeTally {
         rare.into_iter().filter(move |_| is_reportable)
     }
 
+    /// The shapes that are not rare, written out, as kept columns expect them in the next files.
+    pub fn common_shapes(&self) -> Vec<String> {
+        self.counts
+            .iter()
+            .filter(|count| self.share(count) >= Self::RARE_SHARE)
+            .map(|count| count.shape.display())
+            .collect()
+    }
+
+    /// Whether shapes outside the expected ones stay as rare as a rare shape.
+    pub fn meets(&self, expected: &[String]) -> bool {
+        let unexpected_rows: usize = self
+            .counts
+            .iter()
+            .filter(|count| !expected.contains(&count.shape.display()))
+            .map(ShapeCount::row_count)
+            .sum();
+        crate::share(unexpected_rows, self.filled_rows) < Self::RARE_SHARE
+    }
+
     pub fn rare_rows(&self) -> Vec<usize> {
         let mut rows: Vec<usize> = self
             .rare()
@@ -243,6 +263,16 @@ mod tests {
         let strip = PositionStrip::of(7, &[3]);
         assert_eq!(strip.blocks().len(), 7);
         assert_eq!(strip.blocks()[3].marked, 1);
+    }
+
+    #[test]
+    fn a_column_meets_the_shapes_it_was_kept_with() {
+        let kept = ShapeTally::of(&["12 €".to_string(), "3 €".to_string()]);
+        let expected = kept.common_shapes();
+        let next = ShapeTally::of(&["7 €".to_string(), "9 €".to_string()]);
+        let changed = ShapeTally::of(&["7 €".to_string(), "9 Euro".to_string()]);
+        assert!(next.meets(&expected));
+        assert!(!changed.meets(&expected));
     }
 
     #[test]

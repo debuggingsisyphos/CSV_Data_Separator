@@ -15,7 +15,7 @@ pub enum PartKind {
 }
 
 impl PartKind {
-    fn of_token(text: &str) -> Self {
+    pub fn of_text(text: &str) -> Self {
         let runs = Run::scan(text);
         let has_kind = |kind: RunKind| runs.iter().any(|run| run.kind == kind);
         match (has_kind(RunKind::Number), has_kind(RunKind::Letters)) {
@@ -52,7 +52,7 @@ impl Part {
             .into_iter()
             .filter(|token| !token.span.lies_within_any(&bracketed))
             .map(|token| Part {
-                kind: PartKind::of_token(&token.text),
+                kind: PartKind::of_text(&token.text),
                 span: token.span,
             });
         let mut parts: Vec<Part> = bracketed

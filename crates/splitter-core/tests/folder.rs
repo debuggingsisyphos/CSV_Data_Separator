@@ -39,9 +39,9 @@ fn split_with(recipe: &str) -> ColumnVerdict {
 }
 
 fn checked_file(checklist: &mut Checklist, file: &str, text: &str, output: Option<&str>) {
-    checklist.set_verdict(file, "Nummer", Some(ColumnVerdict::Keep));
+    checklist.set_verdict(file, "Nummer", Some(ColumnVerdict::keep()));
     checklist.set_verdict(file, "Bezeichnung", Some(split_with("recipes/a.toml")));
-    checklist.set_verdict(file, "Zubehör", Some(ColumnVerdict::Keep));
+    checklist.set_verdict(file, "Zubehör", Some(ColumnVerdict::keep()));
     checklist.accept(file, accepted(text, output));
 }
 
@@ -79,7 +79,7 @@ fn a_folder_lists_its_csv_files_with_their_states() {
     }
     write(root, "notes.txt", "not data");
     let mut checklist = workspace.checklist().unwrap();
-    checklist.set_verdict("b.csv", "Nummer", Some(ColumnVerdict::Keep));
+    checklist.set_verdict("b.csv", "Nummer", Some(ColumnVerdict::keep()));
     checked_file(&mut checklist, "c.CSV", ARTICLES, None);
     checked_file(&mut checklist, "d.csv", "an earlier delivery", None);
     workspace.save_checklist(&checklist).unwrap();
@@ -119,7 +119,7 @@ fn a_file_with_the_same_columns_finds_the_last_accepted_one() {
     let mut checklist = Checklist::default();
     checked_file(&mut checklist, "januar.csv", ARTICLES, None);
     checked_file(&mut checklist, "februar.csv", ARTICLES, None);
-    checklist.set_verdict("maerz.csv", "Nummer", Some(ColumnVerdict::Keep));
+    checklist.set_verdict("maerz.csv", "Nummer", Some(ColumnVerdict::keep()));
     let headers = ["Zubehör", "Nummer", "Bezeichnung"].map(String::from);
     let (file, checked) = checklist.accepted_with_columns(&headers).unwrap();
     assert_eq!(file, "januar.csv");

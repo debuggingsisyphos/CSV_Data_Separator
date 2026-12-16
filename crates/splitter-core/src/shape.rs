@@ -6,6 +6,7 @@ const NUMBER_PATTERN: &str = r"\d+(?:[.,]\d+)*";
 const LETTERS_PATTERN: &str = r"\p{L}+";
 const OPTIONAL_LETTERS_PATTERN: &str = r"\p{L}*";
 const OPTIONAL_SPACE_PATTERN: &str = r"\s?";
+const LOOSE_SPACE_PATTERN: &str = r"\s*";
 pub const NAME_SEPARATOR: &str = "_";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -24,6 +25,14 @@ impl ShapeElement {
             Self::Letters => LETTERS_PATTERN.to_string(),
             Self::OptionalLetters => OPTIONAL_LETTERS_PATTERN.to_string(),
             Self::Literal(text) | Self::Symbol(text) => regex::escape(text),
+        }
+    }
+
+    fn compact_label(&self) -> &str {
+        match self {
+            Self::Number => "9",
+            Self::Letters | Self::OptionalLetters => "a",
+            Self::Literal(text) | Self::Symbol(text) => text,
         }
     }
 
@@ -112,6 +121,18 @@ impl Shape {
             "({})",
             self.joined(ShapeElement::pattern, OPTIONAL_SPACE_PATTERN)
         )
+    }
+
+    /// A pattern for a whole value of this shape, with any spaces between its elements.
+    pub fn value_pattern(&self) -> String {
+        let elements: Vec<String> = self.0.iter().map(ShapeElement::pattern).collect();
+        elements.join(LOOSE_SPACE_PATTERN)
+    }
+
+    /// Digit runs as 9 and letter runs as a, for showing many shapes side by side.
+    pub fn compact_display(&self) -> String {
+        let labels: Vec<&str> = self.0.iter().map(ShapeElement::compact_label).collect();
+        labels.join(" ")
     }
 
     pub fn display(&self) -> String {

@@ -5,6 +5,7 @@ use crate::rule::RuleDefinition;
 use crate::split::CompiledRecipe;
 use crate::step::{ProposalKind, Step};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use toml_edit::{DocumentMut, Item, Value};
@@ -40,6 +41,9 @@ pub struct InputSettings {
     pub encoding: TextEncoding,
     #[serde(default = "has_header_by_default")]
     pub has_header: bool,
+    /// Runs of spaces become one space and the ends are trimmed before splitting.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clean_spaces: bool,
 }
 
 fn has_header_by_default() -> bool {
@@ -54,7 +58,16 @@ impl InputSettings {
             delimiter: dialect.delimiter as char,
             encoding: dialect.encoding,
             has_header: true,
+            clean_spaces: false,
         }
+    }
+
+    /// The cell as the steps see it.
+    pub fn read_cell<'a>(&self, cell: &'a str) -> Cow<'a, str> {
+        if !self.clean_spaces {
+            return Cow::Borrowed(cell);
+        }
+        Cow::Owned(cell.split_whitespace().collect::<Vec<_>>().join(" "))
     }
 
     pub fn dialect(&self) -> CsvDialect {

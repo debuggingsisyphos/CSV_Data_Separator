@@ -1,7 +1,7 @@
 use crate::error::Result;
 use crate::normalize::{FileFingerprint, NormalizationChain, NormalizedValue};
 use crate::proposal::RowTally;
-use crate::recipe::Recipe;
+use crate::recipe::{InputSettings, Recipe};
 use crate::rule::{CompiledRule, RuleMatch};
 use crate::step::{FlagExtraction, OnMultiple, Step, ValueExtraction, ValueRange};
 use crate::text::{Span, SpanRelations, TextSignature, Tokenizer};
@@ -108,6 +108,7 @@ impl StepExtraction {
 
 #[derive(Debug, Clone)]
 pub struct CompiledRecipe {
+    input: InputSettings,
     steps: Vec<CompiledStep>,
     tokenizer: Tokenizer,
     map_files: Vec<FileFingerprint>,
@@ -152,6 +153,7 @@ impl CompiledRecipe {
             .cloned()
             .collect();
         Ok(Self {
+            input: recipe.input.clone(),
             steps,
             tokenizer: Tokenizer::default(),
             map_files,
@@ -182,6 +184,7 @@ impl CompiledRecipe {
     }
 
     pub fn split(&self, cell: &str) -> SplitRow {
+        let cell = &*self.input.read_cell(cell);
         let extractions: Vec<StepExtraction> =
             self.steps.iter().map(|step| step.extract(cell)).collect();
         let covered: Vec<Span> = extractions

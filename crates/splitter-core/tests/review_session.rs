@@ -72,6 +72,7 @@ impl DemoInput {
             config,
             Path::new("."),
             log,
+            &[],
         )
         .expect("session starts")
     }

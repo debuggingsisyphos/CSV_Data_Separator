@@ -23,3 +23,4 @@ pub fn windows_1252(text: &str) -> Vec<u8> {
     );
     bytes.into_owned()
 }
+pub mod generated;

@@ -3,6 +3,7 @@ use crate::render::{
     ApplySummary, ColumnDetails, EvaluationSummary, FolderApplyLine, FolderApplySummary,
     FolderCheckView, InspectView,
 };
+use crate::render_profile::ProfileReport;
 use crate::review::ReviewLoop;
 use crate::review_screen::ReviewSummary;
 use crate::terminal::Terminal;
@@ -12,7 +13,7 @@ use splitter_core::project::Project;
 use splitter_core::{
     AnalyzedSample, ApplyOptions, ColumnSample, CsvFolder, CsvSource, DialectOverrides,
     EvaluationReport, FileCheck, FilePlan, FileState, FolderFile, InputSettings, ProblemReport,
-    Recipe, SplitterError, TextEncoding, Tokenizer, Workspace,
+    Recipe, RowContext, SplitterError, Suggestions, TextEncoding, Tokenizer, Workspace,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -59,6 +60,8 @@ enum Command {
     Init(InitCommand),
     #[command(about = messages::ABOUT_INSPECT)]
     Inspect(InspectCommand),
+    #[command(about = messages::ABOUT_PROFILE)]
+    Profile(ProfileCommand),
     #[command(about = messages::ABOUT_REVIEW)]
     Review(ReviewCommand),
     #[command(about = messages::ABOUT_APPLY)]
@@ -94,6 +97,7 @@ impl Cli {
         match &self.command {
             Command::Init(command) => command.run(),
             Command::Inspect(command) => command.run(&self.dialect),
+            Command::Profile(command) => command.run(&self.dialect),
             Command::Review(command) => command.run(&self.dialect),
             Command::Apply(command) => command.run(&self.dialect),
             Command::Test(command) => command.run(&self.dialect),
@@ -191,6 +195,31 @@ impl InspectCommand {
 }
 
 #[derive(Args)]
+struct ProfileCommand {
+    csv: PathBuf,
+    #[arg(long, help = messages::HELP_PROFILE_COLUMN)]
+    column: String,
+}
+
+impl ProfileCommand {
+    fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
+        let workspace = current_workspace()?;
+        let source = dialect.open_csv(&workspace, &self.csv)?;
+        let profile = source.column_profile(&self.column)?;
+        let context = RowContext::of_source(&source, &self.column)?;
+        let suggestions = Suggestions::for_column(&profile, &context);
+        print!(
+            "{}",
+            ProfileReport {
+                profile: &profile,
+                suggestions: &suggestions,
+            }
+        );
+        Ok(Outcome::Success)
+    }
+}
+
+#[derive(Args)]
 struct ReviewCommand {
     csv: PathBuf,
     #[arg(long, help = messages::HELP_COLUMN)]
@@ -212,7 +241,7 @@ impl ReviewCommand {
         if workspace.project().is_none() {
             println!("{}", messages::NO_DECISION_LOG);
         }
-        let session = workspace.start_review(&source, recipe)?;
+        let session = workspace.start_review(&source, recipe, &[])?;
         let session = ReviewLoop::new(session, Terminal::detect(), recipe_path.clone()).run()?;
         let decisions = session.decisions();
         let log_path = session.log().path().map(Path::to_path_buf);

@@ -8,6 +8,7 @@ use crate::proposal::{AnalyzedSample, PatternStats, Proposal, ProposalEngine};
 use crate::recipe::Recipe;
 use crate::rule::RuleDefinition;
 use crate::step::{OnMultiple, Origin, Provenance, Step, StepKind, ValueRange};
+use crate::suggestion::{PreparedChange, PreparedProposals, PreparedStep};
 use crate::text::Tokenizer;
 use crate::working_sample::{Preview, PreviewRows, ResidualHint, ResidualSummary, WorkingSample};
 use std::path::Path;
@@ -80,16 +81,19 @@ pub struct ReviewSession {
     draft: Option<ProposalDraft>,
     log: DecisionLog,
     decisions: usize,
+    prepared: Vec<(ProposalId, PreparedStep)>,
 }
 
 impl ReviewSession {
+    /// Starts the review of a column's values; changes chosen in the column check come first.
     pub fn start(
         sample: &ColumnSample,
         input: SessionInput,
-        recipe: Recipe,
+        mut recipe: Recipe,
         config: &ProjectConfig,
         base_dir: &Path,
         mut log: DecisionLog,
+        prepared: &[PreparedStep],
     ) -> Result<Self> {
         recipe.validate_against(&input.headers)?;
         if sample.column() != recipe.input.column {
@@ -99,9 +103,17 @@ impl ReviewSession {
                 recipe.input.column
             )));
         }
-        let engine =
+        if prepared
+            .iter()
+            .any(|step| step.change == PreparedChange::CleanSpaces)
+        {
+            recipe.input.clean_spaces = true;
+        }
+        let mut engine =
             ProposalEngine::standard(config.proposals.clone(), &recipe.input.column, base_dir);
-        let analyzed = AnalyzedSample::analyze(sample, &Tokenizer::default());
+        engine.prepare(PreparedProposals::of(prepared));
+        let sample = sample.read_with(&recipe.input);
+        let analyzed = AnalyzedSample::analyze(&sample, &Tokenizer::default());
         let working = WorkingSample::new(analyzed, engine, &recipe)?;
         log.session_started(&input, &recipe.input.column)?;
         let mut session = Self {
@@ -118,6 +130,10 @@ impl ReviewSession {
             draft: None,
             log,
             decisions: 0,
+            prepared: prepared
+                .iter()
+                .filter_map(|step| Some((step.candidate()?.id(), step.clone())))
+                .collect(),
         };
         session.refresh()?;
         Ok(session)
@@ -141,6 +157,14 @@ impl ReviewSession {
 
     pub fn log(&self) -> &DecisionLog {
         &self.log
+    }
+
+    /// The column-check change a proposal comes from, if it does.
+    pub fn prepared_step(&self, id: &ProposalId) -> Option<&PreparedStep> {
+        self.prepared
+            .iter()
+            .find(|(prepared, _)| prepared == id)
+            .map(|(_, step)| step)
     }
 
     pub fn current(&self) -> Option<&ProposalDraft> {

@@ -20,6 +20,7 @@ pub mod shape;
 pub mod spelling;
 pub mod split;
 pub mod step;
+pub mod suggestion;
 pub mod text;
 pub mod working_sample;
 pub mod workspace;
@@ -62,6 +63,10 @@ pub use split::{CompiledRecipe, FieldOutcome, FieldStatus, Residual, SplitRow};
 pub use step::{
     CreationStats, FlagExtraction, NoiseRemoval, OnMultiple, Origin, ProposalKind, Provenance,
     Step, StepKind, ValueExtraction, ValueRange,
+};
+pub use suggestion::{
+    Answer, ColumnSuffixes, Finding, PreparedChange, PreparedStep, RowContext, Rule, Suggestion,
+    Suggestions,
 };
 pub use text::{Span, TextSignature, Token, Tokenizer};
 pub use working_sample::{

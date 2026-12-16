@@ -113,7 +113,10 @@ fn a_column_profile_knows_the_delimiter_inside_values() {
     assert_eq!(profile.rows(), 2);
     let delimiter = CharacterIssue::Delimiter(';');
     assert_eq!(profile.characters().rows_with(delimiter), 1);
-    assert_eq!(profile.rows_matching(&RowFilter::Character(delimiter)), [0]);
+    assert_eq!(
+        profile.rows_matching(&RowFilter::Characters(vec![delimiter])),
+        [0]
+    );
 }
 
 #[test]

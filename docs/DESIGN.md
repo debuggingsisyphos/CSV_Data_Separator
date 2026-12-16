@@ -923,7 +923,7 @@ error[file_syntax]: the file has a syntax error
 
 ## 18. Plan: judging a column with a profile (layer 2)
 
-Status: design agreed, implementation plan written below; phase 1 (core profile) built. A throwaway egui prototype rendered the screens (German texts, generated data); it is not part of the repository.
+Status: design agreed, implementation plan written below; phases 1 (core profile) and 2 (rules, prepared steps, `splitter profile`) built. A throwaway egui prototype rendered the screens (German texts, generated data); it is not part of the repository.
 
 ### The three layers
 
@@ -989,14 +989,15 @@ Two new modules in `splitter-core`, both free of any GUI type, so the CLI and te
   - `ColumnProfile { column, values, shapes, parts, amounts, positions, characters, spellings, lengths, frequent }`: computed by `ColumnProfile::of(column, values, delimiter)` or `CsvSource::column_profile(column)`. Each field is a value type that knows its own view: `ShapeTally`, `PartTally`, `AmountSummary` (only when at least half of the filled values read as numbers), `PositionStrip` (of the rows with rare shapes), `CharacterChecks`, `SpellingGroups`, `LengthTally`, `FrequentValues` (top 20 and placeholder candidates). Each one answers `has_findings()`, and `ColumnProfile::views()` returns the available views with findings first, so the order comes from the profile, not from the screen.
   - `PartKind`: word, number with n digits, number with separators, number with suffix, code (digits mixed with letters or symbols), symbols, bracketed text. A token's kind comes from its characters only.
   - `Amount::read(text, mark)`: reads a number in German or English notation with an optional currency symbol (format knowledge, allowed). `DecimalMark::of_column` decides the mark once per column from values that show it beyond doubt (comma when none does), so `1.299` reads as 1299 in a German column; groups of thousands must have three digits, otherwise the value is not a readable number. `step.rs` keeps its own simpler reading for value ranges.
-  - `RowFilter`: what a click on a graph means (a shape, a part kind, a value, a row range, an amount range, a length range, a spelling, a character issue). `matches(row, value)` and `marks(value) -> Vec<Span>` give the rows to show and the parts to highlight. The GUI only holds the current `RowFilter`; it never decides itself which rows match.
+  - `RowFilter`: what a click on a graph or a suggestion's "see …" means (shapes, a part kind, a bracketed tail, values, a block of rows, a set of rows, an amount filter, a length range, spellings, character issues; one click is a set of one). `matches(row, value)` and `marks(value) -> Vec<Span>` give the rows to show and the parts to highlight. The GUI only holds the current `RowFilter`; it never decides itself which rows match.
   - The existing `csv_source::ColumnProfile` (filled rows only) is renamed `ColumnFill`, so the name means one thing.
 - `suggestion.rs`: the **rule catalogue**.
-  - `Rule`: one variant per rule in the table above, each with its name, its threshold as a named constant, and `fn find(&ColumnProfile, &RowContext) -> Option<Suggestion>`. `RowContext` holds the other columns' values of the same rows, for "same as another column".
-  - `Suggestion { rule, strength, title, examples, filter, answer }`: `filter` is the `RowFilter` behind "see …"; `answer` is `Leave` or `Change`, pre-set by the rule.
-  - `Suggestions::for_column(profile, context)`: all rules, sorted by strength, at most `SHOWN_SUGGESTIONS` (6) shown, the rest counted.
-  - `Suggestion::prepared_step() -> Option<PreparedStep>`: what a `Change` answer becomes in layer 3 (next section).
-- `ColumnVerdict::Keep` gets an optional `expected: Vec<String>`, the common shapes of the column when it was kept with "expect this in the next files". It is read with a serde default, so existing `checks.toml` files stay valid. Taking over checks for the next file compares its shapes and sends the column back to "To check" when new shapes cover more than the rare-shape threshold.
+  - `Rule`: one variant per rule in the table above, each with a stable name (`rare_shapes`, …), its view, its pre-set answer, its thresholds as named constants, and `fn find(&ColumnProfile, &RowContext) -> Option<Suggestion>`. `RowContext` holds the other columns' values of the same rows, for "same as another column" (`RowContext::of_source`).
+  - `Finding`: what the rule found, as data (rare shapes and their cluster, a part kind, the other column and a pattern, spelling aliases, placeholder values); the GUI and the CLI turn it into text in their language.
+  - `Suggestion { rule, finding, filter, rows, strength, examples, answer }`: `filter` is the `RowFilter` behind "see …"; `answer` is `Leave` or `Change`, pre-set by the rule (Leave for zero amounts and bracketed tails).
+  - `Suggestions::for_column(profile, context)`: all rules, sorted by strength, at most `SHOWN` (6) shown, the rest counted.
+  - `Suggestion::prepared_step(column, suffixes) -> Option<PreparedStep>`: what a `Change` answer becomes in layer 3 (next section). `ColumnSuffixes` holds the words for new columns ("Hinweis", "Klammer" in German), passed in by the interface.
+- `ColumnVerdict::Keep` gets an optional `expected: Vec<String>`, the common shapes of the column when it was kept with "expect this in the next files" (`ShapeTally::common_shapes`, checked with `ShapeTally::meets`). It is read with a serde default, so existing `checks.toml` files stay valid. Taking over checks for the next file compares its shapes and sends the column back to "To check" when new shapes cover more than the rare-shape threshold.
 
 ### How the choices reach layer 3
 
@@ -1013,7 +1014,7 @@ A `Change` answer never changes data by itself. It becomes a **prepared step** a
 | Bracketed tail | extract value, pattern for bracketed text at the end, column "‹name› Klammer" |
 | Placeholders | ignore, pattern of the found placeholder values, anchored |
 
-Core change: `ReviewSession::start` takes the prepared steps and puts them before the proposals; `Workspace::start_review` passes them on.
+Core change: `ReviewSession::start` takes the prepared steps. Steps with a pattern become pinned proposals (`PreparedStep::candidate`, proposed by the rule's name) that come first and are shown even below the minimum coverage; proposals whose matches are of a preferred part kind come next; confirmed spellings are added as aliases to category proposals that contain the usual spelling; `CleanSpaces` sets `clean_spaces` on the recipe and the sample is read with it. `ReviewSession::prepared_step(id)` tells the interface which proposal came from the column check, so it can pre-select Ignore. `Workspace::start_review` passes the steps on and puts their rows into the sample, so a rare value is there to review.
 
 ### GUI
 

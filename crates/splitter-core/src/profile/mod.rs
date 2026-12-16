@@ -3,9 +3,6 @@ mod parts;
 mod shapes;
 mod writing;
 
-#[cfg(test)]
-mod tests;
-
 pub use distribution::{
     Amount, AmountBin, AmountFilter, AmountRange, AmountSummary, DecimalMark, LengthBin,
     LengthTally, Quartiles,
@@ -53,29 +50,34 @@ impl ProfileView {
 /// Which rows of a column a click on a view stands for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RowFilter {
-    Shape(Shape),
+    Shapes(Vec<Shape>),
     Part(PartKind),
-    Value(String),
-    Rows(Range<usize>),
+    BracketedTail,
+    Values(Vec<String>),
+    Block(Range<usize>),
+    Rows(Vec<usize>),
     Amount {
         mark: DecimalMark,
         filter: AmountFilter,
     },
     Length(RangeInclusive<usize>),
-    Spelling(String),
-    Character(CharacterIssue),
+    Spellings(Vec<String>),
+    Characters(Vec<CharacterIssue>),
 }
 
 impl RowFilter {
     pub fn matches(&self, row: usize, value: &str) -> bool {
         match self {
-            Self::Value(wanted) => value == wanted,
-            Self::Rows(rows) => rows.contains(&row),
+            Self::Values(wanted) => wanted.iter().any(|wanted| wanted == value),
+            Self::Block(rows) => rows.contains(&row),
+            Self::Rows(sorted_rows) => sorted_rows.binary_search(&row).is_ok(),
             _ if !is_filled(value) => false,
-            Self::Shape(shape) => Shape::generic(value) == *shape,
+            Self::Shapes(shapes) => shapes.contains(&Shape::generic(value)),
             Self::Amount { mark, filter } => filter.admits(Amount::read(value, *mark)),
             Self::Length(lengths) => lengths.contains(&value.chars().count()),
-            Self::Part(_) | Self::Spelling(_) | Self::Character(_) => !self.marks(value).is_empty(),
+            Self::Part(_) | Self::BracketedTail | Self::Spellings(_) | Self::Characters(_) => {
+                !self.marks(value).is_empty()
+            }
         }
     }
 
@@ -88,13 +90,27 @@ impl RowFilter {
                 .filter(|part| part.kind == *kind)
                 .map(|part| part.span)
                 .collect(),
-            Self::Spelling(spelling) => SpellingGroups::words(value)
-                .filter(|(_, word)| word == spelling)
+            Self::BracketedTail => {
+                let end = value.trim_end().len();
+                Part::scan(value)
+                    .into_iter()
+                    .filter(|part| part.kind == PartKind::Bracketed && part.span.end == end)
+                    .map(|part| part.span)
+                    .collect()
+            }
+            Self::Spellings(spellings) => SpellingGroups::words(value)
+                .filter(|(_, word)| spellings.iter().any(|spelling| spelling == word))
                 .map(|(start, word)| start..start + word.len())
                 .collect(),
-            Self::Character(issue) => issue.spans(value),
-            Self::Shape(_)
-            | Self::Value(_)
+            Self::Characters(issues) => {
+                let mut spans: Vec<Span> =
+                    issues.iter().flat_map(|issue| issue.spans(value)).collect();
+                spans.sort_by_key(|span| span.start);
+                spans
+            }
+            Self::Shapes(_)
+            | Self::Values(_)
+            | Self::Block(_)
             | Self::Rows(_)
             | Self::Amount { .. }
             | Self::Length(_) => Vec::new(),
