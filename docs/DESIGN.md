@@ -799,7 +799,7 @@ Status: planned, not built.
 **Goal.** The program recognises misspellings of known values, maps them to the canonical spelling and says so, both in the review and in every apply. Nothing is corrected silently.
 
 - **Matching.** After the exact regex, words that matched nothing are compared with the vocabulary by edit distance (Damerau–Levenshtein: insertion, deletion, substitution, swap of neighbours). Limits by length, so that short codes are never "corrected" (`HP` must not become `HQ`): words under 5 letters need an exact match, 5–8 letters allow 1 edit, 9 and more allow 2. A correction is only made when exactly one vocabulary value is nearest; a tie is left alone. Multi-word values (`Windows 11 Pro`) are compared word by word.
-- **German spelling equivalences.** `ä/ae`, `ö/oe`, `ü/ue` and `ß/ss` count as equal, not as edits (`Kuehler` = `Kühler`).
+- **German spelling equivalences in the data.** `ä/ae`, `ö/oe`, `ü/ue` and `ß/ss` count as equal, not as edits (`Kuehler` = `Kühler`), always, independent of the interface language.
 - **In the recipe.** A setting on the rule, `typos = "auto"` (the limits above) or `"off"`, default `"auto"` for new category steps and `"off"` for existing recipes, so old recipes give the same output. Values the person confirmed in the review are written out as `aliases = { "Lenvo" = "Lenovo" }`, so the recipe shows every known misspelling and exact aliases stay exact.
 - **Field status.** A new status `corrected`: counted as a match for coverage, but listed with examples in the report and the preview filter ("rows with corrected typos"), so a wrong correction is easy to spot. A per-step count goes into the apply report and the summary.
 - **In the review.** The category proposer folds misspellings into the value they belong to (`Lenovo (2 104, of them 3 corrected: Lenvo, Lenov)`). The Refine section lists each correction with its row count and a checkbox; unticking one keeps that word out (`not_typo` list in the rule).
@@ -826,7 +826,7 @@ Status: planned, not built.
 
 ### Open questions, with proposed answers
 
-1. **Order.** Proposed: languages first (phases 1–2), then typos, so the typo screens are written in both languages once instead of translated afterwards.
+1. **Order.** Proposed: languages first (phases 1–2), then typos. The two are independent: typo matching works on the words in the data, whatever language the interface shows. Only the typo feature's new labels in the GUI ("corrected", the list of corrections) would be written in both languages once instead of translated afterwards.
 2. **Typos on by default?** Proposed: on for new category steps, off for existing recipes (same output as before until the person turns it on).
 3. **Texts as Rust structs or as translation files (TOML) loaded at start?** Proposed: Rust structs. A missing or misspelled text is caught when building, sentences can order their numbers freely, and no new dependency is needed. Files would let a translator add a language without building, at the price of runtime gaps and a placeholder syntax.
 4. **The computer's language.** Proposed: the small `sys-locale` crate (no further dependencies). Reading `LANG` alone misses Windows and apps started from the macOS Finder.
