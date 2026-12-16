@@ -23,15 +23,28 @@ folder on your `PATH`. The archive also contains `splitter-gui`, the graphical v
   `xattr -d com.apple.quarantine splitter splitter-gui`.
 - **Windows:** SmartScreen may warn about an unknown publisher; choose "More info" and "Run anyway".
 
-Or build it from source with a current stable Rust toolchain (<https://rustup.rs>):
+Or build it from source with a current stable Rust toolchain (<https://rustup.rs>) and git 2.42 or newer.
+The repository uses SHA-256 object ids, which `cargo install --git` cannot fetch, so clone it first and
+install from the clone:
 
 ```bash
-cargo install --git https://github.com/debuggingsisyphos/CSV_Data_Separator splitter-cli
+git clone https://github.com/debuggingsisyphos/CSV_Data_Separator
 ```
 
 ```bash
-cargo install --git https://github.com/debuggingsisyphos/CSV_Data_Separator splitter-gui
+cd CSV_Data_Separator
 ```
+
+```bash
+cargo install --locked --path crates/splitter-cli
+```
+
+```bash
+cargo install --locked --path crates/splitter-gui
+```
+
+Both land in `~/.cargo/bin`, which rustup puts on your `PATH`. To update later, run `git pull` in the
+clone and the two install commands again.
 
 ## Quickstart
 
