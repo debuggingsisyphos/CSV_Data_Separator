@@ -1,3 +1,6 @@
+use crate::problem::{Location, Problem, ProblemKind, TextPosition};
+use std::io::ErrorKind;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 pub type Result<T> = std::result::Result<T, SplitterError>;
@@ -12,7 +15,11 @@ pub enum SplitterError {
     #[error("CSV error: {0}")]
     Csv(#[from] csv::Error),
     #[error("cannot parse {path}: {reason}")]
-    Parse { path: PathBuf, reason: String },
+    Parse {
+        path: PathBuf,
+        reason: String,
+        position: Option<TextPosition>,
+    },
     #[error("the input has no header row")]
     MissingHeader,
     #[error("the header name '{0}' occurs more than once")]
@@ -39,10 +46,12 @@ impl SplitterError {
         }
     }
 
-    pub fn parse(path: &Path, reason: impl ToString) -> Self {
+    /// A TOML file that does not parse; `span` is where the parser stopped, in bytes of `text`.
+    pub fn syntax(path: &Path, text: &str, span: Option<Range<usize>>, reason: &str) -> Self {
         Self::Parse {
             path: path.to_path_buf(),
-            reason: reason.to_string(),
+            reason: reason.trim().to_string(),
+            position: span.map(|span| TextPosition::of_byte(text, span.start)),
         }
     }
 
@@ -55,5 +64,134 @@ impl SplitterError {
             pattern: pattern.to_string(),
             reason: reason.to_string(),
         }
+    }
+
+    /// The error as a person should see it: what, where, and what to do.
+    pub fn problem(&self) -> Problem {
+        match self {
+            Self::Io { path, source } => Self::file_problem(path, source),
+            Self::Csv(error) if error.is_io_error() => {
+                Problem::new(ProblemKind::FileAccess, "the CSV file cannot be read").because(error)
+            }
+            Self::Csv(error) => {
+                let problem = Problem::new(ProblemKind::CsvMalformed, "the CSV file is malformed");
+                match error.position() {
+                    Some(position) => problem.at(Location::InputLine(position.line())),
+                    None => problem,
+                }
+                .because(error)
+            }
+            Self::Parse {
+                path,
+                reason,
+                position,
+            } => Problem::new(ProblemKind::FileSyntax, "the file has a syntax error")
+                .at(Location::File {
+                    path: path.clone(),
+                    position: *position,
+                })
+                .because(reason),
+            Self::MissingHeader => Problem::new(ProblemKind::NoHeader, self.to_string()),
+            Self::DuplicateHeader(name) => {
+                Problem::new(ProblemKind::DuplicateHeader, self.to_string())
+                    .at(Location::Column(name.clone()))
+            }
+            Self::MissingColumn(column) => Problem::new(
+                ProblemKind::UnknownColumn,
+                format!("the file has no column '{column}'"),
+            )
+            .at(Location::Column(column.clone())),
+            Self::InvalidPattern { pattern, reason } => Problem::new(
+                ProblemKind::InvalidRegex,
+                "the regular expression is not valid",
+            )
+            .at(Location::Pattern(pattern.clone()))
+            .because(reason),
+            Self::InvalidRecipe(message) => {
+                Problem::new(ProblemKind::InvalidRecipe, message.clone())
+            }
+            Self::UnsupportedFormat { .. } => {
+                Problem::new(ProblemKind::NewerFormat, self.to_string())
+            }
+            Self::ProjectNotFound => Problem::new(
+                ProblemKind::NoProject,
+                "no project found in this folder or above",
+            ),
+            Self::InvalidDecision(message) => {
+                Problem::new(ProblemKind::NotAllowed, message.clone())
+            }
+        }
+    }
+
+    fn file_problem(path: &Path, source: &std::io::Error) -> Problem {
+        const WINDOWS_SHARING_VIOLATIONS: [i32; 2] = [32, 33];
+        let is_in_use = cfg!(windows)
+            && source
+                .raw_os_error()
+                .is_some_and(|code| WINDOWS_SHARING_VIOLATIONS.contains(&code));
+        let (kind, summary) = match source.kind() {
+            _ if is_in_use => (
+                ProblemKind::FileInUse,
+                "the file is open in another program",
+            ),
+            ErrorKind::NotFound => (
+                ProblemKind::FileNotFound,
+                "the file or folder does not exist",
+            ),
+            ErrorKind::PermissionDenied => {
+                (ProblemKind::NoPermission, "no permission to use the file")
+            }
+            _ => (
+                ProblemKind::FileAccess,
+                "the file cannot be read or written",
+            ),
+        };
+        Problem::new(kind, summary)
+            .at(Location::File {
+                path: path.to_path_buf(),
+                position: None,
+            })
+            .because(source)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Recipe;
+
+    #[test]
+    fn recipe_syntax_errors_point_at_line_and_column() {
+        let path = Path::new("recipes/notebooks.toml");
+        let text = "format = 1\nname = \"notebooks\nsteps = []\n";
+        let problem = Recipe::from_toml(text, path).unwrap_err().problem();
+        assert_eq!(problem.kind, ProblemKind::FileSyntax);
+        let Some(Location::File {
+            path: located,
+            position: Some(position),
+        }) = problem.location
+        else {
+            panic!("no position in {problem:?}");
+        };
+        assert_eq!(located, path);
+        assert_eq!(position.line, 2);
+        assert!(problem.cause.is_some());
+    }
+
+    #[test]
+    fn missing_files_are_told_apart_from_forbidden_ones() {
+        let path = Path::new("januar.csv");
+        let missing = SplitterError::io(path, std::io::Error::from(ErrorKind::NotFound));
+        let forbidden = SplitterError::io(path, std::io::Error::from(ErrorKind::PermissionDenied));
+        assert_eq!(missing.problem().kind, ProblemKind::FileNotFound);
+        assert_eq!(forbidden.problem().kind, ProblemKind::NoPermission);
+        assert!(!missing.problem().fixes.is_empty());
+    }
+
+    #[test]
+    fn unknown_columns_name_the_column() {
+        let problem = SplitterError::MissingColumn("Marke".into()).problem();
+        assert_eq!(problem.kind, ProblemKind::UnknownColumn);
+        assert_eq!(problem.location, Some(Location::Column("Marke".into())));
     }
 }

@@ -94,7 +94,8 @@ impl Checklist {
             return Ok(Self::default());
         }
         let text = std::fs::read_to_string(path).map_err(|error| SplitterError::io(path, error))?;
-        toml_edit::de::from_str(&text).map_err(|error| SplitterError::parse(path, error))
+        toml_edit::de::from_str(&text)
+            .map_err(|error| SplitterError::syntax(path, &text, error.span(), error.message()))
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {

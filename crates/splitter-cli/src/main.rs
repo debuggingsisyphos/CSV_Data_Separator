@@ -1,4 +1,5 @@
 mod commands;
+mod failure;
 mod messages;
 mod render;
 mod review;
@@ -7,6 +8,7 @@ mod terminal;
 
 use clap::Parser;
 use commands::Cli;
+use failure::Failure;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -14,7 +16,7 @@ fn main() -> ExitCode {
     match cli.run() {
         Ok(outcome) => outcome.exit_code(),
         Err(error) => {
-            eprintln!("{} {error:#}", messages::ERROR_PREFIX);
+            eprint!("{}", Failure::new(&error));
             commands::Outcome::Failure.exit_code()
         }
     }

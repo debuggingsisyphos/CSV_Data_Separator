@@ -1,3 +1,4 @@
+use crate::failure::Failure;
 use crate::messages;
 use crate::review_screen::{PreviewTable, ReviewScreen, StatsLine, VocabularyList};
 use crate::terminal::Terminal;
@@ -136,7 +137,7 @@ impl ReviewLoop {
                 Ok(Flow::Quit) => break,
                 Ok(Flow::Continue) => {}
                 Err(error) => {
-                    println!("{} {error:#}", style(messages::ERROR_PREFIX).red().bold());
+                    print!("{}", Failure::new(&error));
                     self.terminal.wait_for_key(messages::PRESS_ANY_KEY)?;
                 }
             }
@@ -248,7 +249,7 @@ impl ReviewLoop {
                     return Ok(confirmed.then_some(pattern));
                 }
                 Err(error) => {
-                    println!("{} {error}", style(messages::ERROR_PREFIX).red().bold());
+                    print!("{}", Failure::new(&error.into()));
                     initial = pattern;
                 }
             }

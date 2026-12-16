@@ -261,6 +261,14 @@ are kept as `aliases`. Recipes made before keep `typos` off, so their output doe
 
 **Exit codes:** 0 = OK, 1 = error, 2 = finished with warnings (only with `--strict`).
 
+Errors say what happened, where, and what to do, the way the Rust compiler does:
+```
+error[file_syntax]: the file has a syntax error
+  --> recipes/notebooks.toml:3:5
+  = cause: extra `=`, expected nothing
+  = help: correct the file at that position, or restore it from a backup
+```
+
 ## Decision log
 
 Every review session writes `log/<time>_<user>_<session>.jsonl` with the proposals shown and every

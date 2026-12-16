@@ -8,6 +8,7 @@ pub mod evaluation;
 pub mod folder;
 pub mod identity;
 pub mod normalize;
+pub mod problem;
 pub mod project;
 pub mod proposal;
 pub mod proposers;
@@ -38,6 +39,7 @@ pub use evaluation::{ColumnAccuracy, EvaluationReport, GoldRow, GoldStandard, Mi
 pub use folder::{CsvFolder, FileCheck, FilePlan, FileState, FolderFile, FolderSummary};
 pub use identity::{ContentHash, ProposalId, RecipeId, SessionId, StepId};
 pub use normalize::{MapLookup, NormalizeOp, UnmappedPolicy};
+pub use problem::{Fix, Location, Problem, ProblemKind, TextPosition};
 pub use project::{
     ApplySettings, Locale, LogSettings, Project, ProjectConfig, ProposalSettings, ValuePrivacy,
 };

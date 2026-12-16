@@ -120,13 +120,13 @@ impl Recipe {
     }
 
     pub fn from_toml(text: &str, origin: &Path) -> Result<Self> {
-        let document: DocumentMut = text
-            .parse()
-            .map_err(|error| SplitterError::parse(origin, error))?;
+        let document: DocumentMut = text.parse().map_err(|error: toml_edit::TomlError| {
+            SplitterError::syntax(origin, text, error.span(), error.message())
+        })?;
         let document = RecipeMigration::upgrade(document)?;
         RecipeMigration::check_step_keys(&document)?;
         let recipe: Self = toml_edit::de::from_document(document)
-            .map_err(|error| SplitterError::parse(origin, error))?;
+            .map_err(|error| SplitterError::syntax(origin, text, error.span(), error.message()))?;
         recipe.validate_structure()?;
         Ok(recipe)
     }
