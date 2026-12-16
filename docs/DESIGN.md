@@ -920,3 +920,67 @@ error[file_syntax]: the file has a syntax error
 1. **Error codes** are short names, not numbers: they say something on their own and stay stable when errors are added.
 2. **Fixes are values, not text**, so a fix can be a button in the GUI and a sentence in the CLI from the same source.
 3. **No new dependency** for the dialogs: the logger uses the `log` crate the dialog library already brings.
+
+## 18. Plan: judging a column with a profile (layer 2)
+
+Status: design agreed in conversation, not built. A throwaway egui prototype rendered the screens (German texts, generated data); it is not part of the repository.
+
+### The three layers
+
+1. **File**: pick one file of the project (folder screen).
+2. **Column**: judge each column of the file: keep it or modify it (file screen). This section redesigns this layer.
+3. **Values**: divide one column's entries (review screen: Review, Test, Apply).
+
+A narrow **layer rail** at the very left of every screen, left of Progress / To check / Done, always shows the three layers with the current one highlighted and the file and column names filled in. A layer already reached can be clicked to go back to it.
+
+### Principles
+
+- **Ground truth is always visible.** The column's values sit next to every analysis, with row numbers, over all rows, scrolled virtually with a scroll bar that is always shown and a "rows x–y of n" note. When the statistics are wrong, the data still shows the truth.
+- **Inform first, suggest a little.** Graphs give the overview so the analyst finds patterns the program cannot name. A short list of suggestions is the smart part: only findings above a fixed strength, as many as fit without overloading (about six), the rest counted behind "show".
+- **No domain knowledge.** The program reports only structure (shapes, parts, positions, lengths, counts), format (number and date notation such as German decimals with €, currency symbols, encodings, whitespace) and facts across columns of the same row ("equals column Artikel"). Never meaning: no "brand", "RAM", "free accessory". Names of new columns come from the analyst in layer 3 or from the column's own name plus a generic suffix.
+- Every number in a graph is a door: clicking a bar, histogram column or strip block filters the value table to exactly those rows; the filter shows as a chip with ×, clicking it again or × shows all rows again. Matching parts of a value are highlighted.
+
+### Screen of layer 2
+
+- Left: layer rail, then the column list as today (Progress, To check with "n suggestions" per column, Looks fine, Done).
+- Middle: the selected column's values (row number, value with visible whitespace: `·` for an extra space).
+- Right: one **view** at a time. Above it ‹ and › (also ← →) and one dot per view. A view with findings has an orange dot and comes first; quiet views have grey dots. Opening a view ticks its dot. Views are not a checklist of their own and never block a decision; the decision bar says "3 of 6 views seen".
+- Bottom: the suggestions (at most about a third of the window height, scrolling) and the decision bar.
+- Each suggestion: what was found, a few example values, the rule that found it, a link to its view ("see Shapes"), and a two-way answer already set to a proposal (e.g. *Leave* / *Move to column "Preis Hinweis"*). Answers decide the primary button: any change makes **Modify → layer 3** primary, none makes **Keep (K)** primary. Keep offers "expect this in the next files too".
+- The step to layer 3 is prominent: a large primary button naming the destination ("Weiter zu 3: Werte aufteilen ›", Enter), and the chosen changes arrive there on the to-do list. With nothing to change it reads "So lassen, nächste Spalte ›" (K), with a small "Doch aufteilen…" beside it. The rail's third step shows "n Änderungen bereit" or "nichts zu ändern".
+
+### Views (each generic)
+
+| View | Shows | Click filters |
+|---|---|---|
+| Shapes | digit runs as 9, letter runs as a; rows per shape; rare shapes orange | rows of a shape |
+| Distribution | for numbers: histogram (log), quartiles, zeros and outliers beyond 3 × IQR orange, "n values not a readable number" | rows in a bin |
+| Position in file | 60 blocks over all rows, blocks with marked rows orange, clusters named | rows of a block |
+| Frequent values | top values with counts | rows with a value |
+| Characters | extra or double spaces, no-break spaces, control characters, encoding damage, the delimiter inside values; passed checks with a tick | rows with the issue |
+| Parts | tokens sorted into word, letters and digits, number with suffix, number with n digits, bracketed text; share of rows; rare kinds (< 5 % of rows) orange | rows containing a kind, kind highlighted |
+| Spellings | frequent words and rare words that differ only in case or one letter (synonyms are not detectable and not attempted) | rows with a spelling |
+| Length | characters per value | rows in a length range |
+
+### Suggestion rules (the whole catalogue; each is generic)
+
+| Rule | Fires when | Proposal |
+|---|---|---|
+| Rare shapes | values whose shape covers < 0.3 % of rows; mentions a block if most sit together | move them to a column "‹name› Hinweis" |
+| Zero amounts | numeric column with values equal to 0 | leave (zero may be meant) / treat as empty |
+| Packed parts | a part kind other than words appears in most rows | split in layer 3 |
+| Same as another column | a token equals another column's value in the same row in most rows where it appears | remove from the text |
+| Spelling variants | rare case or one-letter variants of a frequent word | unify the spelling |
+| Extra whitespace | double, leading or trailing spaces | clean up spaces |
+| Bracketed tail | bracketed text at the end of some values | leave / own column |
+| Placeholders | values like `-`, `k.A.`, `n/a`, `NULL` in an otherwise typed column | treat as empty |
+
+The suggestion shows its rule's name so the analyst sees why it fired.
+
+Why the suggestions are general: no rule knows what the column is about. Each one counts a structural fact (a shape, a part kind, a token equal to another column, a one-letter difference, a space) and fires above a fixed strength. A text in the suggestion such as "7-digit number" or "number with suffix" is the part kind's generic name filled in with the count; the example values are taken from the rows. On a column of addresses, measurements or product names the same rules give "Zahl, 5 Ziffern" or "Text in Klammern" instead. A rule that cannot be stated this way does not belong in the catalogue.
+
+Narrow windows: below about 1,100 pixels the layer rail shrinks to its three numbered badges (names in the hover text), so the values keep their width. The decision bar's sentence wraps above its buttons.
+
+### Test data (separate plan, after this)
+
+Research (report `Messy CSV test datasets`, kept outside the repository) found: messy data with ground truth is reachable on raw.githubusercontent.com (Pollock CSV corpus MIT, Raha/Baran dirty/clean pairs Apache-2.0, Northwind rebuilt from Microsoft's MIT script, Library Carpentry DOAJ sample CC BY 4.0, ftfy mojibake cases Apache-2.0); German quirks are not, so a seeded generator makes decimal commas, German dates, placeholders, umlaut variants and windows-1252 damage. Fixtures go to `tests/fixtures/<purpose>/<case>/` with input, expected output, cell-level truth and metadata.
