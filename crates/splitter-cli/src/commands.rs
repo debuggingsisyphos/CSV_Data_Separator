@@ -11,8 +11,8 @@ use clap::{Args, Parser, Subcommand};
 use splitter_core::project::Project;
 use splitter_core::{
     AnalyzedSample, ApplyOptions, ColumnSample, CsvFolder, CsvSource, DialectOverrides,
-    EvaluationReport, FileCheck, FilePlan, FileState, FolderFile, InputSettings, Recipe,
-    TextEncoding, Tokenizer, Workspace,
+    EvaluationReport, FileCheck, FilePlan, FileState, FolderFile, InputSettings, ProblemReport,
+    Recipe, SplitterError, TextEncoding, Tokenizer, Workspace,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -43,9 +43,13 @@ impl DialectArgs {
     }
 
     fn open_csv(&self, workspace: &Workspace, path: &Path) -> anyhow::Result<CsvSource> {
-        workspace
+        let source = workspace
             .open_csv(path, self.overrides())
-            .with_context(|| format!("{} {}", messages::READING, path.display()))
+            .with_context(|| format!("{} {}", messages::READING, path.display()))?;
+        if let Some(problem) = source.encoding_problem() {
+            eprint!("{}", ProblemReport::from(problem));
+        }
+        Ok(source)
     }
 }
 
@@ -104,10 +108,9 @@ fn current_workspace() -> anyhow::Result<Workspace> {
 
 fn project_folder(directory: &Path) -> anyhow::Result<(Workspace, CsvFolder)> {
     let workspace = Workspace::locate(directory);
-    ensure!(
-        workspace.project().is_some(),
-        messages::FOLDER_NEEDS_PROJECT
-    );
+    if workspace.project().is_none() {
+        return Err(SplitterError::ProjectNotFound).context(messages::FOLDER_NEEDS_PROJECT);
+    }
     let folder = CsvFolder::read(&workspace, directory)?;
     Ok((workspace, folder))
 }

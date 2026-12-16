@@ -3,7 +3,7 @@ use crate::file_checks::{ColumnState, FileChecks, FileColumn};
 use crate::file_dialog::FileChoice;
 use crate::graphics::{Mark, ShareBar, ShareRing};
 use crate::language::{Texts, texts};
-use crate::notices::StatusLine;
+use crate::notices::{Offer, Remedy, StatusLine};
 use crate::opened_csv::{OpenedCsv, RecipeStatus};
 use crate::pages::FileOutputPage;
 use crate::review::{FinishedReview, Leave, ReviewScreen};
@@ -12,7 +12,7 @@ use eframe::egui::{
     Align, Button, CentralPanel, CollapsingHeader, ComboBox, Grid, Key, Layout, Modifiers, Panel,
     RichText, ScrollArea, Ui,
 };
-use splitter_core::CsvFolder;
+use splitter_core::{CsvFolder, DialectOverrides, Fix, TextEncoding};
 use std::path::Path;
 
 struct ColumnSamples {
@@ -63,13 +63,28 @@ impl FileScreen {
 
     /// Opens a file; one with the same columns as an accepted file takes over its checks.
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        let mut checks = FileChecks::new(OpenedCsv::open(path)?)?;
+        Self::open_as(path, DialectOverrides::default())
+    }
+
+    fn open_as(path: &Path, overrides: DialectOverrides) -> anyhow::Result<Self> {
+        let mut checks = FileChecks::new(OpenedCsv::open_as(path, overrides)?)?;
         let taken_over = checks.take_over_known();
         let mut screen = Self::new(checks);
         if let Some(Some(taken_over)) = screen.status.report(taken_over) {
             screen.status.info(taken_over.describe());
         }
+        if let Some(problem) = screen.checks.opened.source.encoding_problem() {
+            screen.status.problem(problem);
+        }
         Ok(screen)
+    }
+
+    fn open_repaired(path: &Path) -> anyhow::Result<Self> {
+        let repaired = DialectOverrides {
+            encoding: Some(TextEncoding::Utf8Twice),
+            ..DialectOverrides::default()
+        };
+        Self::open_as(path, repaired)
     }
 
     pub fn path(&self) -> &Path {
@@ -243,7 +258,14 @@ impl FileScreen {
             let reloaded = self.checks.reload();
             self.status.report(reloaded);
         }
-        self.status.show(ui);
+        let offers = [Offer::Act(Fix::ReadRepaired)];
+        if let Some(Remedy::Act(Fix::ReadRepaired)) = self.status.show_offering(ui, &offers) {
+            let repaired = Self::open_repaired(&self.checks.opened.path);
+            transition = self
+                .status
+                .report(repaired)
+                .map(|screen| Transition::OpenFile(Box::new(screen)));
+        }
         transition
     }
 
@@ -528,9 +550,10 @@ impl FileScreen {
                                 texts().resumes_recipe,
                                 texts().steps.of(recipe.steps.len())
                             )),
-                            RecipeStatus::Unreadable(error) => {
-                                ui.colored_label(ui.visuals().error_fg_color, error)
-                            }
+                            RecipeStatus::Unreadable(problem) => ui.colored_label(
+                                ui.visuals().error_fg_color,
+                                texts().problems.describe(problem),
+                            ),
                         };
                         path_label(ui, &check.path);
                     });

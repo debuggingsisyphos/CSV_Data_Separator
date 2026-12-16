@@ -343,7 +343,9 @@ impl FileChecks {
                 );
                 Recipe::new(&check.name(), input)
             }
-            RecipeStatus::Unreadable(error) => anyhow::bail!("{error}"),
+            RecipeStatus::Unreadable(problem) => {
+                anyhow::bail!("{}", texts().problems.describe(problem))
+            }
         };
         let session = self
             .opened

@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod crash;
 mod decision_bar;
 mod file_checks;
 mod file_dialog;
@@ -20,12 +21,14 @@ mod tutorial;
 mod widgets;
 
 use app::{LaunchOptions, SplitterApp};
+use crash::Crash;
 use file_dialog::DialogFailures;
 use language::Language;
 use settings::Settings;
 
 fn main() -> eframe::Result {
     DialogFailures::listen();
+    Crash::listen();
     Settings::load()
         .language()
         .or_else(Language::of_system)

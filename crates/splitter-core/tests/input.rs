@@ -1,6 +1,8 @@
 mod support;
 
-use splitter_core::{ColumnSample, CsvSource, DialectOverrides, SplitterError, TextEncoding};
+use splitter_core::{
+    ColumnSample, CsvSource, DialectOverrides, Fix, ProblemKind, SplitterError, TextEncoding,
+};
 use support::{COMMA, SEMICOLON, demo_text, windows_1252};
 
 fn source(bytes: &[u8], preferred: u8) -> CsvSource {
@@ -119,4 +121,44 @@ fn fingerprint_identifies_the_input_bytes() {
     let second = source(b"a;b\n1;3\n", SEMICOLON);
     assert_ne!(first.fingerprint(), second.fingerprint());
     assert_eq!(first.fingerprint().short().len(), 8);
+}
+
+#[test]
+fn text_converted_twice_is_noticed_and_can_be_read_repaired() {
+    let original = "Artikel;Bezeichnung\nA1;Größe M, Bügel grün\n";
+    let (as_windows_1252, _, _) = encoding_rs::WINDOWS_1252.decode(original.as_bytes());
+    let converted_twice = as_windows_1252.as_bytes();
+    let garbled = source(converted_twice, SEMICOLON);
+    let problem = garbled
+        .encoding_problem()
+        .expect("the garbled text is noticed");
+    assert_eq!(problem.kind, ProblemKind::GarbledText);
+    assert_eq!(problem.fixes, [Fix::ReadRepaired]);
+
+    let repaired = CsvSource::from_bytes(
+        "repaired.csv",
+        converted_twice,
+        SEMICOLON,
+        DialectOverrides {
+            encoding: Some(TextEncoding::Utf8Twice),
+            ..DialectOverrides::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        repaired.column_values("Bezeichnung").unwrap(),
+        ["Größe M, Bügel grün"]
+    );
+    assert!(repaired.encoding_problem().is_none());
+}
+
+#[test]
+fn ordinary_german_text_is_not_taken_for_garbled() {
+    let text = "Artikel;Bezeichnung\nA1;Größe M, Bügel grün, 5 €\n";
+    assert!(
+        source(text.as_bytes(), SEMICOLON)
+            .encoding_problem()
+            .is_none()
+    );
+    assert!(!TextEncoding::looks_converted_twice("plain ascii"));
 }

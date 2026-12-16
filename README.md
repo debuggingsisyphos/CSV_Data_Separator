@@ -190,6 +190,11 @@ window); its columns then appear as a to-do list.
   (`%APPDATA%\splitter`, `~/Library/Application Support/splitter`, `~/.config/splitter`);
   `--language de` sets it for one run. English and German are available. Files keep their English keys
   (`not_mentioned`, `keep`), so recipes and reports work the same whatever the interface shows.
+- When something goes wrong, a card says what happened, where and what to do, with buttons for the fixes
+  it can carry out (**Try again**, **Other file…**, **Read repaired**); **Details** has the error code and
+  **Copy details** for a search or a bug report. A failed recipe save keeps the recipe and the review
+  open. Should splitter itself crash, the window says so instead of closing and writes
+  `crash-report.txt` to the settings folder.
 
 ### Working through a folder
 
@@ -268,6 +273,9 @@ error[file_syntax]: the file has a syntax error
   = cause: extra `=`, expected nothing
   = help: correct the file at that position, or restore it from a backup
 ```
+
+A file whose umlauts read `Ã¤` was converted twice (often opened as windows-1252 and saved as UTF-8 again).
+splitter warns about it; `--encoding utf-8-twice` reads it repaired.
 
 ## Decision log
 

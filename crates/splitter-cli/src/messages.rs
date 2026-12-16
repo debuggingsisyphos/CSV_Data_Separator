@@ -10,7 +10,7 @@ pub const HELP_BOM: &str = "Write a UTF-8 byte order mark so that Excel opens th
 pub const HELP_STATUS_COLUMN: &str = "Add a column that lists the fields needing attention per row";
 pub const READING: &str = "while reading";
 pub const HELP_DELIMITER: &str = "Override the detected delimiter (one character, or \\t for tab)";
-pub const HELP_ENCODING: &str = "Override the detected encoding (utf-8 or windows-1252)";
+pub const HELP_ENCODING: &str = "Override the detected encoding: utf-8, windows-1252, or utf-8-twice for UTF-8 that was converted twice (Ã¤ instead of ä)";
 pub const INVALID_DELIMITER: &str = "the delimiter must be a single ASCII character or \\t";
 pub const ERROR: &str = "error";
 
@@ -130,8 +130,7 @@ pub const ABOUT_CHECK: &str = "Show which files of a folder are accepted and whi
 pub const HELP_FOLDER: &str = "A folder inside a project";
 pub const HELP_APPLY_INPUT: &str =
     "The CSV file, or a folder: then every accepted, unchanged file is written again";
-pub const FOLDER_NEEDS_PROJECT: &str =
-    "a folder is checked inside a project: run `splitter init` there first";
+pub const FOLDER_NEEDS_PROJECT: &str = "while checking a folder, which works inside a project only";
 pub const RECIPE_REQUIRED: &str = "--recipe is required when applying to a file";
 pub const FOLDER_APPLY_ARGUMENTS: &str =
     "a folder is applied with the recipes of its checks; --recipe and --out are for a single file";

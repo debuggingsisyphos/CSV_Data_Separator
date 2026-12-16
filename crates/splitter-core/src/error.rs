@@ -197,4 +197,14 @@ mod tests {
         assert_eq!(problem.kind, ProblemKind::UnknownColumn);
         assert_eq!(problem.location, Some(Location::Column("Marke".into())));
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn files_locked_by_another_program_are_in_use() {
+        const SHARING_VIOLATION: i32 = 32;
+        let locked = std::io::Error::from_raw_os_error(SHARING_VIOLATION);
+        let problem = SplitterError::io(Path::new("out.csv"), locked).problem();
+        assert_eq!(problem.kind, ProblemKind::FileInUse);
+        assert!(problem.fixes.contains(&crate::Fix::Retry));
+    }
 }

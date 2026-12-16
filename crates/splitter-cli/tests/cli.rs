@@ -375,3 +375,29 @@ fn a_folder_is_checked_inside_a_project() {
         .code(FAILURE)
         .stderr_contains("splitter init");
 }
+
+#[test]
+fn checking_a_folder_outside_a_project_says_how_to_create_one() {
+    let directory = tempfile::tempdir().unwrap();
+    splitter()
+        .arg("check")
+        .arg(directory.path())
+        .run()
+        .code(FAILURE)
+        .stderr_contains("error[no_project]")
+        .stderr_contains("splitter init");
+}
+
+#[test]
+fn text_converted_twice_is_warned_about_with_the_repairing_encoding() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("twice.csv");
+    std::fs::write(&file, "Artikel;Bezeichnung\nA1;GrÃ¶ÃŸe M\n").unwrap();
+    splitter()
+        .arg("inspect")
+        .arg(&file)
+        .run()
+        .success()
+        .stderr_contains("warning[garbled_text]")
+        .stderr_contains("utf-8-twice");
+}

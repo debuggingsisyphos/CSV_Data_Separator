@@ -64,13 +64,26 @@ impl ProblemReport {
     }
 }
 
+impl From<Problem> for ProblemReport {
+    fn from(problem: Problem) -> Self {
+        Self {
+            problem,
+            circumstances: Vec::new(),
+        }
+    }
+}
+
 impl fmt::Display for ProblemReport {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        const THEN: &str = ", then ";
         let problem = &self.problem;
+        let severity = if problem.kind.is_warning() {
+            "warning"
+        } else {
+            "error"
+        };
         writeln!(
             formatter,
-            "error[{}]: {}",
+            "{severity}[{}]: {}",
             problem.kind.name(),
             problem.summary
         )?;
@@ -83,9 +96,8 @@ impl fmt::Display for ProblemReport {
         if let Some(cause) = &problem.cause {
             writeln!(formatter, "  = cause: {cause}")?;
         }
-        if !problem.fixes.is_empty() {
-            let advice: Vec<&str> = problem.fixes.iter().map(|fix| fix.advice()).collect();
-            writeln!(formatter, "  = help: {}", advice.join(THEN))?;
+        for fix in &problem.fixes {
+            writeln!(formatter, "  = help: {}", fix.advice())?;
         }
         Ok(())
     }
@@ -108,9 +120,15 @@ pub enum ProblemKind {
     NewerFormat,
     NoProject,
     NotAllowed,
+    GarbledText,
 }
 
 impl ProblemKind {
+    /// A warning lets the work go on; it only says that someone should look.
+    pub fn is_warning(self) -> bool {
+        matches!(self, Self::GarbledText)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::FileNotFound => "file_not_found",
@@ -127,15 +145,16 @@ impl ProblemKind {
             Self::NewerFormat => "newer_format",
             Self::NoProject => "no_project",
             Self::NotAllowed => "not_allowed",
+            Self::GarbledText => "garbled_text",
         }
     }
 
     fn fixes(self) -> &'static [Fix] {
         match self {
-            Self::FileNotFound => &[Fix::CheckPath],
-            Self::FileInUse => &[Fix::CloseOtherProgram, Fix::Retry],
-            Self::NoPermission => &[Fix::CheckPermissions],
-            Self::FileAccess => &[Fix::CheckPath, Fix::Retry],
+            Self::FileNotFound => &[Fix::CheckPath, Fix::ChooseOtherFile],
+            Self::FileInUse => &[Fix::CloseOtherProgram, Fix::Retry, Fix::ChooseOtherFile],
+            Self::NoPermission => &[Fix::CheckPermissions, Fix::ChooseOtherFile],
+            Self::FileAccess => &[Fix::CheckPath, Fix::Retry, Fix::ChooseOtherFile],
             Self::CsvMalformed => &[Fix::CheckCsvLine],
             Self::FileSyntax => &[Fix::CorrectFile],
             Self::NoHeader => &[Fix::AddHeader],
@@ -146,6 +165,7 @@ impl ProblemKind {
             Self::NewerFormat => &[Fix::UpdateSplitter],
             Self::NoProject => &[Fix::CreateProject],
             Self::NotAllowed => &[],
+            Self::GarbledText => &[Fix::ReadRepaired],
         }
     }
 }
@@ -208,6 +228,7 @@ pub enum Fix {
     CheckPath,
     CloseOtherProgram,
     Retry,
+    ChooseOtherFile,
     CheckPermissions,
     CheckCsvLine,
     CorrectFile,
@@ -218,6 +239,7 @@ pub enum Fix {
     CorrectRecipe,
     UpdateSplitter,
     CreateProject,
+    ReadRepaired,
 }
 
 impl Fix {
@@ -228,10 +250,9 @@ impl Fix {
                 "check that the path is right; the file may have been moved or renamed"
             }
             Self::CloseOtherProgram => "close the file in the other program (often Excel)",
-            Self::Retry => "try again",
-            Self::CheckPermissions => {
-                "check that you may read and write there, or choose another folder"
-            }
+            Self::Retry => "then try again",
+            Self::ChooseOtherFile => "or choose another file",
+            Self::CheckPermissions => "check that you may read and write there",
             Self::CheckCsvLine => "look at that line in a text editor; often a quote is not closed",
             Self::CorrectFile => "correct the file at that position, or restore it from a backup",
             Self::AddHeader => "the first row must name the columns",
@@ -244,6 +265,9 @@ impl Fix {
             Self::UpdateSplitter => "install a newer version of splitter",
             Self::CreateProject => {
                 "create a project: `splitter init`, or Create project… in the window"
+            }
+            Self::ReadRepaired => {
+                "read the file repaired (`--encoding utf-8-twice`), or save it again as UTF-8"
             }
         }
     }

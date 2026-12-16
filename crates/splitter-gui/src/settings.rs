@@ -42,11 +42,12 @@ impl Settings {
     }
 
     fn path() -> Option<PathBuf> {
-        Some(
-            Self::settings_folder()?
-                .join(Self::APP_FOLDER)
-                .join(Self::FILE_NAME),
-        )
+        Some(Self::folder()?.join(Self::FILE_NAME))
+    }
+
+    /// The folder of splitter's own files: the settings and the last crash report.
+    pub fn folder() -> Option<PathBuf> {
+        Some(Self::settings_folder()?.join(Self::APP_FOLDER))
     }
 
     fn settings_folder() -> Option<PathBuf> {

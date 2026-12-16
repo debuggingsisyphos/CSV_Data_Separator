@@ -1,8 +1,9 @@
 use crate::app::Transition;
 use crate::decision_bar::DecisionBar;
 use crate::file_checks::FileChecks;
+use crate::file_dialog::FileChoice;
 use crate::language::texts;
-use crate::notices::{InlineError, StatusLine, Toast};
+use crate::notices::{InlineError, Offer, Remedy, StatusLine, Toast};
 use crate::pages::{ApplyPage, ManualRuleDialog, TestPage};
 use crate::proposal_view::{ProposalEditor, ProposalSummary};
 use crate::todo_list::TodoList;
@@ -12,7 +13,7 @@ use eframe::egui::{
     Align, Button, CentralPanel, Context, Key, Layout, Modifiers, Panel, RichText, Ui,
 };
 use splitter_core::{
-    OnMultiple, Preview, PreviewRows, Problem, ProposalId, ReviewSession, StepId, StepKind,
+    Fix, OnMultiple, Preview, PreviewRows, Problem, ProposalId, ReviewSession, StepId, StepKind,
     ValueRange,
 };
 use std::path::{Path, PathBuf};
@@ -340,18 +341,47 @@ impl ReviewScreen {
         let decided = self.session.decisions() != decisions_before;
         if decided {
             self.decision_bar.clear();
-            let saved = self.session.recipe().save(&self.recipe_path);
-            self.status.report(saved);
+            self.save_recipe();
         }
         self.decision_bar.follow(&self.session);
         self.todo.refresh(&self.session, decided);
         self.view = SessionView::of(&self.session, self.preview_rows);
     }
 
+    /// Saves the recipe after every decision; when that fails it stays in memory, and the
+    /// problem's card offers to try again or to save it elsewhere.
+    fn save_recipe(&mut self) -> bool {
+        let saved = self.session.recipe().save(&self.recipe_path);
+        let saved = self.status.report(saved).is_some();
+        if saved {
+            self.status.clear();
+        }
+        saved
+    }
+
+    fn leave_saved(&mut self, leave: Leave) {
+        if self.save_recipe() {
+            self.leave = Some(leave);
+        }
+    }
+
     fn header(&mut self, ui: &mut Ui) -> Option<Command> {
         self.identity_row(ui);
         let command = self.tab_row(ui);
-        self.status.show(ui);
+        let offers = [
+            Offer::Act(Fix::Retry),
+            Offer::ChooseFile(Fix::ChooseOtherFile, FileChoice::SaveRecipe),
+        ];
+        match self.status.show_offering(ui, &offers) {
+            Some(Remedy::Act(_)) => {
+                self.save_recipe();
+            }
+            Some(Remedy::FileChosen(path)) => {
+                self.recipe_path = path;
+                self.save_recipe();
+            }
+            None => {}
+        }
         command
     }
 
@@ -419,14 +449,14 @@ impl ReviewScreen {
             .on_hover_text(texts().column_done_hint)
             .clicked()
         {
-            self.leave = Some(Leave::ColumnDone);
+            self.leave_saved(Leave::ColumnDone);
         }
         if ui
             .button(texts().back_to_columns)
             .on_hover_text(texts().back_to_columns_hint)
             .clicked()
         {
-            self.leave = Some(Leave::BackToColumns);
+            self.leave_saved(Leave::BackToColumns);
         }
     }
 

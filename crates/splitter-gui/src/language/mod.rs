@@ -434,13 +434,20 @@ pub struct Texts {
     pub column_needs_file: &'static str,
     pub show_rows: &'static str,
     pub show_rows_hint: &'static str,
+    pub crash_title: &'static str,
+    pub crash_explanation: &'static str,
+    pub crash_report_written: &'static str,
+    pub quit: &'static str,
+    pub back_to_start: &'static str,
     pub problems: ProblemTexts,
 }
 
 /// The problems of the core in the interface's words: summaries by kind, advice by fix.
 pub struct ProblemTexts {
     pub what_to_do: &'static str,
-    pub then: &'static str,
+    pub retry_button: &'static str,
+    pub other_file_button: &'static str,
+    pub read_repaired_button: &'static str,
     pub details: &'static str,
     pub error_code: &'static str,
     pub copy_details: &'static str,
@@ -462,9 +469,11 @@ pub struct ProblemTexts {
     pub newer_format: &'static str,
     pub no_project: &'static str,
     pub not_allowed: &'static str,
+    pub garbled_text: &'static str,
     pub check_path: &'static str,
     pub close_other_program: &'static str,
     pub retry: &'static str,
+    pub choose_other_file: &'static str,
     pub check_permissions: &'static str,
     pub check_csv_line: &'static str,
     pub correct_file: &'static str,
@@ -475,6 +484,7 @@ pub struct ProblemTexts {
     pub correct_recipe: &'static str,
     pub update_splitter: &'static str,
     pub create_project: &'static str,
+    pub read_repaired: &'static str,
 }
 
 impl ProblemTexts {
@@ -494,6 +504,7 @@ impl ProblemTexts {
             ProblemKind::NewerFormat => self.newer_format,
             ProblemKind::NoProject => self.no_project,
             ProblemKind::NotAllowed => self.not_allowed,
+            ProblemKind::GarbledText => self.garbled_text,
         }
     }
 
@@ -502,6 +513,7 @@ impl ProblemTexts {
             Fix::CheckPath => self.check_path,
             Fix::CloseOtherProgram => self.close_other_program,
             Fix::Retry => self.retry,
+            Fix::ChooseOtherFile => self.choose_other_file,
             Fix::CheckPermissions => self.check_permissions,
             Fix::CheckCsvLine => self.check_csv_line,
             Fix::CorrectFile => self.correct_file,
@@ -512,21 +524,30 @@ impl ProblemTexts {
             Fix::CorrectRecipe => self.correct_recipe,
             Fix::UpdateSplitter => self.update_splitter,
             Fix::CreateProject => self.create_project,
+            Fix::ReadRepaired => self.read_repaired,
         }
     }
 
-    /// All fixes as one piece of advice, in the order they are to be done.
-    pub fn plan(&self, fixes: &[Fix]) -> String {
-        let advice: Vec<&str> = fixes.iter().map(|fix| self.advice(*fix)).collect();
-        advice.join(self.then)
+    /// The label of a fix that is a button on the problem's card.
+    pub fn button(&self, fix: Fix) -> &'static str {
+        match fix {
+            Fix::Retry => self.retry_button,
+            Fix::ChooseOtherFile => self.other_file_button,
+            Fix::ReadRepaired => self.read_repaired_button,
+            other => self.advice(other),
+        }
     }
 
-    /// The problem in one line: what happened and why.
+    /// The problem in one line: what happened, where and why.
     pub fn describe(&self, problem: &Problem) -> String {
-        match &problem.cause {
-            Some(cause) => format!("{}: {cause}", self.summary(problem.kind)),
-            None => self.summary(problem.kind).to_string(),
+        let mut line = self.summary(problem.kind).to_string();
+        if let Some(location) = &problem.location {
+            line.push_str(&format!(" ({})", self.location(location)));
         }
+        if let Some(cause) = &problem.cause {
+            line.push_str(&format!(": {cause}"));
+        }
+        line
     }
 
     pub fn location(&self, location: &Location) -> String {
@@ -633,8 +654,8 @@ mod tests {
         .at(Location::Column("Marke".into()));
         let words = &german::GERMAN.problems;
         assert_eq!(
-            words.plan(&problem.fixes),
-            "Schließen Sie die Datei im anderen Programm (oft Excel), dann versuchen Sie es erneut"
+            words.advice(problem.fixes[1]),
+            "dann versuchen Sie es erneut"
         );
         assert_eq!(
             words.location(problem.location.as_ref().unwrap()),
@@ -642,7 +663,7 @@ mod tests {
         );
         assert_eq!(
             words.describe(&problem),
-            "Die Datei ist in einem anderen Programm geöffnet"
+            "Die Datei ist in einem anderen Programm geöffnet (Spalte 'Marke')"
         );
     }
 }

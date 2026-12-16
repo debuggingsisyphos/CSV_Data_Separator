@@ -1,5 +1,6 @@
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
+use crate::problem::{Problem, ProblemKind};
 use crate::text::Tokenizer;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -11,6 +12,9 @@ pub enum TextEncoding {
     Utf8,
     #[serde(rename = "windows-1252")]
     Windows1252,
+    /// UTF-8 that was read as windows-1252 and saved as UTF-8 again (`Ã¤` for `ä`), read repaired.
+    #[serde(rename = "utf-8-twice")]
+    Utf8Twice,
 }
 
 impl TextEncoding {
@@ -30,13 +34,29 @@ impl TextEncoding {
                 .decode_without_bom_handling(bytes)
                 .0
                 .into_owned(),
+            Self::Utf8Twice => {
+                let once = Self::Utf8.decode(bytes);
+                let (original, _, _) = encoding_rs::WINDOWS_1252.encode(&once);
+                String::from_utf8_lossy(&original).into_owned()
+            }
         }
+    }
+
+    /// True when UTF-8 text was converted a second time: written back as windows-1252, every
+    /// special character turns into valid UTF-8 again.
+    pub fn looks_converted_twice(text: &str) -> bool {
+        if text.is_ascii() {
+            return false;
+        }
+        let (bytes, _, unmappable) = encoding_rs::WINDOWS_1252.encode(text);
+        !unmappable && std::str::from_utf8(&bytes).is_ok()
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Utf8 => "utf-8",
             Self::Windows1252 => "windows-1252",
+            Self::Utf8Twice => "utf-8-twice",
         }
     }
 
@@ -56,8 +76,9 @@ impl FromStr for TextEncoding {
         match label.to_ascii_lowercase().as_str() {
             "utf-8" | "utf8" => Ok(Self::Utf8),
             "windows-1252" | "cp1252" | "latin1" | "iso-8859-1" => Ok(Self::Windows1252),
+            "utf-8-twice" => Ok(Self::Utf8Twice),
             other => Err(format!(
-                "unknown encoding '{other}' (use utf-8 or windows-1252)"
+                "unknown encoding '{other}' (use utf-8, windows-1252 or utf-8-twice)"
             )),
         }
     }
@@ -203,6 +224,17 @@ impl CsvSource {
         };
         source.headers = source.read_headers()?;
         Ok(source)
+    }
+
+    /// A warning when the text looks like it went through the wrong encoding.
+    pub fn encoding_problem(&self) -> Option<Problem> {
+        let read_once = self.dialect.encoding == TextEncoding::Utf8;
+        (read_once && TextEncoding::looks_converted_twice(&self.text)).then(|| {
+            Problem::new(
+                ProblemKind::GarbledText,
+                "the text looks converted twice (Ã¤ instead of ä)",
+            )
+        })
     }
 
     fn read_headers(&self) -> Result<Vec<String>> {

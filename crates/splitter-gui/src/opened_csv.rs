@@ -1,7 +1,9 @@
 use crate::language::texts;
 use crate::widgets::VALUE_SEPARATOR;
 use splitter_core::project::Project;
-use splitter_core::{ColumnSample, CsvSource, DialectOverrides, Recipe, SourceProfile, Workspace};
+use splitter_core::{
+    ColumnSample, CsvSource, DialectOverrides, Problem, Recipe, SourceProfile, Workspace,
+};
 use std::path::{Path, PathBuf};
 
 pub struct OpenedCsv {
@@ -15,9 +17,13 @@ impl OpenedCsv {
     const GOLD_EXTENSION: &'static str = "gold.csv";
 
     pub fn open(path: &Path) -> anyhow::Result<Self> {
+        Self::open_as(path, DialectOverrides::default())
+    }
+
+    pub fn open_as(path: &Path, overrides: DialectOverrides) -> anyhow::Result<Self> {
         let directory = Self::directory_of(path);
         let workspace = Workspace::locate(&directory);
-        let source = workspace.open_csv(path, DialectOverrides::default())?;
+        let source = workspace.open_csv(path, overrides)?;
         let profile = source.profile()?;
         Ok(Self {
             path: path.to_path_buf(),
@@ -77,7 +83,7 @@ impl OpenedCsv {
 pub enum RecipeStatus {
     New,
     Existing(Box<Recipe>),
-    Unreadable(String),
+    Unreadable(Problem),
 }
 
 pub struct RecipeCheck {
@@ -92,7 +98,7 @@ impl RecipeCheck {
         } else {
             match Recipe::load(&path) {
                 Ok(recipe) => RecipeStatus::Existing(Box::new(recipe)),
-                Err(error) => RecipeStatus::Unreadable(error.to_string()),
+                Err(error) => RecipeStatus::Unreadable(error.problem()),
             }
         };
         Self { path, status }

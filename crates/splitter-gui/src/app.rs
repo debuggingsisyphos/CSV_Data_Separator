@@ -1,3 +1,4 @@
+use crate::crash::{AfterCrash, Crash};
 use crate::file_screen::FileScreen;
 use crate::folder_screen::FolderScreen;
 use crate::language::{Language, texts};
@@ -62,6 +63,7 @@ enum Screen {
 pub struct SplitterApp {
     screen: Screen,
     folder: Option<Box<FolderScreen>>,
+    crash: Option<Crash>,
 }
 
 impl SplitterApp {
@@ -88,6 +90,7 @@ impl SplitterApp {
         let mut app = Self {
             screen: Screen::Start(Box::default()),
             folder: None,
+            crash: None,
         };
         match launch {
             Ok(options) => {
@@ -204,6 +207,26 @@ impl SplitterApp {
 
 impl eframe::App for SplitterApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if let Some(crash) = &self.crash {
+            if let Some(AfterCrash::BackToStart) = crash.show(ui) {
+                self.screen = Screen::Start(Box::default());
+                self.folder = None;
+                self.crash = None;
+            }
+            return;
+        }
+        self.crash = Crash::guard(|| self.show_screen(ui)).map(Crash::recorded);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(Err(error)) = self.take_review().map(|finished| finished.summary) {
+            eprintln!("{error:#}");
+        }
+    }
+}
+
+impl SplitterApp {
+    fn show_screen(&mut self, ui: &mut egui::Ui) {
         let transition = match &mut self.screen {
             Screen::Start(start) => start.show(ui),
             Screen::Folder(folder) => folder.show(ui),
@@ -211,11 +234,5 @@ impl eframe::App for SplitterApp {
             Screen::Review(review) => review.show(ui),
         };
         self.follow(transition);
-    }
-
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        if let Some(Err(error)) = self.take_review().map(|finished| finished.summary) {
-            eprintln!("{error:#}");
-        }
     }
 }

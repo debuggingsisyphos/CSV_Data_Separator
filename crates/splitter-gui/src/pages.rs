@@ -2,7 +2,7 @@ use crate::file_checks::FileChecks;
 use crate::file_dialog::FileChoice;
 use crate::graphics::{ShareBar, ShareRing};
 use crate::language::texts;
-use crate::notices::{InlineError, StatusLine};
+use crate::notices::{InlineError, Offer, Remedy, StatusLine};
 use crate::opened_csv::OpenedCsv;
 use crate::proposal_view::PatternCheck;
 use crate::review::Command;
@@ -12,8 +12,8 @@ use eframe::egui::{
     Window,
 };
 use splitter_core::{
-    ApplyOptions, ApplyReport, DialectOverrides, EvaluationReport, FieldStatus, PlanReport, Recipe,
-    ReviewSession, StatusTally, StepKind, StepReport, Workspace,
+    ApplyOptions, ApplyReport, DialectOverrides, EvaluationReport, FieldStatus, Fix, PlanReport,
+    Recipe, ReviewSession, StatusTally, StepKind, StepReport, Workspace,
 };
 use std::path::{Path, PathBuf};
 
@@ -168,7 +168,18 @@ impl ApplyPage {
         if ui.add(run).clicked() {
             self.run(opened, recipes);
         }
-        self.status.show(ui);
+        let offers = [
+            Offer::Act(Fix::Retry),
+            Offer::ChooseFile(Fix::ChooseOtherFile, FileChoice::SaveCsv),
+        ];
+        match self.status.show_offering(ui, &offers) {
+            Some(Remedy::Act(_)) => self.run(opened, recipes),
+            Some(Remedy::FileChosen(output)) => {
+                self.output = output.display().to_string();
+                self.run(opened, recipes);
+            }
+            None => {}
+        }
         if let Some(applied) = &self.applied {
             Self::show_report(ui, applied);
         }
