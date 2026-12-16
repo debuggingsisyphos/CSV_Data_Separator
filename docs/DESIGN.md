@@ -837,3 +837,69 @@ Status: phases 1 to 3 are built (see 14).
 3. **Texts as Rust structs or as translation files (TOML) loaded at start?** Proposed: Rust structs. A missing or misspelled text is caught when building, sentences can order their numbers freely, and no new dependency is needed. Files would let a translator add a language without building, at the price of runtime gaps and a placeholder syntax.
 4. **The computer's language.** Proposed: the small `sys-locale` crate (no further dependencies). Reading `LANG` alone misses Windows and apps started from the macOS Finder.
 5. **The CLI.** Proposed: English for now; scripts and CI logs read its output. German later with `--language` (phase 4).
+
+## 17. Plan: file dialogs and error messages
+
+Status: planned, not built.
+
+### The idea
+
+Every message that something went wrong answers three questions, the way Rust's compiler does: what happened, where, and what to do now. The interface shows the answer at the size it deserves: a wrong input next to its field, a failed action as a card with its fix as a button, a warning that blocks nothing, a success as a short note. Nothing fails silently.
+
+### File dialogs
+
+**Today.** Browse…, Open folder…, Other file…, Other folder…, Create project… and the recipe's Open… / New as… open the system's dialog (`rfd`). On Linux it asks the desktop portal, then `zenity`; when neither is there it returns nothing, exactly like Cancel, so the button seems dead. While a dialog is open the window does not draw, and some desktops call it "not responding".
+
+**Goal.**
+- **Cancel and failure are told apart.** The dialog library logs why it could not show a dialog; a small logger catches that per thread. A dialog that returns nothing after such a log is a failure, reported with its fix (install `xdg-desktop-portal` or `zenity`, or type the path) and the library's reason in the details.
+- **The window keeps drawing.** The dialog runs on its own thread (on macOS on the main thread, which the system requires); its button is disabled and shows that a dialog is open until it returns.
+- **Typing a path always works**, also for folders: Enter in the start card's field opens a folder like a file.
+- One widget for all of them (`FileChoice`: what is chosen, the button, the field), so every dialog behaves the same.
+
+### Error messages
+
+**Model.** One type in the core, `Problem`:
+- `kind`: a stable short name (`output_locked`, `unknown_column`, `recipe_syntax`), used in the details, the docs, the log and the CLI;
+- `summary`: the problem in plain words;
+- `location`: file and line/column, a column, a row with the text that failed, or a field;
+- `fixes`: what to do, as values (`Retry`, `ChooseOtherFile`, `CreateProject`, `ChooseEncoding`, …) that the GUI turns into buttons and the CLI into `help:` lines;
+- `details`: the chain of causes and the system's own message.
+
+`SplitterError` gains `problem()`, so every error the core already raises gets a kind, a summary and its fixes. Because a problem is data and not a finished English sentence, the GUI shows it in its language; the CLI stays English (see 16).
+
+**CLI.** Like rustc:
+```
+error[output_locked]: the output file is open in another program
+  --> out/januar_split.csv
+  help: close it (probably in Excel), then run the command again
+```
+
+**GUI.**
+- **Inline** (wrong input): red text under the field, as today; the action stays disabled with the reason in its tooltip.
+- **Card** (an action failed): the summary in bold, one line with the fix, the fixes as buttons, and a folded **Details** section with the kind, the location, the causes and a **Copy details** button. It stays until it is dismissed or the problem is solved.
+- **Warning** (the work goes on, someone should look): yellow, with a button that leads to the rows in question (**Show rows** opens the preview with the matching filter).
+- **Note** (it worked): disappears on its own, with Undo where possible.
+
+**Problems worth their own fix**, from what analysts run into:
+- the output file is open in another program (Windows locks it): Retry, Save as…;
+- the text looks like the wrong encoding (`Ã¤` instead of `ä`): choose the encoding;
+- a column of the recipe is missing in the file: choose another column, or the file's own recipe;
+- a recipe or `checks.toml` cannot be read: file, line and column, and what the parser expected;
+- a folder outside a project: create the project;
+- saving a recipe fails: the recipe stays in memory, Retry or Save as…;
+- the program crashes: a window with the details and where the log is, instead of closing.
+
+**Silent failures** are bugs: places that turn an error into an empty result (`unwrap_or_default` in the GUI) show a problem instead.
+
+### Phases (each one shippable)
+
+1. **File dialogs.** Cancel versus failure, the failure with its fix, dialogs off the UI thread, folders typed into the start card. Size: small.
+2. **`Problem` in the core and the CLI.** Kinds, summaries, locations and fixes for the existing errors; rustc-style output. Size: medium.
+3. **Error cards in the GUI.** Card with fix buttons and details, warnings with Show rows, both languages; the silent failures found. Size: medium.
+4. **Problems with their own fix.** The list above, one by one, each with a test that provokes it. Size: medium.
+
+### Decisions
+
+1. **Error codes** are short names, not numbers: they say something on their own and stay stable when errors are added.
+2. **Fixes are values, not text**, so a fix can be a button in the GUI and a sentence in the CLI from the same source.
+3. **No new dependency** for the dialogs: the logger uses the `log` crate the dialog library already brings.
