@@ -15,6 +15,7 @@ pub mod recipe;
 pub mod rule;
 pub mod session;
 pub mod shape;
+pub mod spelling;
 pub mod split;
 pub mod step;
 pub mod text;
@@ -31,7 +32,7 @@ pub use decision_log::{
     Decision, DecisionDetails, DecisionLog, DecisionSink, DiscardingSink, JsonLinesFile, LogEvent,
     LogRecord,
 };
-pub use draft::{ProposalDraft, VocabularyEntry};
+pub use draft::{CorrectionEntry, ProposalDraft, VocabularyEntry};
 pub use error::{Result, SplitterError};
 pub use evaluation::{ColumnAccuracy, EvaluationReport, GoldRow, GoldStandard, Mismatch};
 pub use folder::{CsvFolder, FileCheck, FilePlan, FileState, FolderFile, FolderSummary};
@@ -41,12 +42,14 @@ pub use project::{
     ApplySettings, Locale, LogSettings, Project, ProjectConfig, ProposalSettings, ValuePrivacy,
 };
 pub use proposal::{
-    AnalyzedSample, Candidate, Example, PatternStats, Proposal, ProposalEngine, Ranker, ValueCount,
+    AnalyzedSample, Candidate, Correction, Example, PatternStats, Proposal, ProposalEngine, Ranker,
+    ValueCount,
 };
 pub use proposers::{ProposalContext, Proposer};
 pub use recipe::{DeclinedProposal, InputSettings, OutputSettings, Placement, Recipe};
 pub use rule::{RuleDefinition, RuleMatch};
 pub use session::{ReviewSession, SessionDecline, SessionInput, SplitProgress};
+pub use spelling::{Speller, TypoTolerance};
 pub use split::{CompiledRecipe, FieldOutcome, FieldStatus, Residual, SplitRow};
 pub use step::{
     CreationStats, FlagExtraction, NoiseRemoval, OnMultiple, Origin, ProposalKind, Provenance,

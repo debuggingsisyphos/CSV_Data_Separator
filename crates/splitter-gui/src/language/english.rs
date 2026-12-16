@@ -13,6 +13,13 @@ pub const ENGLISH: Texts = Texts {
     status_out_of_range: "out of range",
     status_unrecognized: "unrecognized?",
     status_unmapped: "unmapped",
+    status_corrected: "corrected",
+    corrected_hint: "Rows in which a misspelled word was taken for a value; the report and the status column list them",
+    corrections: "Corrected typos",
+    corrections_hint: "Words taken for a value although they are spelled differently. \
+Untick a word that is no misspelling; the ticked ones are kept in the recipe as other spellings.",
+    read_as: "as",
+    rows_corrected: "Corrected typos",
     kind_value: "value",
     kind_category: "category",
     kind_flag: "flag",

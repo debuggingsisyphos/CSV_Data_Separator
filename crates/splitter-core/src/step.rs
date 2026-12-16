@@ -64,8 +64,9 @@ pub enum Step {
 }
 
 impl Step {
-    const COMMON_KEYS: [&'static str; 8] = [
-        "type", "source", "pattern", "values", "unless", "group", "origin", "stats",
+    const COMMON_KEYS: [&'static str; 11] = [
+        "type", "source", "pattern", "values", "typos", "aliases", "not_typo", "unless", "group",
+        "origin", "stats",
     ];
     const VALUE_KEYS: [&'static str; 6] = [
         "name",

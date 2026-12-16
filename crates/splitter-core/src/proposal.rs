@@ -240,6 +240,14 @@ pub struct Example {
     pub value: String,
 }
 
+/// A misspelling in the sample and the value it was taken for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Correction {
+    pub written: String,
+    pub value: String,
+    pub rows: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PatternStats {
     pub coverage: f64,
@@ -247,6 +255,7 @@ pub struct PatternStats {
     pub matched_rows: usize,
     pub ambiguous_rows: usize,
     pub out_of_range_rows: usize,
+    pub corrected_rows: usize,
     pub distinct_values: usize,
     pub top_values: Vec<ValueCount>,
     pub examples: Vec<Example>,
@@ -321,6 +330,9 @@ impl MatchTable {
                 continue;
             }
             stats.matched_rows += 1;
+            if open.iter().any(|found| found.corrected) {
+                stats.corrected_rows += 1;
+            }
             if open.len() > 1 {
                 stats.ambiguous_rows += 1;
             }
@@ -354,6 +366,32 @@ impl MatchTable {
             .map(|count| count.value)
             .collect();
         (stats, spans)
+    }
+
+    /// How often each misspelling was taken for which value, most frequent first.
+    pub fn corrections(&self, cells: &[String], covered: &[Vec<Span>]) -> Vec<Correction> {
+        let mut rows_by_correction: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+        for (row, matches) in self.rows.iter().enumerate() {
+            let corrected: BTreeSet<(&str, &str)> = matches
+                .open(&covered[row])
+                .into_iter()
+                .filter(|found| found.corrected)
+                .map(|found| (&cells[row][found.span.clone()], found.value.as_str()))
+                .collect();
+            for correction in corrected {
+                *rows_by_correction.entry(correction).or_default() += 1;
+            }
+        }
+        let mut corrections: Vec<Correction> = rows_by_correction
+            .into_iter()
+            .map(|((written, value), rows)| Correction {
+                written: written.to_string(),
+                value: value.to_string(),
+                rows,
+            })
+            .collect();
+        corrections.sort_by_key(|correction| std::cmp::Reverse(correction.rows));
+        corrections
     }
 
     pub fn value_counts(&self, covered: &[Vec<Span>]) -> Vec<ValueCount> {

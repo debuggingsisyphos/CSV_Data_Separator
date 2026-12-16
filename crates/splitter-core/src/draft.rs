@@ -1,6 +1,6 @@
 use crate::error::{Result, SplitterError};
 use crate::identity::{ProposalId, now_timestamp};
-use crate::proposal::{PatternStats, Proposal, RowSpans};
+use crate::proposal::{Correction, PatternStats, Proposal, RowSpans};
 use crate::recipe::DeclinedProposal;
 use crate::rule::RuleDefinition;
 use crate::step::{
@@ -12,6 +12,13 @@ use crate::working_sample::WorkingSample;
 pub struct VocabularyEntry {
     pub value: String,
     pub rows: usize,
+    pub kept: bool,
+}
+
+/// A misspelling the draft corrects, and whether the person lets it be corrected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorrectionEntry {
+    pub correction: Correction,
     pub kept: bool,
 }
 
@@ -161,8 +168,60 @@ impl ProposalDraft {
         })
     }
 
-    pub(crate) fn finished_step(&self, name: &str, user: &str) -> Step {
+    /// The corrections in the sample, also those the person took back.
+    pub(crate) fn corrections(&self, sample: &WorkingSample) -> Result<Vec<CorrectionEntry>> {
+        if !self.step.rule().tolerates_typos() {
+            return Ok(Vec::new());
+        }
+        let mut unfiltered = self.step.clone();
+        let not_typos = std::mem::take(&mut unfiltered.rule_mut().not_typo);
+        Ok(sample
+            .corrections(&unfiltered)?
+            .into_iter()
+            .map(|correction| CorrectionEntry {
+                kept: !not_typos
+                    .iter()
+                    .any(|written| written.eq_ignore_ascii_case(&correction.written)),
+                correction,
+            })
+            .collect())
+    }
+
+    pub(crate) fn keep_corrections(
+        &mut self,
+        sample: &WorkingSample,
+        keep: &[String],
+    ) -> Result<()> {
+        let not_typos: Vec<String> = self
+            .corrections(sample)?
+            .into_iter()
+            .map(|entry| entry.correction.written)
+            .filter(|written| !keep.contains(written))
+            .collect();
+        self.revise(sample, |step| {
+            step.rule_mut().not_typo = not_typos;
+            Ok(())
+        })
+    }
+
+    /// The step as the recipe keeps it: the corrections the person saw become aliases.
+    pub(crate) fn finished_step(
+        &self,
+        sample: &WorkingSample,
+        name: &str,
+        user: &str,
+    ) -> Result<Step> {
         let mut step = self.step.clone();
+        for entry in self
+            .corrections(sample)?
+            .into_iter()
+            .filter(|entry| entry.kept)
+        {
+            let correction = entry.correction;
+            step.rule_mut()
+                .aliases
+                .insert(correction.written, correction.value);
+        }
         step.rename(name);
         *step.provenance_mut() = Provenance {
             origin: Some(Origin::now(
@@ -172,7 +231,7 @@ impl ProposalDraft {
             )),
             stats: Some(self.stats.creation_stats()),
         };
-        step
+        Ok(step)
     }
 
     pub(crate) fn declined_by(&self, user: &str) -> DeclinedProposal {

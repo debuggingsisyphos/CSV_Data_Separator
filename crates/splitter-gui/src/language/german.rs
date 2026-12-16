@@ -13,6 +13,13 @@ pub const GERMAN: Texts = Texts {
     status_out_of_range: "außerhalb des Bereichs",
     status_unrecognized: "nicht erkannt?",
     status_unmapped: "nicht zugeordnet",
+    status_corrected: "korrigiert",
+    corrected_hint: "Zeilen, in denen ein falsch geschriebenes Wort als Wert genommen wurde; Bericht und Statusspalte nennen sie",
+    corrections: "Korrigierte Tippfehler",
+    corrections_hint: "Wörter, die als Wert genommen wurden, obwohl sie anders geschrieben sind. \
+Ein Wort abwählen, das kein Tippfehler ist; die ausgewählten bleiben im Rezept als weitere Schreibweisen.",
+    read_as: "als",
+    rows_corrected: "Korrigierte Tippfehler",
     kind_value: "Wert",
     kind_category: "Kategorie",
     kind_flag: "Merkmal",

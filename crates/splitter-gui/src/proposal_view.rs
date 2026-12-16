@@ -7,8 +7,8 @@ use eframe::egui::{
     TextStyle, Ui,
 };
 use splitter_core::{
-    FieldStatus, OnMultiple, PatternStats, ProposalDraft, ProposalKind, ReviewSession, Step,
-    StepKind, ValueExtraction, ValueRange, VocabularyEntry,
+    CorrectionEntry, FieldStatus, OnMultiple, PatternStats, ProposalDraft, ProposalKind,
+    ReviewSession, Step, StepKind, ValueExtraction, ValueRange, VocabularyEntry,
 };
 
 #[derive(Default)]
@@ -92,6 +92,15 @@ impl ProposalSummary<'_> {
             .on_hover_text(value_lines(&stats.top_values, Self::TOP_VALUES_ON_HOVER));
             let ambiguous = FieldStatus::Ambiguous;
             Self::problem_count(ui, stats.ambiguous_rows, ambiguous, texts().ambiguous_hint);
+            if stats.corrected_rows > 0 {
+                ui.separator();
+                ui.label(format!(
+                    "{} {}",
+                    stats.corrected_rows,
+                    texts().field_status(FieldStatus::Corrected)
+                ))
+                .on_hover_text(texts().corrected_hint);
+            }
             let out_of_range = FieldStatus::OutOfRange;
             Self::problem_count(
                 ui,
@@ -128,6 +137,7 @@ pub struct ProposalEditor {
     range_max: String,
     missing_value: String,
     vocabulary: Vec<VocabularyEntry>,
+    corrections: Vec<CorrectionEntry>,
 }
 
 impl ProposalEditor {
@@ -159,6 +169,7 @@ impl ProposalEditor {
                 .map(|extraction| extraction.missing_value.clone())
                 .unwrap_or_default(),
             vocabulary,
+            corrections: session.corrections().unwrap_or_default(),
         })
     }
 
@@ -187,6 +198,9 @@ impl ProposalEditor {
         let mut command = None;
         if !self.vocabulary.is_empty() {
             command = self.vocabulary_section(ui);
+        }
+        if !self.corrections.is_empty() {
+            command = command.or(self.corrections_section(ui));
         }
         let settings = Grid::new("refine_settings")
             .num_columns(2)
@@ -372,6 +386,38 @@ impl ProposalEditor {
                 .map(|entry| entry.value.clone())
                 .collect();
             Command::KeepValues(kept)
+        })
+    }
+
+    fn corrections_section(&mut self, ui: &mut Ui) -> Option<Command> {
+        ui.strong(texts().corrections)
+            .on_hover_text(texts().corrections_hint);
+        let mut toggled = false;
+        Grid::new("corrections").show(ui, |ui| {
+            for (index, entry) in self.corrections.iter_mut().enumerate() {
+                let correction = &entry.correction;
+                let label = format!(
+                    "{} {} {} ({})",
+                    correction.written,
+                    texts().read_as,
+                    correction.value,
+                    correction.rows
+                );
+                toggled |= ui.checkbox(&mut entry.kept, label).changed();
+                if (index + 1) % Self::VOCABULARY_COLUMNS == 0 {
+                    ui.end_row();
+                }
+            }
+        });
+        ui.add_space(Self::SECTION_SPACING);
+        toggled.then(|| {
+            let kept = self
+                .corrections
+                .iter()
+                .filter(|entry| entry.kept)
+                .map(|entry| entry.correction.written.clone())
+                .collect();
+            Command::KeepCorrections(kept)
         })
     }
 

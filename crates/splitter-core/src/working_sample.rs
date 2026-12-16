@@ -1,7 +1,8 @@
 use crate::error::Result;
 use crate::identity::ProposalId;
 use crate::proposal::{
-    AnalyzedSample, PatternStats, Proposal, ProposalEngine, RowSpans, RowTally, ValueCount,
+    AnalyzedSample, Correction, PatternStats, Proposal, ProposalEngine, RowSpans, RowTally,
+    ValueCount,
 };
 use crate::recipe::Recipe;
 use crate::split::{CompiledRecipe, CompiledStep, Residual, StepExtraction};
@@ -76,6 +77,11 @@ impl WorkingSample {
     pub(crate) fn measure(&self, step: &Step) -> Result<(PatternStats, RowSpans)> {
         let table = self.engine.match_table(step, self.cells())?;
         Ok(table.measure(self.cells(), &self.covered))
+    }
+
+    pub(crate) fn corrections(&self, step: &Step) -> Result<Vec<Correction>> {
+        let table = self.engine.match_table(step, self.cells())?;
+        Ok(table.corrections(self.cells(), &self.covered))
     }
 
     pub(crate) fn value_counts(&self, step: &Step) -> Result<Vec<ValueCount>> {
@@ -175,11 +181,13 @@ impl WorkingSample {
                     .map(|row| (row, extract(row)))
                     .collect()
             }
-            PreviewRows::WithoutMatch | PreviewRows::NeedingAttention => (0..self.rows())
-                .map(|row| (row, extract(row)))
-                .filter(|(_, extraction)| selection.selects(extraction.as_ref()))
-                .take(rows)
-                .collect(),
+            PreviewRows::WithoutMatch | PreviewRows::NeedingAttention | PreviewRows::Corrected => {
+                (0..self.rows())
+                    .map(|row| (row, extract(row)))
+                    .filter(|(_, extraction)| selection.selects(extraction.as_ref()))
+                    .take(rows)
+                    .collect()
+            }
         };
         let preview_rows = chosen
             .into_iter()
@@ -274,10 +282,16 @@ pub enum PreviewRows {
     Spread,
     WithoutMatch,
     NeedingAttention,
+    Corrected,
 }
 
 impl PreviewRows {
-    pub const ALL: [Self; 3] = [Self::Spread, Self::WithoutMatch, Self::NeedingAttention];
+    pub const ALL: [Self; 4] = [
+        Self::Spread,
+        Self::WithoutMatch,
+        Self::NeedingAttention,
+        Self::Corrected,
+    ];
 
     fn selects(self, extraction: Option<&StepExtraction>) -> bool {
         let Some(extraction) = extraction else {
@@ -295,6 +309,7 @@ impl PreviewRows {
                         .as_ref()
                         .is_some_and(|field| field.status.needs_attention())
             }
+            Self::Corrected => extraction.matches.iter().any(|found| found.corrected),
         }
     }
 }

@@ -213,7 +213,7 @@ impl OutputLayout {
         columns
             .iter()
             .zip(&split.fields)
-            .filter(|(_, field)| field.status.needs_attention())
+            .filter(|(_, field)| field.status.is_worth_a_look())
             .map(|(column, field)| format!("{column}:{}", field.status.label()))
             .collect::<Vec<_>>()
             .join(STATUS_SEPARATOR)
@@ -358,7 +358,7 @@ impl ApplyStatistics {
         for (tallies, field) in self.statuses.iter_mut().zip(&split.fields) {
             let tally = tallies.entry(field.status).or_default();
             tally.rows += 1;
-            if field.status.needs_attention() && tally.examples.len() < EXAMPLES_PER_STATUS {
+            if field.status.is_worth_a_look() && tally.examples.len() < EXAMPLES_PER_STATUS {
                 tally.examples.push(row_label.to_string());
             }
         }

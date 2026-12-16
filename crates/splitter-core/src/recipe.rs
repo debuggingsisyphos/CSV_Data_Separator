@@ -301,7 +301,7 @@ impl RecipeMigration {
 struct CompactLayout;
 
 impl CompactLayout {
-    const INLINE_KEYS: [&'static str; 3] = ["range", "origin", "stats"];
+    const INLINE_KEYS: [&'static str; 4] = ["aliases", "range", "origin", "stats"];
     const LIST_KEY: &'static str = "normalize";
     const LIST_INDENT: &'static str = "\n    ";
     const KEY_SUFFIX: &'static str = " ";

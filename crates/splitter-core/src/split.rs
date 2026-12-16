@@ -18,6 +18,8 @@ pub enum FieldStatus {
     #[serde(rename = "unrecognized?")]
     Unrecognized,
     Unmapped,
+    /// Found as a misspelling of a vocabulary value.
+    Corrected,
 }
 
 impl FieldStatus {
@@ -29,15 +31,22 @@ impl FieldStatus {
             Self::OutOfRange => "out_of_range",
             Self::Unrecognized => "unrecognized?",
             Self::Unmapped => "unmapped",
+            Self::Corrected => "corrected",
         }
     }
 
     pub fn has_value(self) -> bool {
-        matches!(self, Self::Matched | Self::Unmapped)
+        matches!(self, Self::Matched | Self::Unmapped | Self::Corrected)
     }
 
     pub fn needs_attention(self) -> bool {
-        !matches!(self, Self::Matched | Self::NotMentioned)
+        !matches!(self, Self::Matched | Self::NotMentioned | Self::Corrected)
+    }
+
+    /// Statuses a person may want to look at: the status column and the report's examples name
+    /// them, but only those needing attention are warnings.
+    pub fn is_worth_a_look(self) -> bool {
+        self.needs_attention() || self == Self::Corrected
     }
 }
 
@@ -47,15 +56,23 @@ pub struct FieldOutcome {
     pub status: FieldStatus,
 }
 
+/// A value taken from a cell, and whether its text was a misspelling.
+struct FoundValue {
+    value: NormalizedValue,
+    corrected: bool,
+}
+
 impl FieldOutcome {
-    fn found(value: NormalizedValue) -> Self {
-        let status = if value.unmapped {
+    fn found(found: FoundValue) -> Self {
+        let status = if found.value.unmapped {
             FieldStatus::Unmapped
+        } else if found.corrected {
+            FieldStatus::Corrected
         } else {
             FieldStatus::Matched
         };
         Self {
-            value: value.text,
+            value: found.value.text,
             status,
         }
     }
@@ -282,8 +299,12 @@ impl CompiledValueExtraction {
             matches.push(RuleMatch {
                 span: found.span,
                 value: value.text.clone(),
+                corrected: found.corrected,
             });
-            admitted.push(value);
+            admitted.push(FoundValue {
+                value,
+                corrected: found.corrected,
+            });
         }
         StepExtraction {
             field: Some(self.resolve(admitted, !rejected_by_range.is_empty())),
@@ -292,7 +313,7 @@ impl CompiledValueExtraction {
         }
     }
 
-    fn resolve(&self, mut values: Vec<NormalizedValue>, any_rejected: bool) -> FieldOutcome {
+    fn resolve(&self, mut values: Vec<FoundValue>, any_rejected: bool) -> FieldOutcome {
         match (values.len(), self.on_multiple) {
             (0, _) if any_rejected => {
                 FieldOutcome::missing(&self.missing_value, FieldStatus::OutOfRange)
@@ -300,13 +321,16 @@ impl CompiledValueExtraction {
             (0, _) => FieldOutcome::missing(&self.missing_value, FieldStatus::NotMentioned),
             (1, _) | (_, OnMultiple::First) => FieldOutcome::found(values.swap_remove(0)),
             (_, OnMultiple::Last) => FieldOutcome::found(values.pop().expect("several values")),
-            (_, OnMultiple::Join) => FieldOutcome::found(NormalizedValue {
-                unmapped: values.iter().any(|value| value.unmapped),
-                text: values
-                    .iter()
-                    .map(|value| value.text.as_str())
-                    .collect::<Vec<_>>()
-                    .join(&self.join_separator),
+            (_, OnMultiple::Join) => FieldOutcome::found(FoundValue {
+                corrected: values.iter().any(|found| found.corrected),
+                value: NormalizedValue {
+                    unmapped: values.iter().any(|found| found.value.unmapped),
+                    text: values
+                        .iter()
+                        .map(|found| found.value.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(&self.join_separator),
+                },
             }),
             (_, OnMultiple::LeaveEmpty) => {
                 FieldOutcome::missing(&self.missing_value, FieldStatus::Ambiguous)

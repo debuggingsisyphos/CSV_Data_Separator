@@ -119,6 +119,12 @@ pub struct Texts {
     pub status_out_of_range: &'static str,
     pub status_unrecognized: &'static str,
     pub status_unmapped: &'static str,
+    pub status_corrected: &'static str,
+    pub corrected_hint: &'static str,
+    pub corrections: &'static str,
+    pub corrections_hint: &'static str,
+    pub read_as: &'static str,
+    pub rows_corrected: &'static str,
     pub kind_value: &'static str,
     pub kind_category: &'static str,
     pub kind_flag: &'static str,
@@ -441,6 +447,7 @@ impl Texts {
             FieldStatus::OutOfRange => self.status_out_of_range,
             FieldStatus::Unrecognized => self.status_unrecognized,
             FieldStatus::Unmapped => self.status_unmapped,
+            FieldStatus::Corrected => self.status_corrected,
         }
     }
 

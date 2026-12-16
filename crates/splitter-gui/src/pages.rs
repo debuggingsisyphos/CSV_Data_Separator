@@ -220,6 +220,7 @@ impl ApplyPage {
                 ui.strong(texts().column);
                 ui.strong(texts().coverage);
                 ui.strong(texts().field_status(FieldStatus::NotMentioned));
+                ui.strong(texts().field_status(FieldStatus::Corrected));
                 ui.strong(texts().needs_attention);
                 ui.end_row();
                 for step in &report.steps {
@@ -234,6 +235,7 @@ impl ApplyPage {
                     ui.label(&step.column);
                     share_cell(ui, step.coverage);
                     ui.label(step.rows_with(FieldStatus::NotMentioned).to_string());
+                    ui.label(step.rows_with(FieldStatus::Corrected).to_string());
                     ui.colored_label(ui.visuals().warn_fg_color, problems.join(", "));
                     ui.end_row();
                 }

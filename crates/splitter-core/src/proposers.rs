@@ -2,6 +2,7 @@ use crate::project::ProposalSettings;
 use crate::proposal::{AnalyzedSample, AnalyzedToken, Candidate};
 use crate::rule::RuleDefinition;
 use crate::shape::{NAME_SEPARATOR, Shape, ShapeElement, Spellings};
+use crate::spelling::Speller;
 use crate::step::ProposalKind;
 use crate::text::{Span, SpanRelations};
 use std::cell::OnceCell;
@@ -416,6 +417,17 @@ impl CategoryProposer {
         }
         groups
     }
+
+    /// Drops values that are misspellings of a more frequent one; the step corrects them.
+    fn without_misspellings(by_frequency: impl Iterator<Item = String>) -> Vec<String> {
+        let mut values: Vec<String> = Vec::new();
+        for value in by_frequency {
+            if Speller::new(&values, &[]).correct(&value).is_none() {
+                values.push(value);
+            }
+        }
+        values
+    }
 }
 
 impl Proposer for CategoryProposer {
@@ -428,15 +440,16 @@ impl Proposer for CategoryProposer {
                     && context.share(group.rows.len()) >= Self::MIN_GROUP_COVERAGE
             })
             .map(|group| {
-                let values: Vec<String> = group
-                    .members
-                    .iter()
-                    .map(|member| literals.canonical(member))
-                    .collect();
+                let values = Self::without_misspellings(
+                    group
+                        .members
+                        .iter()
+                        .map(|member| literals.canonical(member)),
+                );
                 Candidate {
                     kind: ProposalKind::Category,
                     display: values.join(VALUE_SEPARATOR),
-                    rule: RuleDefinition::vocabulary(values),
+                    rule: RuleDefinition::typo_tolerant_vocabulary(values),
                     proposer: Self::NAME,
                     suggested_name: None,
                 }

@@ -76,13 +76,12 @@ impl fmt::Display for StatsLine<'_> {
             stats.ambiguous_rows,
             FieldStatus::Ambiguous.label(),
         )?;
-        if stats.out_of_range_rows > 0 {
-            write!(
-                formatter,
-                "{VALUE_SEPARATOR}{} {}",
-                stats.out_of_range_rows,
-                FieldStatus::OutOfRange.label()
-            )?;
+        let optional_counts = [
+            (stats.out_of_range_rows, FieldStatus::OutOfRange),
+            (stats.corrected_rows, FieldStatus::Corrected),
+        ];
+        for (rows, status) in optional_counts.into_iter().filter(|(rows, _)| *rows > 0) {
+            write!(formatter, "{VALUE_SEPARATOR}{rows} {}", status.label())?;
         }
         Ok(())
     }
@@ -161,6 +160,29 @@ impl<'a> ReviewScreen<'a> {
             for cell in &stats.non_matching {
                 writeln!(formatter, "  {}", style(cell).dim())?;
             }
+        }
+        let corrections: Vec<String> = self
+            .session
+            .corrections()
+            .unwrap_or_default()
+            .iter()
+            .filter(|entry| entry.kept)
+            .map(|entry| {
+                let correction = &entry.correction;
+                format!(
+                    "{} {} {} ({})",
+                    correction.written,
+                    messages::READ_AS,
+                    correction.value,
+                    correction.rows
+                )
+            })
+            .collect();
+        if !corrections.is_empty() {
+            formatter.writeln_labeled(
+                messages::LABEL_CORRECTIONS,
+                corrections.join(VALUE_SEPARATOR),
+            )?;
         }
         let alternatives = self.session.alternatives();
         if !alternatives.is_empty() {

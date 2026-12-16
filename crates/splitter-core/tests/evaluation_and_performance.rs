@@ -3,7 +3,7 @@ mod support;
 use splitter_core::{
     ApplyJob, ApplyOptions, ColumnSample, CsvSource, DecisionLog, DialectOverrides, FlagExtraction,
     GoldStandard, ProjectConfig, Recipe, ReviewSession, RuleDefinition, SessionInput, Step,
-    ValueRange,
+    TypoTolerance, ValueRange,
 };
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -191,6 +191,9 @@ fn a_hundred_thousand_rows_stay_within_the_time_budget() {
     );
 
     let mut recipe = demo_recipe();
+    for step in recipe.steps.values_mut() {
+        step.rule_mut().typos = TypoTolerance::Auto;
+    }
     for flag in EXTRA_FLAGS {
         let rule = RuleDefinition::pattern(RuleDefinition::literal_token_pattern(flag));
         recipe.add_step(Step::ExtractFlag(FlagExtraction::new(
@@ -214,5 +217,9 @@ fn a_hundred_thousand_rows_stay_within_the_time_budget() {
         .unwrap();
     assert_eq!(report.rows, GeneratedCatalog::ROWS);
     assert_eq!(report.steps.len(), recipe.steps.len());
-    assert_faster(started.elapsed(), APPLY_LIMIT, "applying ten steps");
+    assert_faster(
+        started.elapsed(),
+        APPLY_LIMIT,
+        "applying ten steps, tolerating typos",
+    );
 }

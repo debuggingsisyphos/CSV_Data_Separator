@@ -426,6 +426,9 @@ type = "extract_value"
 name = "Hersteller"
 source = "Bezeichnung"
 values = ["Intel", "AMD"]                # category: vocabulary list instead of a pattern
+typos = "auto"                           # also take misspellings of the values (default "off")
+aliases = { Intle = "Intel" }            # other spellings a person confirmed: exact, never "corrected"
+not_typo = ["Intern"]                    # words a person declared to be no misspelling
 origin = { proposer = "category", proposal = "prp_c4ca4238a0b9", by = "analyst1", at = "2026-12-11T10:16:40Z" }
 stats = { coverage = 0.998, uniqueness = 1.0 }
 
@@ -514,7 +517,7 @@ output = "out/januar_split_686ad8ab.csv"
 - `out/<recipe>_<first 8 chars of input sha256>.csv`, or `out/<file>_split_<…>.csv` when several recipes split the file or a file is accepted in the GUI, plus a `.report.json` next to it. With one recipe the report contains the following; with several it holds the input file, its sha256, the row count and the duration once, and this report per recipe under `recipes`:
   - the input file name, its sha256 and the row count
   - the duration
-  - per step: coverage, drift (current coverage − coverage at creation), and the count of each field status (`matched`, `not_mentioned`, `ambiguous`, `out_of_range`, `unrecognized?`) with up to 5 example rows each (identified by key column if set, else row number)
+  - per step: coverage, drift (current coverage − coverage at creation), and the count of each field status (`matched`, `not_mentioned`, `ambiguous`, `out_of_range`, `unrecognized?`, `unmapped`, `corrected`) with up to 5 example rows each for the statuses worth a look (all but `matched` and `not_mentioned`) (identified by key column if set, else row number)
   - the number of rows with a non-empty residual, and the top residual tokens
   - warnings
 - The console prints a compact summary, including the status counts per column.
@@ -740,6 +743,7 @@ Decisions made while implementing, where the code deviates from or refines the s
 - Practice: the bundled processor list and its gold file are written to a `splitter-practice` folder in the system's temporary directory, emptied on every start, and reviewed like any file. `Tutorial` holds seven lessons, each learned by a `Moment` the review screen reports (accept, accept under another name, filter the preview, decline, undo, open a step, open the Test tab), in any order; lessons can be skipped. No progress is stored between runs, which would need a settings file.
 - Widgets turn clicks into a `Command`; the screen executes it on the session, saves the recipe when the number of decisions changed and rebuilds a cached `SessionView` (editor buffers, vocabulary, preview, leftover statistics), so nothing expensive runs per frame. A changed regex is measured only when its text changes.
 - Languages: `Texts` (module `language`) holds every text of the interface as a field, one constant per language (`ENGLISH` in `language/english.rs`), and formats decimals with the language's separator. `Language` names the languages (`ALL`, ISO code, own name), reads locale spellings (`de`, `de-DE`, `de_DE.UTF-8`) and keeps the current one in a global, so any widget asks `texts()` without passing it around. Names that are the same in every language (window title, program name) are plain constants there. The start order is: `--language`, the settings file, the computer's language (`sys-locale`), English. `Settings` reads and writes `settings.toml` in the user's settings folder; a missing or broken file means the defaults. The command-line help is shown in the language chosen before `--language` is read. `Counted` holds a noun's singular and plural. The review screen's header has two rows (file, column, recipe and the leave buttons; then the tabs with Undo and Manual rule), and the practice bar wraps its instruction, so longer German texts fit at the minimum window width.
+- Typo tolerance: `Speller` (module `spelling`) holds the vocabulary word by word, folded (lower case, umlauts written out), and finds misspelled values in the text the exact pattern and `unless` left; limits come from `EditLimit`, the distance is a bounded optimal-string-alignment distance with an early exit. `CompiledRule::find` adds its matches with `corrected = true`; `FoundValue` carries that flag to `FieldOutcome`. `FieldStatus::is_worth_a_look` decides what the status column and the report's examples name. `MatchTable::corrections` counts misspellings in the sample; the draft lists them (`CorrectionEntry`), keeps unticked ones in `not_typo` and turns the ticked ones into `aliases` in `finished_step`.
 - Work runs on the UI thread; with the measured times (under 1 s for 100 000 rows) a background thread would add more complexity than it saves.
 - The crate needs Rust 1.95 (eframe 0.38); core and CLI keep their lower minimum.
 
@@ -791,7 +795,7 @@ Open a folder and work through it like the review works through suggestions: fil
 
 ## 16. Plan: typo-tolerant categories and a German interface
 
-Status: phases 1 and 2 are built (see 14); phase 3 is planned.
+Status: phases 1 to 3 are built (see 14).
 
 ### Typo-tolerant categories
 
@@ -800,10 +804,11 @@ Status: phases 1 and 2 are built (see 14); phase 3 is planned.
 **Goal.** The program recognises misspellings of known values, maps them to the canonical spelling and says so, both in the review and in every apply. Nothing is corrected silently.
 
 - **Matching.** After the exact regex, words that matched nothing are compared with the vocabulary by edit distance (Damerau–Levenshtein: insertion, deletion, substitution, swap of neighbours). Limits by length, so that short codes are never "corrected" (`HP` must not become `HQ`): words under 5 letters need an exact match, 5–8 letters allow 1 edit, 9 and more allow 2. A correction is only made when exactly one vocabulary value is nearest; a tie is left alone. Multi-word values (`Windows 11 Pro`) are compared word by word.
-- **German spelling equivalences in the data.** `ä/ae`, `ö/oe`, `ü/ue` and `ß/ss` count as equal, not as edits (`Kuehler` = `Kühler`), always, independent of the interface language.
+- **German spelling equivalences in the data.** `ä/ae`, `ö/oe`, `ü/ue` and `ß/ss` count as equal, not as edits (`Kuehler` = `Kühler`), independent of the interface language. They are part of typo tolerance, so a recipe with `typos = "off"` keeps its output.
+- **Words with digits** (`i5-1335U`, `16GB`, `Win11`) are never corrected: one edit there is another product.
 - **In the recipe.** A setting on the rule, `typos = "auto"` (the limits above) or `"off"`, default `"auto"` for new category steps and `"off"` for existing recipes, so old recipes give the same output. Values the person confirmed in the review are written out as `aliases = { "Lenvo" = "Lenovo" }`, so the recipe shows every known misspelling and exact aliases stay exact.
-- **Field status.** A new status `corrected`: counted as a match for coverage, but listed with examples in the report and the preview filter ("rows with corrected typos"), so a wrong correction is easy to spot. A per-step count goes into the apply report and the summary.
-- **In the review.** The category proposer folds misspellings into the value they belong to (`Lenovo (2 104, of them 3 corrected: Lenvo, Lenov)`). The Refine section lists each correction with its row count and a checkbox; unticking one keeps that word out (`not_typo` list in the rule).
+- **Field status.** A new status `corrected`: counted as a match for coverage, but listed with examples in the report, named in the status column (`Marke:corrected`) and in the preview filter ("Corrected typos"), so a wrong correction is easy to spot. It is not a warning, so a folder take-over is not stopped by it. A per-step count goes into the apply report and the summary.
+- **In the review.** The category proposer drops values that are misspellings of a more frequent one, so they are corrected instead of becoming values of their own. The figures show the number of corrected rows; the Refine section lists each correction (`Lenvo as Lenovo (2)`) with a checkbox; unticking one keeps that word out (`not_typo` list in the rule). On accepting, the ticked corrections become `aliases`. The CLI review shows the same list in a "Typos" line.
 - **Cost.** Distances are computed once per distinct unmatched word, not per row; 100 000 rows stay within the time budget (`apply` < 3 s).
 - **No dependency.** The distance is about 30 lines of code; the `strsim` crate would do it too, but it is not needed.
 - Later, not in this plan: the same tolerance on `map` tables (`fuzzy_map`, see 13) and on value steps.
@@ -822,7 +827,7 @@ Status: phases 1 and 2 are built (see 14); phase 3 is planned.
 
 1. **Done: texts per language, English only.** `Texts`, number formatting, settings file, language picker with one entry. No visible change except the picker. Size: medium (mechanical, touches every screen).
 2. **Done: German.** `german.rs` with all texts, the tutorial, the labels of statuses and proposal kinds; check in the window that German texts fit (they run about a third longer). Size: medium.
-3. **Typo-tolerant categories.** Core matching, `corrected` status, aliases and `not_typo`, proposer folding, report counts; GUI Refine list and preview filter; CLI summary. Texts written in both languages from the start. Size: large.
+3. **Done: typo-tolerant categories.** Core matching, `corrected` status, aliases and `not_typo`, proposer folding, report counts; GUI Refine list and preview filter; CLI summary. Texts written in both languages from the start. Size: large.
 4. **Optional:** the CLI in German (`--language`), translated warnings, `fuzzy_map`.
 
 ### Open questions, with proposed answers

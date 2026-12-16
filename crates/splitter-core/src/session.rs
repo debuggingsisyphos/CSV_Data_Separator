@@ -1,6 +1,6 @@
 use crate::csv_source::{ColumnSample, CsvSource};
 use crate::decision_log::{Decision, DecisionDetails, DecisionLog};
-use crate::draft::{ProposalDraft, ProposalQueue, VocabularyEntry};
+use crate::draft::{CorrectionEntry, ProposalDraft, ProposalQueue, VocabularyEntry};
 use crate::error::{Result, SplitterError};
 use crate::identity::{ContentHash, ProposalId, StepId};
 use crate::project::{ProjectConfig, ProposalSettings};
@@ -226,6 +226,15 @@ impl ReviewSession {
         self.require_draft()?.vocabulary(&self.sample)
     }
 
+    pub fn corrections(&self) -> Result<Vec<CorrectionEntry>> {
+        self.require_draft()?.corrections(&self.sample)
+    }
+
+    /// Lets the listed misspellings be corrected; the others are kept out as no typos.
+    pub fn keep_corrections(&mut self, keep: &[String]) -> Result<()> {
+        self.edit_draft(|draft, sample| draft.keep_corrections(sample, keep))
+    }
+
     pub fn keep_values(&mut self, keep: &[String]) -> Result<()> {
         self.edit_draft(|draft, sample| draft.keep_values(sample, keep))
     }
@@ -233,7 +242,7 @@ impl ReviewSession {
     pub fn accept(&mut self, name: &str) -> Result<StepId> {
         let draft = self.require_draft()?.clone();
         let name = self.check_column_name(name)?;
-        let step = draft.finished_step(&name, self.log.user());
+        let step = draft.finished_step(&self.sample, &name, self.log.user())?;
         let edited_pattern = draft.edited_pattern();
         self.record_step(
             Decision::Accept,
@@ -247,7 +256,7 @@ impl ReviewSession {
     pub fn ignore(&mut self) -> Result<StepId> {
         let draft = self.require_draft()?.clone();
         let step = draft
-            .finished_step("", self.log.user())
+            .finished_step(&self.sample, "", self.log.user())?
             .into_noise_removal();
         let edited_pattern = draft.edited_pattern();
         self.record_step(Decision::Ignore, Some(&draft), step, edited_pattern, None)

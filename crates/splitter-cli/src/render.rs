@@ -141,16 +141,24 @@ impl ApplySummary<'_> {
                 .filter(|(status, _)| status.needs_attention())
                 .map(|(status, tally)| format!("{} {}", tally.rows, status.label()))
                 .collect();
-            writeln!(
+            write!(
                 formatter,
-                "  {:<name_width$}  {} {:>NUMBER_WIDTH$}  {} {}  {}",
+                "  {:<name_width$}  {} {:>NUMBER_WIDTH$}  {} {}",
                 step.column,
                 messages::LABEL_COVERAGE,
                 percent(step.coverage),
                 step.rows_with(FieldStatus::NotMentioned),
                 FieldStatus::NotMentioned.label(),
-                style(problems.join(", ")).yellow(),
             )?;
+            let corrected = step.rows_with(FieldStatus::Corrected);
+            if corrected > 0 {
+                write!(
+                    formatter,
+                    "  {corrected} {}",
+                    FieldStatus::Corrected.label()
+                )?;
+            }
+            writeln!(formatter, "  {}", style(problems.join(", ")).yellow())?;
         }
         writeln!(
             formatter,

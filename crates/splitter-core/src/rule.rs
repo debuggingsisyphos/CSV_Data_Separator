@@ -1,8 +1,10 @@
 use crate::error::{Result, SplitterError};
+use crate::spelling::{Speller, TypoTolerance};
 use crate::text::{Span, SpanRelations};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 const WHOLE_MATCH_GROUP: usize = 0;
 const FIRST_CAPTURE_GROUP: usize = 1;
@@ -13,6 +15,14 @@ pub struct RuleDefinition {
     pub pattern: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub values: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "TypoTolerance::is_off")]
+    pub typos: TypoTolerance,
+    /// Other spellings of values, confirmed by a person: written text → value.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub aliases: BTreeMap<String, String>,
+    /// Words a person declared to be no misspelling of a value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_typo: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unless: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -32,6 +42,18 @@ impl RuleDefinition {
             values: Some(values),
             ..Self::default()
         }
+    }
+
+    /// A vocabulary that also takes misspellings of its values, as new category steps do.
+    pub fn typo_tolerant_vocabulary(values: Vec<String>) -> Self {
+        Self {
+            typos: TypoTolerance::Auto,
+            ..Self::vocabulary(values)
+        }
+    }
+
+    pub fn tolerates_typos(&self) -> bool {
+        self.values.is_some() && self.typos == TypoTolerance::Auto
     }
 
     pub fn with_unless(mut self, unless: Option<String>) -> Self {
@@ -72,7 +94,7 @@ impl RuleDefinition {
         match (&self.pattern, &self.values) {
             (Some(pattern), None) => Ok((pattern.clone(), None)),
             (None, Some(values)) => {
-                let vocabulary = Vocabulary::new(values)?;
+                let vocabulary = Vocabulary::new(values, &self.aliases)?;
                 Ok((vocabulary.pattern(), Some(vocabulary)))
             }
             _ => Err(SplitterError::InvalidRecipe(
@@ -98,11 +120,16 @@ impl RuleDefinition {
                 format!("the pattern has no capture group {value_group}"),
             ));
         }
+        let speller = match &self.values {
+            Some(values) if self.tolerates_typos() => Some(Speller::new(values, &self.not_typo)),
+            _ => None,
+        };
         Ok(CompiledRule {
             regex,
             exclusion,
             value_group,
             vocabulary,
+            speller,
         })
     }
 }
@@ -115,6 +142,8 @@ pub fn compile_regex(pattern: &str) -> Result<Regex> {
 pub struct RuleMatch {
     pub span: Span,
     pub value: String,
+    /// The text is a misspelling of the value.
+    pub corrected: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -123,6 +152,7 @@ pub struct CompiledRule {
     exclusion: Option<Regex>,
     value_group: usize,
     vocabulary: Option<Vocabulary>,
+    speller: Option<Speller>,
 }
 
 impl CompiledRule {
@@ -132,6 +162,29 @@ impl CompiledRule {
             .iter()
             .flat_map(|exclusion| exclusion.find_iter(cell).map(|found| found.range()))
             .collect();
+        let mut matches = self.exact_matches(cell, &excluded);
+        if let Some(speller) = &self.speller {
+            let taken: Vec<Span> = matches
+                .iter()
+                .map(|found| found.span.clone())
+                .chain(excluded)
+                .collect();
+            matches.extend(
+                speller
+                    .corrections(cell, &taken)
+                    .into_iter()
+                    .map(|correction| RuleMatch {
+                        span: correction.span,
+                        value: correction.value,
+                        corrected: true,
+                    }),
+            );
+            matches.sort_by_key(|found| found.span.start);
+        }
+        matches
+    }
+
+    fn exact_matches(&self, cell: &str, excluded: &[Span]) -> Vec<RuleMatch> {
         self.regex
             .captures_iter(cell)
             .filter_map(|captures| {
@@ -148,45 +201,66 @@ impl CompiledRule {
                     Some(vocabulary) => vocabulary.canonical(text),
                     None => text.to_string(),
                 };
-                Some(RuleMatch { span, value })
+                Some(RuleMatch {
+                    span,
+                    value,
+                    corrected: false,
+                })
             })
             .collect()
     }
 }
 
+/// The spellings a category step takes, each with the value it stands for.
 #[derive(Debug, Clone)]
 struct Vocabulary {
+    spellings: Vec<String>,
     canonical_by_folded: BTreeMap<String, String>,
 }
 
 impl Vocabulary {
-    fn new(values: &[String]) -> Result<Self> {
-        let mut canonical_by_folded = BTreeMap::new();
-        for value in values.iter().filter(|value| !value.trim().is_empty()) {
-            canonical_by_folded
-                .entry(value.to_lowercase())
-                .or_insert_with(|| value.clone());
+    fn new(values: &[String], aliases: &BTreeMap<String, String>) -> Result<Self> {
+        let mut vocabulary = Self {
+            spellings: Vec::new(),
+            canonical_by_folded: BTreeMap::new(),
+        };
+        for value in values {
+            vocabulary.add(value, value);
         }
-        if canonical_by_folded.is_empty() {
+        if vocabulary.spellings.is_empty() {
             return Err(SplitterError::InvalidRecipe(
                 "`values` must contain at least one entry".to_string(),
             ));
         }
-        Ok(Self {
-            canonical_by_folded,
-        })
+        for (written, value) in aliases {
+            vocabulary.add(written, value);
+        }
+        Ok(vocabulary)
+    }
+
+    fn add(&mut self, written: &str, value: &str) {
+        if written.trim().is_empty() {
+            return;
+        }
+        if let Entry::Vacant(entry) = self.canonical_by_folded.entry(written.to_lowercase()) {
+            entry.insert(value.to_string());
+            self.spellings.push(written.to_string());
+        }
     }
 
     fn pattern(&self) -> String {
-        let mut entries: Vec<&String> = self.canonical_by_folded.values().collect();
-        entries.sort_by(|first, second| {
+        let mut spellings: Vec<&String> = self.spellings.iter().collect();
+        spellings.sort_by(|first, second| {
             second
                 .chars()
                 .count()
                 .cmp(&first.chars().count())
                 .then_with(|| first.cmp(second))
         });
-        let alternatives: Vec<String> = entries.iter().map(|entry| regex::escape(entry)).collect();
+        let alternatives: Vec<String> = spellings
+            .iter()
+            .map(|spelling| regex::escape(spelling))
+            .collect();
         RuleDefinition::token_pattern(&format!("({})", alternatives.join("|")))
     }
 

@@ -34,6 +34,7 @@ pub enum Command {
     SetOnMultiple(OnMultiple),
     SetMissingValue(String),
     KeepValues(Vec<String>),
+    KeepCorrections(Vec<String>),
     DiscardEdits,
     NextAlternative,
     Focus(ProposalId),
@@ -61,6 +62,7 @@ impl Command {
             Self::SetOnMultiple(mode) => session.set_on_multiple(mode),
             Self::SetMissingValue(value) => session.set_missing_value(&value),
             Self::KeepValues(values) => session.keep_values(&values),
+            Self::KeepCorrections(written) => session.keep_corrections(&written),
             Self::DiscardEdits => session.discard_edits(),
             Self::NextAlternative => session.next_alternative(),
             Self::Focus(id) => session.focus(&id),
@@ -141,6 +143,7 @@ fn preview_rows_label(rows: PreviewRows) -> &'static str {
         PreviewRows::Spread => texts().spread_rows,
         PreviewRows::WithoutMatch => texts().rows_without_match,
         PreviewRows::NeedingAttention => texts().rows_needing_attention,
+        PreviewRows::Corrected => texts().rows_corrected,
     }
 }
 
@@ -470,12 +473,19 @@ impl ReviewScreen {
 
     fn preview_area(&mut self, ui: &mut Ui) {
         let has_proposal = self.session.current().is_some();
+        let has_corrections = self
+            .session
+            .current()
+            .is_some_and(|draft| draft.stats().corrected_rows > 0);
         let mut rows = self.preview_rows;
         ui.horizontal(|ui| {
             ui.strong(texts().preview)
                 .on_hover_text(texts().preview_hint);
             ui.separator();
             for option in PreviewRows::ALL {
+                if option == PreviewRows::Corrected && !has_corrections {
+                    continue;
+                }
                 let usable = has_proposal || option == PreviewRows::Spread;
                 ui.add_enabled_ui(usable, |ui| {
                     ui.selectable_value(&mut rows, option, preview_rows_label(option));

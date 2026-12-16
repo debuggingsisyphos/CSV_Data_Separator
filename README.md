@@ -245,9 +245,16 @@ normalization operations (`trim`, `lowercase`, `uppercase`, `replace`, `regex_re
 [docs/DESIGN.md](docs/DESIGN.md#recipe).
 
 Each field gets a status: `matched`, `not_mentioned`, `ambiguous`, `out_of_range`, `unrecognized?`
-(the field is empty but text of its shape remains in the residual) or `unmapped`. `apply` counts them in
-the report, and `--status-column` adds a column listing the problems per row, so you can filter the rows
-that need attention in a spreadsheet.
+(the field is empty but text of its shape remains in the residual), `unmapped` or `corrected`. `apply`
+counts them in the report, and `--status-column` adds a column listing the problems and corrections per
+row, so you can filter the rows that need attention in a spreadsheet.
+
+**Typos.** Category steps proposed by splitter also take misspellings of their values (`typos = "auto"`):
+`Lenvo` becomes `Lenovo`, `Kuehler` becomes `Kühler`. Short words (under 5 letters) and words with digits
+must match exactly; words of 5 to 8 letters may differ by one edit, longer ones by two; a word as close
+to two values is left alone. Corrected fields get the status `corrected`. In the review, **Refine
+proposal** lists the corrections; untick one that is no typo (it goes to `not_typo`), the ticked ones
+are kept as `aliases`. Recipes made before keep `typos` off, so their output does not change.
 
 **Exit codes:** 0 = OK, 1 = error, 2 = finished with warnings (only with `--strict`).
 
