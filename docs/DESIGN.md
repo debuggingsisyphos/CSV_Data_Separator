@@ -923,7 +923,7 @@ error[file_syntax]: the file has a syntax error
 
 ## 18. Plan: judging a column with a profile (layer 2)
 
-Status: design agreed in conversation, not built. A throwaway egui prototype rendered the screens (German texts, generated data); it is not part of the repository.
+Status: design agreed, implementation plan written below, not built. A throwaway egui prototype rendered the screens (German texts, generated data); it is not part of the repository.
 
 ### The three layers
 
@@ -980,6 +980,65 @@ The suggestion shows its rule's name so the analyst sees why it fired.
 Why the suggestions are general: no rule knows what the column is about. Each one counts a structural fact (a shape, a part kind, a token equal to another column, a one-letter difference, a space) and fires above a fixed strength. A text in the suggestion such as "7-digit number" or "number with suffix" is the part kind's generic name filled in with the count; the example values are taken from the rows. On a column of addresses, measurements or product names the same rules give "Zahl, 5 Ziffern" or "Text in Klammern" instead. A rule that cannot be stated this way does not belong in the catalogue.
 
 Narrow windows: below about 1,100 pixels the layer rail shrinks to its three numbered badges (names in the hover text), so the values keep their width. The decision bar's sentence wraps above its buttons.
+
+### Domain (core)
+
+Two new modules in `splitter-core`, both free of any GUI type, so the CLI and tests use them too.
+
+- `profile.rs`: the **column profile**, built once over every row of one column.
+  - `ColumnProfile { column, values, shapes, parts, amounts, positions, characters, spellings, lengths }`: computed by `ColumnProfile::of(column, values)`. Each field is a value type that knows its own view: `ShapeTally`, `PartTally`, `AmountSummary` (only when most filled values read as numbers), `PositionStrip`, `CharacterChecks`, `SpellingGroups`, `LengthTally`. Each one answers `has_findings()`, so the view order (findings first) comes from the profile, not from the screen.
+  - `PartKind`: word, letters and digits, number with suffix, number with n digits, bracketed text. A token's kind comes from its characters only.
+  - `Amount::read(text)`: reads a number in German or English notation with an optional currency symbol (format knowledge, allowed). It reuses the decimal handling of `step.rs`.
+  - `RowFilter`: what a click on a graph means (a shape, a part kind, a value, a row range, an amount range, a length range, a spelling, a character issue). `matches(row, value)` and `marks(value) -> Vec<Span>` give the rows to show and the parts to highlight. The GUI only holds the current `RowFilter`; it never decides itself which rows match.
+  - The existing `csv_source::ColumnProfile` (filled rows only) is renamed `ColumnFill`, so the name means one thing.
+- `suggestion.rs`: the **rule catalogue**.
+  - `Rule`: one variant per rule in the table above, each with its name, its threshold as a named constant, and `fn find(&ColumnProfile, &RowContext) -> Option<Suggestion>`. `RowContext` holds the other columns' values of the same rows, for "same as another column".
+  - `Suggestion { rule, strength, title, examples, filter, answer }`: `filter` is the `RowFilter` behind "see …"; `answer` is `Leave` or `Change`, pre-set by the rule.
+  - `Suggestions::for_column(profile, context)`: all rules, sorted by strength, at most `SHOWN_SUGGESTIONS` (6) shown, the rest counted.
+  - `Suggestion::prepared_step() -> Option<PreparedStep>`: what a `Change` answer becomes in layer 3 (next section).
+- `ColumnVerdict::Keep` gets an optional `expected: Vec<String>`, the common shapes of the column when it was kept with "expect this in the next files". It is read with a serde default, so existing `checks.toml` files stay valid. Taking over checks for the next file compares its shapes and sends the column back to "To check" when new shapes cover more than the rare-shape threshold.
+
+### How the choices reach layer 3
+
+A `Change` answer never changes data by itself. It becomes a **prepared step** at the top of layer 3's to-do list, marked "from the column check", and is accepted, edited or declined there like any proposal. This keeps one place where rules are made and the decision log complete.
+
+| Rule | Prepared step in layer 3 |
+|---|---|
+| Rare shapes | extract value, pattern from the rare shapes (`Shape::regex_body`, anchored), column "‹name› Hinweis" |
+| Zero amounts | ignore, pattern for a zero amount in the column's notation |
+| Packed parts | no step of its own: layer 3's proposals for that part kind come first |
+| Same as another column | ignore, pattern of that part kind (e.g. `\b\d{7}\b`) |
+| Spelling variants | the listed variants arrive as ticked corrections in the Refine list of the category step that covers them |
+| Extra whitespace | input setting `clean_spaces = true` in the recipe (new; collapses runs of spaces and trims before splitting; default false, so old recipes give the same output) |
+| Bracketed tail | extract value, pattern for bracketed text at the end, column "‹name› Klammer" |
+| Placeholders | ignore, pattern of the found placeholder values, anchored |
+
+Core change: `ReviewSession::start` takes the prepared steps and puts them before the proposals; `Workspace::start_review` passes them on.
+
+### GUI
+
+- `file_screen.rs` is rebuilt around the new layout: column list, value table, views panel, suggestions and decision bar. Drawing the eight views moves to a new `profile_view.rs` (graphs and their click-to-filter), so neither file grows past about 600 lines.
+- `LayerRail` (in `widgets.rs`) on the folder, file and review screens: three numbered steps, the current one filled, reached ones clickable (Datei → folder or start screen, Spalte → file screen, Werte → disabled until a column is opened). Below about 1,100 pixels of window width it shows only the numbered badges.
+- The value table: `ScrollArea::show_rows` over the filtered row indices, solid scroll bar always visible, "sichtbar x–y von n", row numbers, visible whitespace.
+- Keys: ← → views, K keep, Enter to layer 3, Esc clears the filter.
+- All texts in `language/english.rs` and `german.rs`; rule names and part kinds are translated like the existing status labels.
+- Profiles are computed in a background thread when a file opens, column by column in list order; the column list shows "…" until a column's profile is ready. A column goes to "To check" when it has at least one suggestion, otherwise to "Looks fine". This replaces the parts-per-value guess.
+
+### Phases (each one shippable)
+
+1. **Core profile.** `ColumnProfile` and its tallies, `PartKind`, `Amount`, `RowFilter`; the rename to `ColumnFill`. Tests on seeded generated columns (prices, mixed text, IDs, dates, an empty column, a column of one repeated value) check counts, filter results and highlight spans. Size: medium.
+2. **Core rules and verdicts.** `Rule`, `Suggestion`, `Suggestions`, `PreparedStep`; `ColumnVerdict::Keep { expected }`; `clean_spaces`; prepared steps in `ReviewSession::start`. Tests: every rule fires on its own case and stays silent on clean columns; a false-positive test runs all rules over a set of clean columns and expects no suggestions. CLI: `splitter profile data.csv --column Preis` prints the views as text and the suggestions with their rules, so profiles can be checked without the GUI and in CI. Size: medium.
+3. **GUI layer 2.** Layer rail on all screens, value table, views with dots and click filters, suggestions with pre-set answers, decision bar with the prominent step. English and German texts. Checked with screenshots in Xvfb at 1,400 × 940 and 960 × 640, and a 200,000-row file (profile time, scrolling). Size: large.
+4. **Wiring.** Change answers arrive as prepared steps in layer 3; "expect in next files" is stored and checked when a folder's next file takes over the checks; decision log events for suggestion answers (`suggestion_answered` with rule and answer, values as set by the privacy setting). Size: medium.
+5. **Docs and release notes.** README sections for layer 2 and `splitter profile`, section 14 updated, version bump only when asked.
+
+### Open questions, with proposed answers
+
+1. **Placeholder list.** Proposed: a fixed, short list of notations (`-`, `--`, `?`, `n/a`, `N/A`, `NULL`, `null`, `NaN`, `k.A.`, `k. A.`, `none`) as format knowledge like decimal commas, plus a structural case: a value without letters or digits that is frequent in an otherwise typed column.
+2. **Small files.** Rare shapes are only reported when the common shapes cover at least 95 % of rows, so a 30-row file does not get a suggestion for every odd value.
+3. **Strength.** Each rule's strength is the share of rows it affects, capped at 1; rules with a share under their threshold are not shown at all. Proposed cap on display: 6.
+4. **Profile cost.** Computed once per column and cached for the open file; recomputed only after reloading the file.
+5. **"Looks fine" from profiles.** Proposed yes (see GUI), so the to-check list is driven by the same generic rules the analyst sees.
 
 ### Test data (separate plan, after this)
 
