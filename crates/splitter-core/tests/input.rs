@@ -1,7 +1,8 @@
 mod support;
 
 use splitter_core::{
-    ColumnSample, CsvSource, DialectOverrides, Fix, ProblemKind, SplitterError, TextEncoding,
+    CharacterIssue, ColumnSample, CsvSource, DialectOverrides, Fix, ProblemKind, RowFilter,
+    SplitterError, TextEncoding,
 };
 use support::{COMMA, SEMICOLON, demo_text, windows_1252};
 
@@ -103,6 +104,16 @@ fn profile_counts_filled_rows_per_column() {
     assert_eq!(profile.rows, 2);
     assert_eq!(profile.columns[0].filled_rows, 2);
     assert_eq!(profile.columns[1].filled_rows, 1);
+}
+
+#[test]
+fn a_column_profile_knows_the_delimiter_inside_values() {
+    let source = source(b"a;b\n\"x;y\";1\nz;2\n", SEMICOLON);
+    let profile = source.column_profile("a").unwrap();
+    assert_eq!(profile.rows(), 2);
+    let delimiter = CharacterIssue::Delimiter(';');
+    assert_eq!(profile.characters().rows_with(delimiter), 1);
+    assert_eq!(profile.rows_matching(&RowFilter::Character(delimiter)), [0]);
 }
 
 #[test]

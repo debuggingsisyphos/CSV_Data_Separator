@@ -923,7 +923,7 @@ error[file_syntax]: the file has a syntax error
 
 ## 18. Plan: judging a column with a profile (layer 2)
 
-Status: design agreed, implementation plan written below, not built. A throwaway egui prototype rendered the screens (German texts, generated data); it is not part of the repository.
+Status: design agreed, implementation plan written below; phase 1 (core profile) built. A throwaway egui prototype rendered the screens (German texts, generated data); it is not part of the repository.
 
 ### The three layers
 
@@ -985,10 +985,10 @@ Narrow windows: below about 1,100 pixels the layer rail shrinks to its three num
 
 Two new modules in `splitter-core`, both free of any GUI type, so the CLI and tests use them too.
 
-- `profile.rs`: the **column profile**, built once over every row of one column.
-  - `ColumnProfile { column, values, shapes, parts, amounts, positions, characters, spellings, lengths }`: computed by `ColumnProfile::of(column, values)`. Each field is a value type that knows its own view: `ShapeTally`, `PartTally`, `AmountSummary` (only when most filled values read as numbers), `PositionStrip`, `CharacterChecks`, `SpellingGroups`, `LengthTally`. Each one answers `has_findings()`, so the view order (findings first) comes from the profile, not from the screen.
-  - `PartKind`: word, letters and digits, number with suffix, number with n digits, bracketed text. A token's kind comes from its characters only.
-  - `Amount::read(text)`: reads a number in German or English notation with an optional currency symbol (format knowledge, allowed). It reuses the decimal handling of `step.rs`.
+- `profile/`: the **column profile**, built once over every row of one column (`mod.rs` with the profile, its views and `RowFilter`; `distribution.rs` amounts and lengths; `shapes.rs` shapes, frequent values and positions; `parts.rs`; `writing.rs` characters and spellings).
+  - `ColumnProfile { column, values, shapes, parts, amounts, positions, characters, spellings, lengths, frequent }`: computed by `ColumnProfile::of(column, values, delimiter)` or `CsvSource::column_profile(column)`. Each field is a value type that knows its own view: `ShapeTally`, `PartTally`, `AmountSummary` (only when at least half of the filled values read as numbers), `PositionStrip` (of the rows with rare shapes), `CharacterChecks`, `SpellingGroups`, `LengthTally`, `FrequentValues` (top 20 and placeholder candidates). Each one answers `has_findings()`, and `ColumnProfile::views()` returns the available views with findings first, so the order comes from the profile, not from the screen.
+  - `PartKind`: word, number with n digits, number with separators, number with suffix, code (digits mixed with letters or symbols), symbols, bracketed text. A token's kind comes from its characters only.
+  - `Amount::read(text, mark)`: reads a number in German or English notation with an optional currency symbol (format knowledge, allowed). `DecimalMark::of_column` decides the mark once per column from values that show it beyond doubt (comma when none does), so `1.299` reads as 1299 in a German column; groups of thousands must have three digits, otherwise the value is not a readable number. `step.rs` keeps its own simpler reading for value ranges.
   - `RowFilter`: what a click on a graph means (a shape, a part kind, a value, a row range, an amount range, a length range, a spelling, a character issue). `matches(row, value)` and `marks(value) -> Vec<Span>` give the rows to show and the parts to highlight. The GUI only holds the current `RowFilter`; it never decides itself which rows match.
   - The existing `csv_source::ColumnProfile` (filled rows only) is renamed `ColumnFill`, so the name means one thing.
 - `suggestion.rs`: the **rule catalogue**.

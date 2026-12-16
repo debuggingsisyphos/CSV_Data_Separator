@@ -9,6 +9,7 @@ pub mod folder;
 pub mod identity;
 pub mod normalize;
 pub mod problem;
+pub mod profile;
 pub mod project;
 pub mod proposal;
 pub mod proposers;
@@ -26,8 +27,8 @@ pub mod workspace;
 pub use apply::{ApplyJob, ApplyOptions, ApplyReport, PlanReport, StatusTally, StepReport};
 pub use checklist::{AcceptedFile, Checklist, ColumnVerdict, FileChecklist};
 pub use csv_source::{
-    ColumnParts, ColumnProfile, ColumnSample, CsvDialect, CsvSource, DialectOverrides,
-    SourceProfile, TextEncoding,
+    ColumnFill, ColumnParts, ColumnSample, CsvDialect, CsvSource, DialectOverrides, SourceProfile,
+    TextEncoding,
 };
 pub use decision_log::{
     Decision, DecisionDetails, DecisionLog, DecisionSink, DiscardingSink, JsonLinesFile, LogEvent,
@@ -40,6 +41,11 @@ pub use folder::{CsvFolder, FileCheck, FilePlan, FileState, FolderFile, FolderSu
 pub use identity::{ContentHash, ProposalId, RecipeId, SessionId, StepId};
 pub use normalize::{MapLookup, NormalizeOp, UnmappedPolicy};
 pub use problem::{Fix, Location, Problem, ProblemKind, ProblemReport, TextPosition};
+pub use profile::{
+    Amount, AmountFilter, AmountSummary, CharacterChecks, CharacterIssue, ColumnProfile,
+    DecimalMark, FrequentValues, LengthTally, Part, PartKind, PartTally, PositionStrip,
+    ProfileView, RowFilter, ShapeTally, SpellingGroups,
+};
 pub use project::{
     ApplySettings, Locale, LogSettings, Project, ProjectConfig, ProposalSettings, ValuePrivacy,
 };

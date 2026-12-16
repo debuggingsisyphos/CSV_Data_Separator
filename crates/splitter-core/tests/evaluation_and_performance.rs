@@ -223,3 +223,29 @@ fn a_hundred_thousand_rows_stay_within_the_time_budget() {
         "applying ten steps, tolerating typos",
     );
 }
+
+#[test]
+#[ignore = "performance check: run with `cargo test --release -- --ignored`"]
+fn profiling_a_hundred_thousand_rows_stays_within_the_time_budget() {
+    const PROFILE_LIMIT: Duration = Duration::from_secs(2);
+    const ID_COLUMN: &str = "Artikelnummer";
+
+    let text = GeneratedCatalog::csv();
+    let source = CsvSource::from_bytes(
+        "catalog.csv",
+        text.as_bytes(),
+        SEMICOLON,
+        DialectOverrides::default(),
+    )
+    .unwrap();
+    for column in [SOURCE_COLUMN, ID_COLUMN] {
+        let started = Instant::now();
+        let profile = source.column_profile(column).unwrap();
+        assert_eq!(profile.rows(), GeneratedCatalog::ROWS);
+        assert_faster(
+            started.elapsed(),
+            PROFILE_LIMIT,
+            &format!("the profile of {column}"),
+        );
+    }
+}

@@ -41,14 +41,14 @@ impl EditLimit {
 /// A word reduced to how it is spelled: lower case, and German umlauts and ß written out, so
 /// `Kühler` and `Kuehler` are the same word.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct SpelledWord {
+pub(crate) struct SpelledWord {
     folded: Vec<char>,
     letters: usize,
     has_digits: bool,
 }
 
 impl SpelledWord {
-    fn of(word: &str) -> Self {
+    pub(crate) fn of(word: &str) -> Self {
         let mut folded = Vec::with_capacity(word.len());
         for character in word.chars().flat_map(char::to_lowercase) {
             match character {
@@ -64,6 +64,12 @@ impl SpelledWord {
             has_digits: word.chars().any(|character| character.is_ascii_digit()),
             folded,
         }
+    }
+
+    /// Whether `written` is this word with at most `most` edits, fewer when the word is short.
+    pub(crate) fn is_written_within(&self, written: &SpelledWord, most: usize) -> bool {
+        let limit = EditLimit::for_word(self).min(most);
+        self.edits_from(written, limit).is_some()
     }
 
     /// Edits (insertion, deletion, substitution, swap of neighbours) to turn `written` into this

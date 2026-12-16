@@ -1,0 +1,227 @@
+mod distribution;
+mod parts;
+mod shapes;
+mod writing;
+
+#[cfg(test)]
+mod tests;
+
+pub use distribution::{
+    Amount, AmountBin, AmountFilter, AmountRange, AmountSummary, DecimalMark, LengthBin,
+    LengthTally, Quartiles,
+};
+pub use parts::{Part, PartCount, PartKind, PartTally};
+pub use shapes::{FrequentValues, PositionBlock, PositionStrip, ShapeCount, ShapeTally};
+pub use writing::{
+    CharacterChecks, CharacterIssue, SpellingGroup, SpellingGroups, SpellingVariant,
+};
+
+use crate::shape::Shape;
+use crate::text::Span;
+use std::ops::{Range, RangeInclusive};
+
+pub(crate) fn is_filled(value: &str) -> bool {
+    !value.trim().is_empty()
+}
+
+/// One way of looking at a column's profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ProfileView {
+    Shapes,
+    Distribution,
+    Positions,
+    FrequentValues,
+    Characters,
+    Parts,
+    Spellings,
+    Lengths,
+}
+
+impl ProfileView {
+    pub const ALL: [Self; 8] = [
+        Self::Shapes,
+        Self::Distribution,
+        Self::Positions,
+        Self::FrequentValues,
+        Self::Characters,
+        Self::Parts,
+        Self::Spellings,
+        Self::Lengths,
+    ];
+}
+
+/// Which rows of a column a click on a view stands for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RowFilter {
+    Shape(Shape),
+    Part(PartKind),
+    Value(String),
+    Rows(Range<usize>),
+    Amount {
+        mark: DecimalMark,
+        filter: AmountFilter,
+    },
+    Length(RangeInclusive<usize>),
+    Spelling(String),
+    Character(CharacterIssue),
+}
+
+impl RowFilter {
+    pub fn matches(&self, row: usize, value: &str) -> bool {
+        match self {
+            Self::Value(wanted) => value == wanted,
+            Self::Rows(rows) => rows.contains(&row),
+            _ if !is_filled(value) => false,
+            Self::Shape(shape) => Shape::generic(value) == *shape,
+            Self::Amount { mark, filter } => filter.admits(Amount::read(value, *mark)),
+            Self::Length(lengths) => lengths.contains(&value.chars().count()),
+            Self::Part(_) | Self::Spelling(_) | Self::Character(_) => !self.marks(value).is_empty(),
+        }
+    }
+
+    /// The parts of a value that make it match, for highlighting; empty when the filter is
+    /// about the whole value.
+    pub fn marks(&self, value: &str) -> Vec<Span> {
+        match self {
+            Self::Part(kind) => Part::scan(value)
+                .into_iter()
+                .filter(|part| part.kind == *kind)
+                .map(|part| part.span)
+                .collect(),
+            Self::Spelling(spelling) => SpellingGroups::words(value)
+                .filter(|(_, word)| word == spelling)
+                .map(|(start, word)| start..start + word.len())
+                .collect(),
+            Self::Character(issue) => issue.spans(value),
+            Self::Shape(_)
+            | Self::Value(_)
+            | Self::Rows(_)
+            | Self::Amount { .. }
+            | Self::Length(_) => Vec::new(),
+        }
+    }
+}
+
+/// Everything the program can tell about one column without knowing what it means: built once
+/// over every row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColumnProfile {
+    column: String,
+    values: Vec<String>,
+    filled_rows: usize,
+    shapes: ShapeTally,
+    parts: PartTally,
+    amounts: Option<AmountSummary>,
+    positions: PositionStrip,
+    characters: CharacterChecks,
+    spellings: SpellingGroups,
+    lengths: LengthTally,
+    frequent: FrequentValues,
+}
+
+impl ColumnProfile {
+    pub fn of(column: impl Into<String>, values: Vec<String>, delimiter: char) -> Self {
+        let shapes = ShapeTally::of(&values);
+        let positions = PositionStrip::of(values.len(), &shapes.rare_rows());
+        Self {
+            column: column.into(),
+            filled_rows: values.iter().filter(|value| is_filled(value)).count(),
+            parts: PartTally::of(&values),
+            amounts: AmountSummary::of(&values),
+            characters: CharacterChecks::of(&values, delimiter),
+            spellings: SpellingGroups::of(&values),
+            lengths: LengthTally::of(&values),
+            frequent: FrequentValues::of(&values),
+            shapes,
+            positions,
+            values,
+        }
+    }
+
+    pub fn column(&self) -> &str {
+        &self.column
+    }
+
+    pub fn values(&self) -> &[String] {
+        &self.values
+    }
+
+    pub fn rows(&self) -> usize {
+        self.values.len()
+    }
+
+    pub fn filled_rows(&self) -> usize {
+        self.filled_rows
+    }
+
+    pub fn shapes(&self) -> &ShapeTally {
+        &self.shapes
+    }
+
+    pub fn parts(&self) -> &PartTally {
+        &self.parts
+    }
+
+    pub fn amounts(&self) -> Option<&AmountSummary> {
+        self.amounts.as_ref()
+    }
+
+    pub fn positions(&self) -> &PositionStrip {
+        &self.positions
+    }
+
+    pub fn characters(&self) -> &CharacterChecks {
+        &self.characters
+    }
+
+    pub fn spellings(&self) -> &SpellingGroups {
+        &self.spellings
+    }
+
+    pub fn lengths(&self) -> &LengthTally {
+        &self.lengths
+    }
+
+    pub fn frequent(&self) -> &FrequentValues {
+        &self.frequent
+    }
+
+    pub fn rows_matching(&self, filter: &RowFilter) -> Vec<usize> {
+        self.values
+            .iter()
+            .enumerate()
+            .filter(|(row, value)| filter.matches(*row, value))
+            .map(|(row, _)| row)
+            .collect()
+    }
+
+    pub fn is_available(&self, view: ProfileView) -> bool {
+        view != ProfileView::Distribution || self.amounts.is_some()
+    }
+
+    pub fn has_findings(&self, view: ProfileView) -> bool {
+        match view {
+            ProfileView::Shapes => self.shapes.has_findings(),
+            ProfileView::Distribution => self
+                .amounts
+                .as_ref()
+                .is_some_and(AmountSummary::has_findings),
+            ProfileView::Positions => self.positions.has_findings(),
+            ProfileView::FrequentValues => self.frequent.has_findings(),
+            ProfileView::Characters => self.characters.has_findings(),
+            ProfileView::Parts => self.parts.has_findings(),
+            ProfileView::Spellings => self.spellings.has_findings(),
+            ProfileView::Lengths => self.lengths.has_findings(),
+        }
+    }
+
+    /// The views worth showing for this column, those with findings first.
+    pub fn views(&self) -> Vec<ProfileView> {
+        let mut views: Vec<ProfileView> = ProfileView::ALL
+            .into_iter()
+            .filter(|&view| self.is_available(view))
+            .collect();
+        views.sort_by_key(|&view| !self.has_findings(view));
+        views
+    }
+}

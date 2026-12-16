@@ -1,6 +1,7 @@
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
 use crate::problem::{Problem, ProblemKind};
+use crate::profile::ColumnProfile;
 use crate::text::Tokenizer;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -155,7 +156,7 @@ pub struct CsvSource {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct ColumnProfile {
+pub struct ColumnFill {
     pub name: String,
     pub filled_rows: usize,
 }
@@ -163,11 +164,11 @@ pub struct ColumnProfile {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SourceProfile {
     pub rows: usize,
-    pub columns: Vec<ColumnProfile>,
+    pub columns: Vec<ColumnFill>,
 }
 
 impl SourceProfile {
-    pub fn filled_share(&self, column: &ColumnProfile) -> f64 {
+    pub fn filled_share(&self, column: &ColumnFill) -> f64 {
         crate::share(column.filled_rows, self.rows)
     }
 }
@@ -311,6 +312,15 @@ impl CsvSource {
             .collect()
     }
 
+    pub fn column_profile(&self, column: &str) -> Result<ColumnProfile> {
+        let values = self.column_values(column)?;
+        Ok(ColumnProfile::of(
+            column,
+            values,
+            char::from(self.dialect.delimiter),
+        ))
+    }
+
     pub fn sample(&self, column: &str, max_size: usize) -> Result<ColumnSample> {
         Ok(ColumnSample::evenly_spaced(
             column,
@@ -364,7 +374,7 @@ impl CsvSource {
             .headers
             .iter()
             .zip(filled_rows)
-            .map(|(name, filled_rows)| ColumnProfile {
+            .map(|(name, filled_rows)| ColumnFill {
                 name: name.clone(),
                 filled_rows,
             })
