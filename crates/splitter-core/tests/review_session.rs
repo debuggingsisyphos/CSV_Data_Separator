@@ -483,6 +483,11 @@ fn preview_marks_what_the_recipe_and_the_proposal_take() {
     assert!(row.original.contains("4C/8T"), "{}", row.original);
     assert_eq!(marked(&row.recipe_spans), ["4C"]);
     assert_eq!(marked(&row.proposal_spans), ["8T"]);
+    assert!(
+        !row.residual.contains("4C") && !row.residual.contains("8T"),
+        "the residual is shown as after accepting: {}",
+        row.residual
+    );
     assert_eq!(row.proposed.as_deref(), Some("8"));
 }
 

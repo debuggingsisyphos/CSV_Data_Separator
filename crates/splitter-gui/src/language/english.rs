@@ -132,7 +132,7 @@ A project keeps recipes, gold files, decision logs and output together.",
     residual_column_hint: "The leftover text is written to this column; name it after the field it holds",
     rename: "Rename",
     preview: "Preview",
-    preview_hint: "Evenly spaced rows of the column, split by the recipe and the current proposal",
+    preview_hint: "Evenly spaced rows of the column, split by the recipe and the current proposal; the leftover text is shown as it will be after accepting",
 
     column_name: "Column name",
     column_name_hint: "e.g. Cores",

@@ -144,15 +144,16 @@ impl WorkingSample {
         let non_empty = (0..self.rows())
             .filter(|row| match spans_by_row.get(row) {
                 None => !self.residuals[*row].is_empty(),
-                Some(spans) => {
-                    let covered: Vec<Span> =
-                        self.covered[*row].iter().chain(spans).cloned().collect();
-                    !Residual::of(&self.cells()[*row], &covered, self.compiled.tokenizer())
-                        .is_empty()
-                }
+                Some(spans) => !self.residual_after(*row, spans).is_empty(),
             })
             .count();
         crate::share(non_empty, self.rows())
+    }
+
+    /// The row's residual once the given spans are taken as well, as accepting a proposal would.
+    fn residual_after(&self, row: usize, taken: &[Span]) -> Residual {
+        let covered: Vec<Span> = self.covered[row].iter().chain(taken).cloned().collect();
+        Residual::of(&self.cells()[row], &covered, self.compiled.tokenizer())
     }
 
     pub(crate) fn residual_hint(&self) -> Option<ResidualHint> {
@@ -194,18 +195,19 @@ impl WorkingSample {
             .map(|(row, extraction)| {
                 let cell = &self.cells()[row];
                 let split = self.compiled.split(cell);
+                let proposal_spans: Vec<Span> = extraction
+                    .as_ref()
+                    .map(|extraction| extraction.covered().collect())
+                    .unwrap_or_default();
                 PreviewRow {
                     original: cell.clone(),
                     recipe_spans: self.covered[row].clone(),
-                    proposal_spans: extraction
-                        .as_ref()
-                        .map(|extraction| extraction.covered().collect())
-                        .unwrap_or_default(),
+                    residual: self.residual_after(row, &proposal_spans).text().to_string(),
+                    proposal_spans,
                     values: split.fields.into_iter().map(|field| field.value).collect(),
                     proposed: extraction
                         .and_then(|extraction| extraction.field)
                         .map(|field| field.value),
-                    residual: split.residual.text().to_string(),
                 }
             })
             .collect();

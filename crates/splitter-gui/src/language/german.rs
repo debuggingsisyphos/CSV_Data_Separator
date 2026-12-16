@@ -132,7 +132,7 @@ Ein Projekt hält Rezepte, Goldstandard-Dateien, Entscheidungsprotokolle und Aus
     residual_column_hint: "Der Resttext wird in diese Spalte geschrieben; benennen Sie sie nach dem Feld, das sie enthält",
     rename: "Umbenennen",
     preview: "Vorschau",
-    preview_hint: "Gleichmäßig verteilte Zeilen der Spalte, aufgeteilt durch das Rezept und den aktuellen Vorschlag",
+    preview_hint: "Gleichmäßig verteilte Zeilen der Spalte, aufgeteilt durch das Rezept und den aktuellen Vorschlag; der Resttext erscheint so, wie er nach dem Annehmen sein wird",
 
     column_name: "Spaltenname",
     column_name_hint: "z. B. Kerne",
