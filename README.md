@@ -155,8 +155,8 @@ scripted.
 
 ## The graphical interface
 
-`splitter-gui` does the same review in a window. Start it and choose a CSV file (or drop it onto the
-window); its columns then appear as a to-do list.
+`splitter-gui` does the same review in a window. Start it, choose a CSV file and press **Open**; its
+columns then appear as a to-do list.
 
 - New to it? **Practise with example data** on the start screen opens a short guided review of the bundled
   processor list in a temporary folder. A strip at the top gives one task at a time (accept, rename,
@@ -182,9 +182,11 @@ window); its columns then appear as a to-do list.
 - From the command line, `splitter-gui delivery.csv` opens the file, and naming a column or recipe starts
   its review right away: `splitter-gui delivery.csv --column Bezeichnung` (also `--recipe FILE` or
   `--name NAME`).
-- The **Browse…** and folder buttons open your system's file dialog. On Linux that needs the desktop's
-  file chooser (`xdg-desktop-portal`) or `zenity`; without either, splitter says so, and you can type or
-  paste a file or folder path into the start card's field and press Enter.
+- The start card takes a CSV file or a folder: type or paste its path, pick it with **Choose file…** or
+  **Choose folder…**, or drop it onto the window. The line under the field says what the path is (a file,
+  a folder, or nothing); **Open** (or Enter) starts with it.
+- The choose buttons open your system's file dialog. On Linux that needs the desktop's file chooser
+  (`xdg-desktop-portal`) or `zenity`; without either, splitter says so, and typing the path still works.
 - The interface starts in the computer's language when it has it, else in English. **Language** on the
   start card switches it and keeps the choice in `settings.toml` in your settings folder
   (`%APPDATA%\splitter`, `~/Library/Application Support/splitter`, `~/.config/splitter`);
@@ -198,8 +200,7 @@ window); its columns then appear as a to-do list.
 
 ### Working through a folder
 
-- **Open folder…** on the start card (or `splitter-gui exports/`, or dropping a folder onto the window)
-  lists the CSV files directly in the folder, without gold files. A folder is checked inside a project;
+- A folder opened from the start card (or with `splitter-gui exports/`) lists the CSV files directly in the folder, without gold files. A folder is checked inside a project;
   if there is none, the screen offers to create one in the folder.
 - Each file is *new*, *in progress*, *accepted* or *changed* (accepted, but its content changed since).
   Enter opens the selected file; the header leads back to the folder (`exports (2/4 files) › maerz.csv`).
