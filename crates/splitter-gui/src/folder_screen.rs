@@ -1,7 +1,7 @@
 use crate::app::Transition;
 use crate::file_screen::FileScreen;
 use crate::graphics::{Mark, ShareBar};
-use crate::messages;
+use crate::language::texts;
 use crate::widgets::{FileChoice, StatusLine, path_label, primary_button};
 use eframe::egui::{
     Align, Button, CentralPanel, Grid, Key, Layout, Modifiers, Panel, RichText, ScrollArea, Ui,
@@ -18,18 +18,18 @@ enum FolderAction {
 
 fn state_label(state: FileState) -> &'static str {
     match state {
-        FileState::New => messages::FILE_NEW,
-        FileState::InProgress => messages::IN_PROGRESS,
-        FileState::Accepted => messages::FILE_ACCEPTED,
-        FileState::Changed => messages::FILE_CHANGED,
+        FileState::New => texts().file_new,
+        FileState::InProgress => texts().in_progress,
+        FileState::Accepted => texts().file_accepted,
+        FileState::Changed => texts().file_changed,
     }
 }
 
 fn open_label(state: FileState) -> &'static str {
     match state {
-        FileState::New => messages::OPEN_FILE,
-        FileState::InProgress => messages::CONTINUE_FILE,
-        FileState::Accepted | FileState::Changed => messages::CHECK_FILE_AGAIN,
+        FileState::New => texts().open_file,
+        FileState::InProgress => texts().continue_file,
+        FileState::Accepted | FileState::Changed => texts().check_file_again,
     }
 }
 
@@ -157,23 +157,23 @@ impl FolderScreen {
             ui.weak(format!(
                 "{} {}",
                 self.folder.files.len(),
-                messages::CSV_FILES_LOWER
+                texts().csv_files_lower
             ));
             ui.separator();
             match self.workspace.project() {
                 Some(project) => {
-                    ui.label(format!("{} {}", messages::PROJECT, project.config().name))
+                    ui.label(format!("{} {}", texts().project, project.config().name))
                         .on_hover_text(project.root().display().to_string());
                 }
                 None => {
-                    ui.weak(messages::CHECKS_NOT_SAVED);
+                    ui.weak(texts().checks_not_saved);
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(messages::CLOSE_FILE).clicked() {
+                if ui.button(texts().close_file).clicked() {
                     transition = Some(Transition::CloseFolder);
                 }
-                if ui.button(messages::OTHER_FOLDER).clicked() {
+                if ui.button(texts().other_folder).clicked() {
                     transition = FileChoice::pick_folder(&self.folder.directory)
                         .and_then(|path| self.status.report(Self::open(&path)))
                         .map(|screen| Transition::OpenFolder(Box::new(screen)));
@@ -187,12 +187,12 @@ impl FolderScreen {
     fn file_list(&self, ui: &mut Ui) -> Option<FolderAction> {
         let total = self.folder.files.len();
         let accepted = self.folder.accepted();
-        ui.heading(messages::PROGRESS);
+        ui.heading(texts().progress);
         ui.add(ShareBar::new(self.folder.accepted_share()));
         ui.label(format!(
             "{accepted} {} {total} {}",
-            messages::OF,
-            messages::FILES_ACCEPTED
+            texts().of,
+            texts().files_accepted
         ));
         ui.add_space(Self::SECTION_SPACING);
         let (open, done): (Vec<&FolderFile>, Vec<&FolderFile>) = self
@@ -200,16 +200,16 @@ impl FolderScreen {
             .files
             .iter()
             .partition(|file| file.state.is_open());
-        ui.heading(format!("{} ({})", messages::TO_CHECK, open.len()));
+        ui.heading(format!("{} ({})", texts().to_check, open.len()));
         if open.is_empty() {
-            ui.weak(messages::NO_FILE_LEFT);
+            ui.weak(texts().no_file_left);
         }
         let chosen = open
             .iter()
             .filter_map(|file| self.file_item(ui, file))
             .last();
         ui.add_space(Self::SECTION_SPACING);
-        ui.heading(format!("{} ({})", messages::ACCEPTED_FILES, done.len()));
+        ui.heading(format!("{} ({})", texts().accepted_files, done.len()));
         let accepted_chosen = done
             .iter()
             .filter_map(|file| self.file_item(ui, file))
@@ -240,7 +240,7 @@ impl FolderScreen {
             return Self::project_offer(ui);
         }
         if self.folder.files.is_empty() {
-            ui.weak(messages::NO_CSV_FILES);
+            ui.weak(texts().no_csv_files);
             return None;
         }
         if self.folder.is_done() {
@@ -255,11 +255,11 @@ impl FolderScreen {
         if let Some(checked) = &file.checked {
             ui.label(format!(
                 "{} {} {}, {} {}",
-                messages::COLUMNS_PREFIX,
+                texts().columns_prefix,
                 checked.kept_columns(),
-                messages::KEPT,
+                texts().kept,
                 checked.split_columns(),
-                messages::SPLIT_STATE
+                texts().split_state
             ));
             if let Some(output) = checked
                 .accepted
@@ -267,13 +267,13 @@ impl FolderScreen {
                 .and_then(|accepted| accepted.output.as_ref())
             {
                 ui.horizontal(|ui| {
-                    ui.weak(messages::OUTPUT_FILE);
+                    ui.weak(texts().output_file);
                     path_label(ui, &self.workspace.resolve_project_path(output));
                 });
             }
         }
         if file.state == FileState::Changed {
-            ui.colored_label(ui.visuals().warn_fg_color, messages::FILE_CHANGED_HINT);
+            ui.colored_label(ui.visuals().warn_fg_color, texts().file_changed_hint);
         }
         ui.add_space(Self::SECTION_SPACING);
         let label = open_label(file.state);
@@ -288,10 +288,10 @@ impl FolderScreen {
     }
 
     fn project_offer(ui: &mut Ui) -> Option<FolderAction> {
-        ui.heading(messages::FOLDER_NEEDS_PROJECT);
-        ui.label(messages::FOLDER_NEEDS_PROJECT_HINT);
+        ui.heading(texts().folder_needs_project);
+        ui.label(texts().folder_needs_project_hint);
         ui.add_space(Self::SECTION_SPACING);
-        let create = primary_button(ui, messages::CREATE_PROJECT_HERE);
+        let create = primary_button(ui, texts().create_project_here);
         ui.add(create)
             .clicked()
             .then_some(FolderAction::CreateProject)
@@ -299,16 +299,16 @@ impl FolderScreen {
 
     fn summary(&self, ui: &mut Ui) {
         let summary = self.folder.summary();
-        ui.heading(messages::ALL_FILES_ACCEPTED);
+        ui.heading(texts().all_files_accepted);
         Grid::new("folder_summary")
             .num_columns(2)
             .spacing(Self::FORM_SPACING)
             .show(ui, |ui| {
                 let figures = [
-                    (messages::FILES, summary.files),
-                    (messages::KEPT_COLUMNS, summary.columns_kept),
-                    (messages::SPLIT_COLUMNS, summary.columns_split),
-                    (messages::ROWS_WRITTEN, summary.rows_written),
+                    (texts().files, summary.files),
+                    (texts().kept_columns, summary.columns_kept),
+                    (texts().split_columns, summary.columns_split),
+                    (texts().rows_written, summary.rows_written),
                 ];
                 for (label, figure) in figures {
                     ui.label(label);

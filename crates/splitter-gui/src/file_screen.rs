@@ -1,7 +1,7 @@
 use crate::app::Transition;
 use crate::file_checks::{ColumnState, FileChecks, FileColumn};
 use crate::graphics::{Mark, ShareBar, ShareRing};
-use crate::messages;
+use crate::language::{Texts, texts};
 use crate::opened_csv::{OpenedCsv, RecipeStatus};
 use crate::pages::FileOutputPage;
 use crate::review::{FinishedReview, Leave, ReviewScreen};
@@ -143,12 +143,12 @@ impl FileScreen {
             }
             Action::Keep(column) => self.checks.keep(&column).map(|()| {
                 self.status
-                    .info(format!("'{column}' {}", messages::KEPT_AS_IT_IS));
+                    .info(format!("'{column}' {}", texts().kept_as_it_is));
                 self.checks.select_next();
             }),
             Action::KeepAllFine => self.checks.keep_all_fine().map(|kept| {
                 self.status
-                    .info(format!("{kept} {}", messages::COLUMNS_KEPT_AS_THEY_ARE));
+                    .info(format!("{kept} {}", texts().columns_kept_as_they_are));
             }),
             Action::Reopen(column) => self.checks.reopen(&column),
             Action::Split => return Some(Transition::SplitColumn),
@@ -160,11 +160,11 @@ impl FileScreen {
                     Some(output) => {
                         let written = output.display();
                         self.status
-                            .info(format!("{} {written}", messages::FILE_ACCEPTED_WRITTEN));
+                            .info(format!("{} {written}", texts().file_accepted_written));
                         None
                     }
                     None => {
-                        self.status.info(messages::FILE_ACCEPTED_NOTHING_WRITTEN);
+                        self.status.info(texts().file_accepted_nothing_written);
                         None
                     }
                 };
@@ -188,7 +188,7 @@ impl FileScreen {
                     folder.name(),
                     folder.accepted(),
                     folder.files.len(),
-                    messages::FILES_ACCEPTED_SHORT
+                    texts().files_accepted_short
                 );
                 if ui.link(crumb).clicked() {
                     transition = Some(Transition::CloseFile);
@@ -202,15 +202,15 @@ impl FileScreen {
             ui.separator();
             match opened.workspace.project() {
                 Some(project) => {
-                    ui.label(format!("{} {}", messages::PROJECT, project.config().name))
+                    ui.label(format!("{} {}", texts().project, project.config().name))
                         .on_hover_text(project.root().display().to_string());
                 }
                 None => {
-                    ui.weak(messages::CHECKS_NOT_SAVED)
-                        .on_hover_text(messages::NO_PROJECT_HINT);
+                    ui.weak(texts().checks_not_saved)
+                        .on_hover_text(texts().no_project_hint);
                     if ui
-                        .button(messages::CREATE_PROJECT)
-                        .on_hover_text(messages::CREATE_PROJECT_HINT)
+                        .button(texts().create_project)
+                        .on_hover_text(texts().create_project_hint)
                         .clicked()
                     {
                         created = FileChoice::pick_folder(&opened.directory())
@@ -220,16 +220,16 @@ impl FileScreen {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let close = if folder.is_some() {
-                    messages::BACK_TO_FOLDER
+                    texts().back_to_folder
                 } else {
-                    messages::CLOSE_FILE
+                    texts().close_file
                 };
                 if ui.button(close).clicked() {
                     transition = Some(Transition::CloseFile);
                 }
                 if ui
-                    .button(messages::OTHER_FILE)
-                    .on_hover_text(messages::OTHER_FILE_HINT)
+                    .button(texts().other_file)
+                    .on_hover_text(texts().other_file_hint)
                     .clicked()
                 {
                     transition = FileChoice::OpenCsv
@@ -252,29 +252,29 @@ impl FileScreen {
     fn column_list(&self, ui: &mut Ui) -> Option<Action> {
         let total = self.checks.columns().len();
         let settled = self.checks.settled();
-        ui.heading(messages::PROGRESS);
+        ui.heading(texts().progress);
         ui.add(ShareBar::new(self.checks.settled_share()));
         ui.label(format!(
             "{settled} {} {total} {}",
-            messages::OF,
-            messages::COLUMNS_CHECKED
+            texts().of,
+            texts().columns_checked
         ));
         ui.add_space(Self::SECTION_SPACING);
 
         let mut to_check = self.checks.columns_in(ColumnState::ToCheck);
         to_check.extend(self.checks.columns_in(ColumnState::InProgress));
-        ui.heading(format!("{} ({})", messages::TO_CHECK, to_check.len()));
+        ui.heading(format!("{} ({})", texts().to_check, to_check.len()));
         let mut action = to_check
             .iter()
             .filter_map(|column| self.column_item(ui, column))
             .last();
         if to_check.is_empty() {
-            ui.weak(messages::NOTHING_TO_CHECK);
+            ui.weak(texts().nothing_to_check);
         }
 
         let fine = self.checks.columns_in(ColumnState::LooksFine);
         if !fine.is_empty() {
-            let header = format!("{} ({})", messages::LOOK_FINE, fine.len());
+            let header = format!("{} ({})", texts().look_fine, fine.len());
             let chosen = CollapsingHeader::new(header)
                 .id_salt("looking_fine")
                 .default_open(false)
@@ -286,8 +286,8 @@ impl FileScreen {
                 .body_returned
                 .flatten();
             let keep_all = ui
-                .button(messages::KEEP_ALL)
-                .on_hover_text(messages::KEEP_ALL_HINT)
+                .button(texts().keep_all)
+                .on_hover_text(texts().keep_all_hint)
                 .clicked();
             action = action
                 .or(chosen)
@@ -297,20 +297,20 @@ impl FileScreen {
 
         let mut done = self.checks.columns_in(ColumnState::Split);
         done.extend(self.checks.columns_in(ColumnState::Kept));
-        ui.heading(format!("{} ({})", messages::DONE, done.len()));
+        ui.heading(format!("{} ({})", texts().done, done.len()));
         let chosen = done
             .iter()
             .filter_map(|column| self.column_item(ui, column))
             .last();
         ui.add_space(Self::SECTION_SPACING);
-        let write = self.write_output_button(ui, Button::new(messages::WRITE_OUTPUT));
+        let write = self.write_output_button(ui, Button::new(texts().write_output));
         action.or(chosen).or(write)
     }
 
     fn write_output_button(&self, ui: &mut Ui, button: Button) -> Option<Action> {
         ui.add_enabled(self.checks.has_finished_split(), button)
-            .on_hover_text(messages::WRITE_OUTPUT_HINT)
-            .on_disabled_hover_text(messages::NOTHING_SPLIT_YET)
+            .on_hover_text(texts().write_output_hint)
+            .on_disabled_hover_text(texts().nothing_split_yet)
             .clicked()
             .then_some(Action::WriteOutput)
     }
@@ -330,7 +330,7 @@ impl FileScreen {
                 .clicked();
             let note = match column.recipe_name() {
                 Some(recipe) if state == ColumnState::Split => {
-                    format!("{} {}", messages::SPLIT_WITH, file_stem(recipe))
+                    format!("{} {}", texts().split_with, file_stem(recipe))
                 }
                 _ => state.label().to_string(),
             };
@@ -344,7 +344,7 @@ impl FileScreen {
         let Some(column) = self.checks.selected() else {
             ui.add_space(Self::SECTION_SPACING);
             if !self.checks.is_finished() {
-                ui.weak(messages::CHOOSE_COLUMN_LEFT);
+                ui.weak(texts().choose_column_left);
                 return None;
             }
             return self.acceptance(ui, in_folder);
@@ -357,14 +357,14 @@ impl FileScreen {
             ui.weak(state.label());
         });
         ui.horizontal(|ui| {
-            ShareRing::labelled(ui, column.filled, messages::FILLED);
+            ShareRing::labelled(ui, column.filled, texts().filled);
             ui.separator();
             ui.label(format!(
-                "{:.1} {}",
-                column.parts_per_value,
-                messages::PARTS_PER_VALUE
+                "{} {}",
+                texts().decimal(column.parts_per_value, Texts::ONE_PLACE),
+                texts().parts_per_value
             ))
-            .on_hover_text(messages::PARTS_PER_VALUE_HINT);
+            .on_hover_text(texts().parts_per_value_hint);
         });
         ui.add_space(Self::SECTION_SPACING);
         if let Some(samples) = &self.samples {
@@ -374,10 +374,10 @@ impl FileScreen {
         }
         ui.add_space(Self::SECTION_SPACING);
         match state {
-            ColumnState::Kept => Self::settled_actions(ui, &name, messages::KEPT_AS_IT_IS, false),
+            ColumnState::Kept => Self::settled_actions(ui, &name, texts().kept_as_it_is, false),
             ColumnState::Split => {
                 let recipe = column.recipe_name().map(file_stem).unwrap_or_default();
-                let text = format!("{} {recipe}.", messages::SPLIT_WITH);
+                let text = format!("{} {recipe}.", texts().split_with);
                 Self::settled_actions(ui, &name, &text, true)
             }
             _ => {
@@ -388,38 +388,38 @@ impl FileScreen {
     }
 
     fn acceptance(&self, ui: &mut Ui, in_folder: bool) -> Option<Action> {
-        ui.heading(messages::ALL_COLUMNS_CHECKED);
+        ui.heading(texts().all_columns_checked);
         if let Some(accepted) = self.checks.accepted() {
             match &accepted.output {
                 Some(output) => {
                     let output = self.checks.opened.workspace.resolve_project_path(output);
                     ui.horizontal(|ui| {
-                        ui.label(messages::FILE_ACCEPTED_WRITTEN);
+                        ui.label(texts().file_accepted_written);
                         path_label(ui, &output);
                     });
                 }
                 None => {
-                    ui.label(messages::FILE_ACCEPTED_NOTHING_WRITTEN);
+                    ui.label(texts().file_accepted_nothing_written);
                 }
             }
             ui.add_space(Self::SECTION_SPACING);
-            let next = in_folder && ui.add(primary_button(ui, messages::NEXT_FILE)).clicked();
+            let next = in_folder && ui.add(primary_button(ui, texts().next_file)).clicked();
             return next.then_some(Action::NextFile);
         }
-        ui.label(messages::ALL_COLUMNS_CHECKED_HINT);
+        ui.label(texts().all_columns_checked_hint);
         ui.add_space(Self::SECTION_SPACING);
         let label = if in_folder {
-            messages::ACCEPT_AND_NEXT
+            texts().accept_and_next
         } else {
-            messages::ACCEPT_FILE
+            texts().accept_file
         };
         ui.horizontal(|ui| {
             let accept = primary_button(ui, label).shortcut_text(Self::ACCEPT_KEY.name());
             let accept = ui
                 .add(accept)
-                .on_hover_text(messages::ACCEPT_FILE_HINT)
+                .on_hover_text(texts().accept_file_hint)
                 .clicked();
-            let write = self.write_output_button(ui, Button::new(messages::WRITE_OUTPUT));
+            let write = self.write_output_button(ui, Button::new(texts().write_output));
             accept.then_some(Action::Accept).or(write)
         })
         .inner
@@ -430,12 +430,12 @@ impl FileScreen {
         ui.horizontal(|ui| {
             let review = can_review
                 && ui
-                    .button(messages::REVIEW_AGAIN)
-                    .on_hover_text(messages::REVIEW_AGAIN_HINT)
+                    .button(texts().review_again)
+                    .on_hover_text(texts().review_again_hint)
                     .clicked();
             let reopen = ui
-                .button(messages::REOPEN)
-                .on_hover_text(messages::REOPEN_HINT)
+                .button(texts().reopen)
+                .on_hover_text(texts().reopen_hint)
                 .clicked();
             if review {
                 Some(Action::Split)
@@ -448,9 +448,9 @@ impl FileScreen {
 
     fn decision_buttons(&self, ui: &mut Ui, column: &str, state: ColumnState) -> Option<Action> {
         let split_label = if state == ColumnState::InProgress {
-            messages::CONTINUE_SPLITTING
+            texts().continue_splitting
         } else {
-            messages::SPLIT
+            texts().split
         };
         let splitting_suggested = state != ColumnState::LooksFine;
         ui.add_space(Self::SECTION_SPACING);
@@ -461,20 +461,20 @@ impl FileScreen {
                 Button::new(split_label)
             };
             let keep = if splitting_suggested {
-                Button::new(messages::KEEP_AS_IT_IS)
+                Button::new(texts().keep_as_it_is)
             } else {
-                primary_button(ui, messages::KEEP_AS_IT_IS)
+                primary_button(ui, texts().keep_as_it_is)
             };
             let split = ui
                 .add_enabled(
                     self.checks.can_split(),
                     split.shortcut_text(Self::SPLIT_KEY.name()),
                 )
-                .on_hover_text(messages::SPLIT_HINT)
+                .on_hover_text(texts().split_hint)
                 .clicked();
             let keep = ui
                 .add(keep.shortcut_text(Self::KEEP_KEY.name()))
-                .on_hover_text(messages::KEEP_HINT)
+                .on_hover_text(texts().keep_hint)
                 .clicked();
             if split {
                 Some(Action::Split)
@@ -493,7 +493,7 @@ impl FileScreen {
             .num_columns(2)
             .spacing(Self::FORM_SPACING)
             .show(ui, |ui| {
-                ui.label(messages::RECIPE);
+                ui.label(texts().recipe);
                 ui.horizontal(|ui| {
                     let selected = checks
                         .recipe()
@@ -510,15 +510,15 @@ impl FileScreen {
                         });
                     let directory = checks.opened.workspace.recipes_dir();
                     if ui
-                        .button(messages::OPEN_RECIPE)
-                        .on_hover_text(messages::OPEN_RECIPE_HINT)
+                        .button(texts().open_recipe)
+                        .on_hover_text(texts().open_recipe_hint)
                         .clicked()
                     {
                         picked = FileChoice::OpenRecipe.pick(&directory);
                     }
                     if ui
-                        .button(messages::NEW_RECIPE_AS)
-                        .on_hover_text(messages::NEW_RECIPE_AS_HINT)
+                        .button(texts().new_recipe_as)
+                        .on_hover_text(texts().new_recipe_as_hint)
                         .clicked()
                     {
                         picked = FileChoice::SaveRecipe.pick(&directory);
@@ -529,12 +529,12 @@ impl FileScreen {
                     ui.label("");
                     ui.horizontal(|ui| {
                         match &check.status {
-                            RecipeStatus::New => ui.label(messages::NEW_RECIPE),
+                            RecipeStatus::New => ui.label(texts().new_recipe),
                             RecipeStatus::Existing(recipe) => ui.label(format!(
                                 "{} {} {}",
-                                messages::RESUMES_RECIPE,
+                                texts().resumes_recipe,
                                 recipe.steps.len(),
-                                messages::STEPS
+                                texts().steps
                             )),
                             RecipeStatus::Unreadable(error) => {
                                 ui.colored_label(ui.visuals().error_fg_color, error)
@@ -555,18 +555,18 @@ impl FileScreen {
     }
 
     fn key_column_row(ui: &mut Ui, checks: &mut FileChecks) {
-        ui.label(messages::KEY_COLUMN)
-            .on_hover_text(messages::KEY_COLUMN_HINT);
+        ui.label(texts().key_column)
+            .on_hover_text(texts().key_column_hint);
         let selected = checks
             .key_column
             .clone()
-            .unwrap_or(messages::NO_KEY_COLUMN.to_string());
+            .unwrap_or(texts().no_key_column.to_string());
         let headers = checks.opened.source.headers().to_vec();
         ComboBox::from_id_salt("key_column")
             .selected_text(selected)
             .width(Self::RECIPE_LIST_WIDTH)
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut checks.key_column, None, messages::NO_KEY_COLUMN);
+                ui.selectable_value(&mut checks.key_column, None, texts().no_key_column);
                 for header in headers {
                     ui.selectable_value(&mut checks.key_column, Some(header.clone()), header);
                 }

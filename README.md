@@ -182,6 +182,10 @@ window); its columns then appear as a to-do list.
 - From the command line, `splitter-gui delivery.csv` opens the file, and naming a column or recipe starts
   its review right away: `splitter-gui delivery.csv --column Bezeichnung` (also `--recipe FILE` or
   `--name NAME`).
+- The interface starts in the computer's language when it has it, else in English. **Language** on the
+  start card switches it and keeps the choice in `settings.toml` in your settings folder
+  (`%APPDATA%\splitter`, `~/Library/Application Support/splitter`, `~/.config/splitter`);
+  `--language en` sets it for one run. English is the only language so far; German follows.
 
 ### Working through a folder
 

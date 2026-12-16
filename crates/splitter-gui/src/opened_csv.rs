@@ -1,4 +1,4 @@
-use crate::messages;
+use crate::language::texts;
 use crate::widgets::VALUE_SEPARATOR;
 use splitter_core::project::Project;
 use splitter_core::{ColumnSample, CsvSource, DialectOverrides, Recipe, SourceProfile, Workspace};
@@ -67,8 +67,8 @@ impl OpenedCsv {
         let dialect = self.source.dialect();
         [
             dialect.encoding.label().to_string(),
-            format!("{} \"{}\"", messages::DELIMITER, dialect.delimiter_label()),
-            format!("{} {}", self.profile.rows, messages::ROWS),
+            format!("{} \"{}\"", texts().delimiter, dialect.delimiter_label()),
+            format!("{} {}", self.profile.rows, texts().rows),
         ]
         .join(VALUE_SEPARATOR)
     }
@@ -114,9 +114,9 @@ impl RecipeCheck {
 
     pub fn label(&self) -> String {
         let state = match &self.status {
-            RecipeStatus::New => messages::NEW.to_string(),
-            RecipeStatus::Existing(recipe) => format!("{} {}", recipe.steps.len(), messages::STEPS),
-            RecipeStatus::Unreadable(_) => messages::UNREADABLE.to_string(),
+            RecipeStatus::New => texts().new.to_string(),
+            RecipeStatus::Existing(recipe) => format!("{} {}", recipe.steps.len(), texts().steps),
+            RecipeStatus::Unreadable(_) => texts().unreadable.to_string(),
         };
         format!("{}{VALUE_SEPARATOR}{state}", self.name())
     }

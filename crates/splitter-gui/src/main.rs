@@ -6,22 +6,37 @@ mod file_checks;
 mod file_screen;
 mod folder_screen;
 mod graphics;
-mod messages;
+mod language;
 mod opened_csv;
 mod pages;
 mod proposal_view;
 mod review;
+mod settings;
 mod start;
 mod todo_list;
 mod tutorial;
 mod widgets;
 
 use app::{LaunchOptions, SplitterApp};
+use language::Language;
+use settings::Settings;
 
 fn main() -> eframe::Result {
+    Settings::load()
+        .language()
+        .or_else(Language::of_system)
+        .unwrap_or(Language::FALLBACK)
+        .select();
     let launch = LaunchOptions::read();
+    if let Ok(LaunchOptions {
+        language: Some(language),
+        ..
+    }) = &launch
+    {
+        language.select();
+    }
     eframe::run_native(
-        messages::WINDOW_TITLE,
+        language::WINDOW_TITLE,
         SplitterApp::window_options(),
         Box::new(|creation| Ok(Box::new(SplitterApp::new(&creation.egui_ctx, launch)))),
     )

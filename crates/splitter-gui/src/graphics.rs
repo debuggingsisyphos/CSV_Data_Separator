@@ -1,4 +1,4 @@
-use crate::widgets::percent;
+use crate::language::texts;
 use eframe::egui::{
     Align2, Color32, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, Widget,
 };
@@ -51,7 +51,7 @@ impl ShareRing {
     pub fn labelled(ui: &mut Ui, share: f64, caption: &str) -> Response {
         ui.horizontal(|ui| {
             ui.add(Self::new(share));
-            ui.label(format!("{} {caption}", percent(share)));
+            ui.label(format!("{} {caption}", texts().percent(share)));
         })
         .response
     }
@@ -87,7 +87,7 @@ impl Widget for ShareRing {
                 Stroke::new(Self::THICKNESS, palette.filled),
             ));
         }
-        response.on_hover_text(percent(self.share))
+        response.on_hover_text(texts().percent(self.share))
     }
 }
 

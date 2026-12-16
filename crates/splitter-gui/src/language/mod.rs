@@ -1,0 +1,430 @@
+mod english;
+
+use std::str::FromStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+pub const WINDOW_TITLE: &str = "splitter";
+pub const APP_NAME: &str = "splitter";
+pub const DISMISS: &str = "×";
+
+/// A language the interface can be shown in. Adding one: a file with its `Texts`, a variant here,
+/// and its entries in the matches below.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Language {
+    English,
+}
+
+static CURRENT_LANGUAGE: AtomicUsize = AtomicUsize::new(0);
+
+impl Language {
+    pub const ALL: [Self; 1] = [Self::English];
+    pub const FALLBACK: Self = Self::English;
+
+    pub fn texts(self) -> &'static Texts {
+        match self {
+            Self::English => &english::ENGLISH,
+        }
+    }
+
+    /// The ISO 639-1 code, as settings and the command line name the language.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+        }
+    }
+
+    /// The language's name in itself, as the picker lists it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::English => "English",
+        }
+    }
+
+    pub fn current() -> Self {
+        Self::ALL[CURRENT_LANGUAGE.load(Ordering::Relaxed)]
+    }
+
+    pub fn select(self) {
+        let index = Self::ALL
+            .iter()
+            .position(|language| *language == self)
+            .expect("every language is listed in ALL");
+        CURRENT_LANGUAGE.store(index, Ordering::Relaxed);
+    }
+
+    /// The computer's language, if the interface has it.
+    pub fn of_system() -> Option<Self> {
+        sys_locale::get_locale()?.parse().ok()
+    }
+}
+
+/// Reads a language code such as `de`, `de-DE` or `de_DE.UTF-8`.
+impl FromStr for Language {
+    type Err = String;
+
+    fn from_str(code: &str) -> Result<Self, Self::Err> {
+        let primary = code
+            .split(['-', '_', '.'])
+            .next()
+            .unwrap_or_default()
+            .to_lowercase();
+        Self::ALL
+            .into_iter()
+            .find(|language| language.code() == primary)
+            .ok_or_else(|| format!("{} {code}", texts().unknown_language))
+    }
+}
+
+/// The texts of the language the interface is shown in.
+pub fn texts() -> &'static Texts {
+    Language::current().texts()
+}
+
+/// Everything the interface says, in one language.
+pub struct Texts {
+    pub decimal_separator: char,
+    pub language: &'static str,
+    pub help_language: &'static str,
+    pub unknown_language: &'static str,
+    pub no_settings_folder: &'static str,
+
+    pub tagline: &'static str,
+    pub drop_hint: &'static str,
+    pub browse: &'static str,
+    pub csv_files: &'static str,
+    pub recipe_files: &'static str,
+
+    pub csv_file: &'static str,
+    pub delimiter: &'static str,
+    pub rows: &'static str,
+    pub project: &'static str,
+    pub no_project_hint: &'static str,
+    pub create_project: &'static str,
+    pub create_project_hint: &'static str,
+    pub recipe: &'static str,
+    pub new_recipe: &'static str,
+    pub resumes_recipe: &'static str,
+    pub steps: &'static str,
+    pub column: &'static str,
+    pub lowercase_column: &'static str,
+    pub choose_column: &'static str,
+    pub filled: &'static str,
+    pub key_column: &'static str,
+    pub key_column_hint: &'static str,
+    pub no_key_column: &'static str,
+
+    pub recipe_file: &'static str,
+    pub without_decision_log: &'static str,
+    pub no_decision_log: &'static str,
+    pub undo: &'static str,
+    pub undo_hint: &'static str,
+    pub manual_rule: &'static str,
+    pub manual_rule_hint: &'static str,
+    pub apply_hint: &'static str,
+    pub column_done: &'static str,
+    pub column_done_hint: &'static str,
+    pub back_to_columns: &'static str,
+    pub back_to_columns_hint: &'static str,
+    pub other_file: &'static str,
+    pub other_file_hint: &'static str,
+    pub close_file: &'static str,
+
+    pub checks_not_saved: &'static str,
+    pub of: &'static str,
+    pub columns_checked: &'static str,
+    pub to_check: &'static str,
+    pub nothing_to_check: &'static str,
+    pub look_fine: &'static str,
+    pub looks_fine: &'static str,
+    pub keep_all: &'static str,
+    pub keep_all_hint: &'static str,
+    pub in_progress: &'static str,
+    pub split_state: &'static str,
+    pub kept: &'static str,
+    pub split_with: &'static str,
+    pub kept_as_it_is: &'static str,
+    pub columns_kept_as_they_are: &'static str,
+    pub unknown_column: &'static str,
+    pub all_columns_checked: &'static str,
+    pub all_columns_checked_hint: &'static str,
+    pub choose_column_left: &'static str,
+    pub parts_per_value: &'static str,
+    pub parts_per_value_hint: &'static str,
+    pub split: &'static str,
+    pub continue_splitting: &'static str,
+    pub split_hint: &'static str,
+    pub keep_as_it_is: &'static str,
+    pub keep_hint: &'static str,
+    pub review_again: &'static str,
+    pub review_again_hint: &'static str,
+    pub reopen: &'static str,
+    pub reopen_hint: &'static str,
+    pub then_columns: &'static str,
+    pub recipe_saved: &'static str,
+    pub decisions: &'static str,
+    pub decision_log: &'static str,
+
+    pub no_steps: &'static str,
+    pub noise: &'static str,
+    pub residual: &'static str,
+    pub of_rows: &'static str,
+    pub if_accepted: &'static str,
+    pub leftovers: &'static str,
+    pub for_example: &'static str,
+    pub residual_column: &'static str,
+    pub residual_column_hint: &'static str,
+    pub rename: &'static str,
+    pub preview: &'static str,
+    pub preview_hint: &'static str,
+    pub no_preview: &'static str,
+
+    pub column_name: &'static str,
+    pub column_name_hint: &'static str,
+    pub accept: &'static str,
+    pub accept_hint: &'static str,
+    pub accept_needs_name: &'static str,
+    pub ignore: &'static str,
+    pub ignore_hint: &'static str,
+    pub hard_decline: &'static str,
+    pub hard_decline_ask: &'static str,
+    pub confirm_hard_decline: &'static str,
+    pub cancel: &'static str,
+    pub hard_decline_hint: &'static str,
+    pub soft_decline: &'static str,
+    pub soft_decline_hint: &'static str,
+    pub skip: &'static str,
+    pub skip_hint: &'static str,
+
+    pub no_more_proposals: &'static str,
+    pub no_more_proposals_hint: &'static str,
+    pub proposal: &'static str,
+    pub open: &'static str,
+    pub proposed_by: &'static str,
+    pub edited: &'static str,
+    pub edited_hint: &'static str,
+    pub coverage: &'static str,
+    pub coverage_hint: &'static str,
+    pub unique: &'static str,
+    pub unique_hint: &'static str,
+    pub ambiguous_hint: &'static str,
+    pub distinct: &'static str,
+    pub refine: &'static str,
+    pub advanced_regex: &'static str,
+    pub regex: &'static str,
+    pub enter_regex: &'static str,
+    pub use_regex: &'static str,
+    pub reset_text: &'static str,
+    pub unless: &'static str,
+    pub unless_hint: &'static str,
+    pub unless_placeholder: &'static str,
+    pub set: &'static str,
+    pub discard_edits: &'static str,
+    pub discard_edits_hint: &'static str,
+    pub range: &'static str,
+    pub range_hint: &'static str,
+    pub suggest: &'static str,
+    pub remove: &'static str,
+    pub on_multiple: &'static str,
+    pub on_multiple_hint: &'static str,
+    pub missing_value: &'static str,
+    pub missing_value_hint: &'static str,
+    pub vocabulary: &'static str,
+    pub vocabulary_hint: &'static str,
+    pub no_match: &'static str,
+    pub alternatives: &'static str,
+    pub next_alternative: &'static str,
+    pub original: &'static str,
+    pub original_hint: &'static str,
+    pub proposed: &'static str,
+    pub proposed_column_hint: &'static str,
+
+    pub manual_rule_title: &'static str,
+    pub step_kind: &'static str,
+    pub add_rule: &'static str,
+
+    pub apply_title: &'static str,
+    pub apply_intro: &'static str,
+    pub file_output_title: &'static str,
+    pub left_out: &'static str,
+    pub write_output: &'static str,
+    pub write_output_hint: &'static str,
+    pub nothing_split_yet: &'static str,
+    pub output_file: &'static str,
+    pub status_column: &'static str,
+    pub status_column_hint: &'static str,
+    pub byte_order_mark: &'static str,
+    pub byte_order_mark_hint: &'static str,
+    pub run_apply: &'static str,
+    pub report: &'static str,
+    pub needs_attention: &'static str,
+    pub written_to: &'static str,
+    pub residual_rows: &'static str,
+
+    pub test_title: &'static str,
+    pub test_intro: &'static str,
+    pub gold_file: &'static str,
+    pub min_row_accuracy: &'static str,
+    pub run_test: &'static str,
+    pub not_produced: &'static str,
+    pub row_accuracy: &'static str,
+    pub minimum: &'static str,
+    pub passed: &'static str,
+    pub failed: &'static str,
+    pub mismatches: &'static str,
+    pub line: &'static str,
+    pub expected: &'static str,
+    pub actual: &'static str,
+
+    pub review_tab: &'static str,
+    pub review_tab_hint: &'static str,
+    pub test_tab: &'static str,
+    pub apply_tab: &'static str,
+
+    pub progress: &'static str,
+    pub in_columns: &'static str,
+    pub progress_hint: &'static str,
+    pub to_do: &'static str,
+    pub weaker: &'static str,
+    pub new: &'static str,
+    pub new_hint: &'static str,
+    pub name_leftover_task: &'static str,
+    pub done: &'static str,
+    pub step_details_hint: &'static str,
+    pub remove_step: &'static str,
+    pub remove_step_hint: &'static str,
+    pub never: &'static str,
+    pub not_now: &'static str,
+    pub value_step: &'static str,
+    pub flag_step: &'static str,
+    pub noise_step: &'static str,
+
+    pub spread_rows: &'static str,
+    pub rows_without_match: &'static str,
+    pub rows_needing_attention: &'static str,
+    pub no_rows_selected: &'static str,
+
+    pub added_column: &'static str,
+    pub added_noise_rule: &'static str,
+    pub ignored_as_noise: &'static str,
+    pub declined_for_now: &'static str,
+    pub declined_for_good: &'static str,
+    pub residual_renamed: &'static str,
+    pub removed_step: &'static str,
+    pub undone: &'static str,
+
+    pub csv_step: &'static str,
+    pub choose_recipe: &'static str,
+    pub unreadable: &'static str,
+    pub text_to_split: &'static str,
+    pub open_recipe: &'static str,
+    pub open_recipe_hint: &'static str,
+    pub new_recipe_as: &'static str,
+    pub new_recipe_as_hint: &'static str,
+
+    pub about: &'static str,
+    pub help_csv: &'static str,
+    pub help_column: &'static str,
+    pub help_recipe_path: &'static str,
+    pub help_recipe_name: &'static str,
+
+    pub new_here: &'static str,
+    pub try_practice: &'static str,
+    pub try_practice_hint: &'static str,
+    pub practice: &'static str,
+    pub practice_done: &'static str,
+    pub practice_ended: &'static str,
+    pub end_practice: &'static str,
+    pub end_practice_hint: &'static str,
+    pub skip_lesson: &'static str,
+    pub lesson_accept: &'static str,
+    pub lesson_rename: &'static str,
+    pub lesson_filter: &'static str,
+    pub lesson_decline: &'static str,
+    pub lesson_undo: &'static str,
+    pub lesson_inspect: &'static str,
+    pub lesson_test: &'static str,
+
+    pub same_columns_as: &'static str,
+    pub taken_over_clean: &'static str,
+    pub taken_over_to_review: &'static str,
+    pub check_every_column_first: &'static str,
+    pub accept_file: &'static str,
+    pub accept_and_next: &'static str,
+    pub accept_file_hint: &'static str,
+    pub file_accepted_written: &'static str,
+    pub file_accepted_nothing_written: &'static str,
+    pub next_file: &'static str,
+    pub back_to_folder: &'static str,
+    pub files_accepted_short: &'static str,
+
+    pub file_new: &'static str,
+    pub file_accepted: &'static str,
+    pub accepted_files: &'static str,
+    pub file_changed: &'static str,
+    pub file_changed_hint: &'static str,
+    pub open_file: &'static str,
+    pub continue_file: &'static str,
+    pub check_file_again: &'static str,
+    pub csv_files_lower: &'static str,
+    pub other_folder: &'static str,
+    pub open_folder: &'static str,
+    pub open_folder_hint: &'static str,
+    pub or_folder: &'static str,
+    pub files_accepted: &'static str,
+    pub no_file_left: &'static str,
+    pub no_csv_files: &'static str,
+    pub columns_prefix: &'static str,
+    pub folder_needs_project: &'static str,
+    pub folder_needs_project_hint: &'static str,
+    pub create_project_here: &'static str,
+    pub all_files_accepted: &'static str,
+    pub files: &'static str,
+    pub rows_written: &'static str,
+    pub kept_columns: &'static str,
+    pub split_columns: &'static str,
+    pub column_needs_file: &'static str,
+}
+
+impl Texts {
+    pub const ONE_PLACE: usize = 1;
+    const PERCENT: f64 = 100.0;
+
+    pub fn percent(&self, share: f64) -> String {
+        format!("{} %", self.decimal(share * Self::PERCENT, Self::ONE_PLACE))
+    }
+
+    pub fn decimal(&self, value: f64, places: usize) -> String {
+        format!("{value:.places$}").replace('.', &self.decimal_separator.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_language_is_read_from_any_locale_spelling() {
+        for code in ["en", "EN", "en-US", "en_GB.UTF-8"] {
+            assert_eq!(code.parse::<Language>(), Ok(Language::English));
+        }
+        assert!("xx-XX".parse::<Language>().is_err());
+    }
+
+    #[test]
+    fn every_language_is_found_by_its_own_code() {
+        for language in Language::ALL {
+            assert_eq!(language.code().parse::<Language>(), Ok(language));
+        }
+    }
+
+    #[test]
+    fn numbers_use_the_decimal_separator_of_the_language() {
+        let comma = Texts {
+            decimal_separator: ',',
+            ..english::ENGLISH
+        };
+        assert_eq!(comma.decimal(2.25, Texts::ONE_PLACE), "2,2");
+        assert_eq!(comma.percent(0.5), "50,0 %");
+        assert_eq!(english::ENGLISH.percent(0.125), "12.5 %");
+    }
+}

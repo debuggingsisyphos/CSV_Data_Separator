@@ -2,10 +2,11 @@ use crate::app::{LaunchOptions, Transition};
 use crate::file_screen::FileScreen;
 use crate::folder_screen::FolderScreen;
 use crate::graphics::StepBadge;
-use crate::messages;
+use crate::language::{self, Language, texts};
+use crate::settings::Settings;
 use crate::tutorial::Practice;
 use crate::widgets::{FileChoice, StatusLine};
-use eframe::egui::{Align, CentralPanel, Frame, Layout, RichText, ScrollArea, Ui};
+use eframe::egui::{Align, CentralPanel, ComboBox, Frame, Layout, RichText, ScrollArea, Ui};
 use std::path::Path;
 
 #[derive(Default)]
@@ -19,6 +20,7 @@ impl StartScreen {
     const CARD_WIDTH: f32 = 760.0;
     const CARD_MARGIN: f32 = 24.0;
     const CARD_TOP_MARGIN: f32 = 32.0;
+    const LANGUAGE_PICKER: &str = "language picker";
 
     pub fn with_message(message: impl Into<String>) -> Self {
         let mut screen = Self::default();
@@ -32,7 +34,7 @@ impl StartScreen {
         if csv.is_dir() {
             if options.names_the_review() {
                 self.status
-                    .error(anyhow::anyhow!(messages::COLUMN_NEEDS_FILE));
+                    .error(anyhow::anyhow!(texts().column_needs_file));
                 return None;
             }
             return self.open_folder(csv);
@@ -97,13 +99,18 @@ impl StartScreen {
     }
 
     fn contents(&mut self, ui: &mut Ui) -> Option<Transition> {
-        ui.heading(RichText::new(messages::APP_NAME).strong());
-        ui.label(messages::TAGLINE);
+        ui.horizontal(|ui| {
+            ui.heading(RichText::new(language::APP_NAME).strong());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                self.language_picker(ui)
+            });
+        });
+        ui.label(texts().tagline);
         let practice = ui
             .horizontal(|ui| {
-                ui.weak(messages::NEW_HERE);
-                ui.link(messages::TRY_PRACTICE)
-                    .on_hover_text(messages::TRY_PRACTICE_HINT)
+                ui.weak(texts().new_here);
+                ui.link(texts().try_practice)
+                    .on_hover_text(texts().try_practice_hint)
                     .clicked()
             })
             .inner;
@@ -117,20 +124,20 @@ impl StartScreen {
         self.status.show(ui);
         ui.horizontal(|ui| {
             ui.add(StepBadge(1));
-            ui.heading(messages::CSV_STEP);
+            ui.heading(texts().csv_step);
         });
         let chosen = ui
             .horizontal(|ui| {
-                ui.label(messages::CSV_FILE);
+                ui.label(texts().csv_file);
                 FileChoice::OpenCsv.field(ui, &mut self.csv_path)
             })
             .inner;
-        ui.weak(messages::DROP_HINT);
+        ui.weak(texts().drop_hint);
         let folder = ui
             .horizontal(|ui| {
-                ui.label(messages::OR_FOLDER);
-                ui.button(messages::OPEN_FOLDER)
-                    .on_hover_text(messages::OPEN_FOLDER_HINT)
+                ui.label(texts().or_folder);
+                ui.button(texts().open_folder)
+                    .on_hover_text(texts().open_folder_hint)
                     .clicked()
             })
             .inner;
@@ -144,13 +151,31 @@ impl StartScreen {
         ui.add_space(Self::SECTION_SPACING);
         ui.horizontal(|ui| {
             ui.add(StepBadge(2));
-            ui.weak(messages::THEN_COLUMNS);
+            ui.weak(texts().then_columns);
         });
         if chosen {
             let path = self.csv_path.trim().to_string();
             return self.open_file(Path::new(&path));
         }
         None
+    }
+
+    /// Switches the interface at once and remembers the choice for the next start.
+    fn language_picker(&mut self, ui: &mut Ui) {
+        let current = Language::current();
+        let mut chosen = current;
+        ComboBox::from_id_salt(Self::LANGUAGE_PICKER)
+            .selected_text(current.name())
+            .show_ui(ui, |ui| {
+                for language in Language::ALL {
+                    ui.selectable_value(&mut chosen, language, language.name());
+                }
+            });
+        ui.label(texts().language);
+        if chosen != current {
+            chosen.select();
+            self.status.report(Settings::remember_language(chosen));
+        }
     }
 
     fn open_file(&mut self, path: &Path) -> Option<Transition> {

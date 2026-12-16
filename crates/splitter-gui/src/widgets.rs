@@ -1,4 +1,4 @@
-use crate::messages;
+use crate::language::{self, texts};
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
     Align2, Area, Button, Context, Frame, Grid, Id, Key, Order, Response, RichText, ScrollArea,
@@ -9,14 +9,9 @@ use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const PERCENT: f64 = 100.0;
 const ELLIPSIS: char = '…';
 const UNDERLINE_WIDTH: f32 = 1.0;
 pub const VALUE_SEPARATOR: &str = " · ";
-
-pub fn percent(share: f64) -> String {
-    format!("{:.1} %", share * PERCENT)
-}
 
 pub fn value_counts(values: &[ValueCount], limit: usize) -> String {
     values
@@ -47,9 +42,9 @@ pub fn shortened(text: &str, max_chars: usize) -> String {
 
 pub fn stats_summary(stats: &PatternStats) -> String {
     let mut parts = vec![
-        format!("{} {}", messages::COVERAGE, percent(stats.coverage)),
-        format!("{} {}", messages::UNIQUE, percent(stats.uniqueness)),
-        format!("{} {}", stats.distinct_values, messages::DISTINCT),
+        format!("{} {}", texts().coverage, texts().percent(stats.coverage)),
+        format!("{} {}", texts().unique, texts().percent(stats.uniqueness)),
+        format!("{} {}", stats.distinct_values, texts().distinct),
         format!(
             "{} {}",
             stats.ambiguous_rows,
@@ -154,7 +149,7 @@ impl FileChoice {
     pub fn field(self, ui: &mut Ui, path: &mut String) -> bool {
         ui.horizontal(|ui| {
             let edit = ui.add(TextEdit::singleline(path).desired_width(Self::FIELD_WIDTH));
-            let browsed = ui.button(messages::BROWSE).clicked() && self.ask(path);
+            let browsed = ui.button(texts().browse).clicked() && self.ask(path);
             entered(&edit, ui) || browsed
         })
         .inner
@@ -182,16 +177,16 @@ impl FileChoice {
         }
         match self {
             Self::OpenCsv => dialog
-                .add_filter(messages::CSV_FILES, &Self::CSV_EXTENSIONS)
+                .add_filter(texts().csv_files, &Self::CSV_EXTENSIONS)
                 .pick_file(),
             Self::SaveCsv => dialog
-                .add_filter(messages::CSV_FILES, &Self::CSV_EXTENSIONS)
+                .add_filter(texts().csv_files, &Self::CSV_EXTENSIONS)
                 .save_file(),
             Self::OpenRecipe => dialog
-                .add_filter(messages::RECIPE_FILES, &Self::RECIPE_EXTENSIONS)
+                .add_filter(texts().recipe_files, &Self::RECIPE_EXTENSIONS)
                 .pick_file(),
             Self::SaveRecipe => dialog
-                .add_filter(messages::RECIPE_FILES, &Self::RECIPE_EXTENSIONS)
+                .add_filter(texts().recipe_files, &Self::RECIPE_EXTENSIONS)
                 .save_file(),
         }
     }
@@ -238,7 +233,7 @@ impl StatusLine {
         };
         let dismissed = ui
             .horizontal_wrapped(|ui| {
-                let dismissed = ui.small_button(messages::DISMISS).clicked();
+                let dismissed = ui.small_button(language::DISMISS).clicked();
                 ui.label(text);
                 dismissed
             })
@@ -269,18 +264,18 @@ impl PreviewTable<'_> {
     }
 
     fn header(&self, ui: &mut Ui) {
-        ui.strong(messages::ORIGINAL)
-            .on_hover_text(messages::ORIGINAL_HINT);
+        ui.strong(texts().original)
+            .on_hover_text(texts().original_hint);
         for column in &self.preview.columns {
             ui.strong(column);
         }
         if let Some(column) = self.proposed_column {
             let marked = ui.visuals().selection.bg_fill;
             ui.label(RichText::new(column).strong().background_color(marked))
-                .on_hover_text(messages::PROPOSED_COLUMN_HINT);
+                .on_hover_text(texts().proposed_column_hint);
         }
         ui.strong(&self.preview.residual_column)
-            .on_hover_text(messages::RESIDUAL_COLUMN_HINT);
+            .on_hover_text(texts().residual_column_hint);
         ui.end_row();
     }
 
@@ -365,7 +360,7 @@ impl Toast {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(&self.text);
-                            self.undoable && ui.button(messages::UNDO).clicked()
+                            self.undoable && ui.button(texts().undo).clicked()
                         })
                         .inner
                     })

@@ -1,6 +1,6 @@
 use crate::file_checks::FileChecks;
 use crate::graphics::{Mark, StepBadge};
-use crate::messages;
+use crate::language::texts;
 use crate::opened_csv::OpenedCsv;
 use crate::review::ReviewScreen;
 use eframe::egui::{Align, Layout, RichText, Ui};
@@ -40,13 +40,13 @@ impl Lesson {
 
     fn instruction(self) -> &'static str {
         match self {
-            Self::Accept => messages::LESSON_ACCEPT,
-            Self::Rename => messages::LESSON_RENAME,
-            Self::Filter => messages::LESSON_FILTER,
-            Self::Decline => messages::LESSON_DECLINE,
-            Self::Undo => messages::LESSON_UNDO,
-            Self::Inspect => messages::LESSON_INSPECT,
-            Self::Test => messages::LESSON_TEST,
+            Self::Accept => texts().lesson_accept,
+            Self::Rename => texts().lesson_rename,
+            Self::Filter => texts().lesson_filter,
+            Self::Decline => texts().lesson_decline,
+            Self::Undo => texts().lesson_undo,
+            Self::Inspect => texts().lesson_inspect,
+            Self::Test => texts().lesson_test,
         }
     }
 
@@ -93,7 +93,7 @@ impl Tutorial {
     pub fn show(&mut self, ui: &mut Ui) -> Option<TutorialAction> {
         let mut action = None;
         ui.horizontal(|ui| {
-            ui.strong(messages::PRACTICE);
+            ui.strong(texts().practice);
             for lesson in Lesson::ALL {
                 let mark = if self.learned.contains(&lesson) {
                     Mark::Done
@@ -111,19 +111,19 @@ impl Tutorial {
                     ui.label(RichText::new(lesson.instruction()).strong());
                 }
                 None => {
-                    ui.label(RichText::new(messages::PRACTICE_DONE).strong());
+                    ui.label(RichText::new(texts().practice_done).strong());
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
-                    .button(messages::END_PRACTICE)
-                    .on_hover_text(messages::END_PRACTICE_HINT)
+                    .button(texts().end_practice)
+                    .on_hover_text(texts().end_practice_hint)
                     .clicked()
                 {
                     action = Some(TutorialAction::EndPractice);
                 }
                 if let Some((_, lesson)) = self.current()
-                    && ui.button(messages::SKIP_LESSON).clicked()
+                    && ui.button(texts().skip_lesson).clicked()
                 {
                     self.learned.push(lesson);
                 }

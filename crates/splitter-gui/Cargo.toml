@@ -17,3 +17,6 @@ anyhow.workspace = true
 clap.workspace = true
 eframe.workspace = true
 rfd.workspace = true
+serde.workspace = true
+sys-locale.workspace = true
+toml_edit.workspace = true

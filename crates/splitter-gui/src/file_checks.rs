@@ -1,4 +1,4 @@
-use crate::messages;
+use crate::language::texts;
 use crate::opened_csv::{OpenedCsv, RecipeCheck, RecipeStatus};
 use crate::widgets::VALUE_SEPARATOR;
 use anyhow::Context as _;
@@ -24,11 +24,11 @@ impl ColumnState {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::ToCheck => messages::TEXT_TO_SPLIT,
-            Self::LooksFine => messages::LOOKS_FINE,
-            Self::InProgress => messages::IN_PROGRESS,
-            Self::Split => messages::SPLIT_STATE,
-            Self::Kept => messages::KEPT,
+            Self::ToCheck => texts().text_to_split,
+            Self::LooksFine => texts().looks_fine,
+            Self::InProgress => texts().in_progress,
+            Self::Split => texts().split_state,
+            Self::Kept => texts().kept,
         }
     }
 }
@@ -75,17 +75,17 @@ impl TakeOver {
         if self.to_review.is_empty() {
             format!(
                 "{} {}: {}",
-                messages::SAME_COLUMNS_AS,
+                texts().same_columns_as,
                 self.from,
-                messages::TAKEN_OVER_CLEAN
+                texts().taken_over_clean
             )
         } else {
             let columns = self.to_review.join(VALUE_SEPARATOR);
             format!(
                 "{} {}: {} {columns}",
-                messages::SAME_COLUMNS_AS,
+                texts().same_columns_as,
                 self.from,
-                messages::TAKEN_OVER_TO_REVIEW
+                texts().taken_over_to_review
             )
         }
     }
@@ -330,8 +330,8 @@ impl FileChecks {
     }
 
     pub fn start_session(&self) -> anyhow::Result<(ReviewSession, PathBuf)> {
-        let column = self.selected.as_deref().context(messages::CHOOSE_COLUMN)?;
-        let check = self.recipe().context(messages::CHOOSE_RECIPE)?;
+        let column = self.selected.as_deref().context(texts().choose_column)?;
+        let check = self.recipe().context(texts().choose_recipe)?;
         let recipe = match &check.status {
             RecipeStatus::Existing(recipe) => recipe.as_ref().clone(),
             RecipeStatus::New => {
@@ -407,7 +407,7 @@ impl FileChecks {
     /// Accepts the checked file: its split output is written, if any column is split, and the
     /// acceptance is recorded with the file's fingerprint. Returns the output written.
     pub fn accept(&mut self) -> anyhow::Result<Option<PathBuf>> {
-        anyhow::ensure!(self.is_finished(), messages::CHECK_EVERY_COLUMN_FIRST);
+        anyhow::ensure!(self.is_finished(), texts().check_every_column_first);
         let recipes = self.finished_recipes()?;
         let workspace = &self.opened.workspace;
         let source = &self.opened.source;
@@ -456,7 +456,7 @@ impl FileChecks {
 
     fn decide(&mut self, column: &str, verdict: Option<ColumnVerdict>) -> anyhow::Result<()> {
         let Some(decided) = self.columns.iter_mut().find(|known| known.name == column) else {
-            anyhow::bail!("{} '{column}'", messages::UNKNOWN_COLUMN);
+            anyhow::bail!("{} '{column}'", texts().unknown_column);
         };
         decided.verdict = verdict.clone();
         self.checklist

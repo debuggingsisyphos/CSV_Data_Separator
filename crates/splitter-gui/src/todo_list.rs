@@ -1,7 +1,7 @@
 use crate::graphics::{Mark, ShareBar};
-use crate::messages;
+use crate::language::texts;
 use crate::review::Command;
-use crate::widgets::{InlineError, entered, percent, shortened, value_counts, value_lines};
+use crate::widgets::{InlineError, entered, shortened, value_counts, value_lines};
 use eframe::egui::{Button, CollapsingHeader, Label, RichText, ScrollArea, TextEdit, Ui};
 use splitter_core::{
     Proposal, ProposalId, ResidualHint, ResidualSummary, ReviewSession, SessionDecline,
@@ -83,34 +83,34 @@ impl TodoList {
 
     fn progress_section(&self, ui: &mut Ui) {
         let progress = self.progress;
-        ui.heading(messages::PROGRESS);
+        ui.heading(texts().progress);
         let bar = match progress.if_accepted {
             Some(if_accepted) => ShareBar::new(progress.share).with_preview(if_accepted),
             None => ShareBar::new(progress.share),
         };
-        ui.add(bar).on_hover_text(messages::PROGRESS_HINT);
-        let mut text = format!("{} {}", percent(progress.share), messages::IN_COLUMNS);
+        ui.add(bar).on_hover_text(texts().progress_hint);
+        let mut text = format!("{} {}", texts().percent(progress.share), texts().in_columns);
         if let Some(if_accepted) = progress.if_accepted {
             text.push_str(&format!(
                 ", {} {}",
-                percent(if_accepted),
-                messages::IF_ACCEPTED
+                texts().percent(if_accepted),
+                texts().if_accepted
             ));
         }
-        ui.label(text).on_hover_text(messages::PROGRESS_HINT);
+        ui.label(text).on_hover_text(texts().progress_hint);
     }
 
     fn open_section(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {
         let open: Vec<&Proposal> = session.open_proposals().collect();
         let current = session.current().map(|draft| &draft.proposal().id);
-        ui.heading(format!("{} ({})", messages::TO_DO, open.len()));
+        ui.heading(format!("{} ({})", texts().to_do, open.len()));
         let (strong, weaker) = open.split_at(open.len().min(Self::STRONG_SHOWN));
         let mut command = strong
             .iter()
             .filter_map(|proposal| self.open_item(ui, proposal, current))
             .last();
         if !weaker.is_empty() {
-            let chosen = CollapsingHeader::new(format!("{} {}", weaker.len(), messages::WEAKER))
+            let chosen = CollapsingHeader::new(format!("{} {}", weaker.len(), texts().weaker))
                 .id_salt("weaker_suggestions")
                 .default_open(false)
                 .show(ui, |ui| {
@@ -126,15 +126,15 @@ impl TodoList {
         if let Some(hint) = &self.hint {
             let details = format!(
                 "{} {}, {} \"{}\"",
-                percent(hint.non_empty_share),
-                messages::OF_ROWS,
-                messages::FOR_EXAMPLE,
+                texts().percent(hint.non_empty_share),
+                texts().of_rows,
+                texts().for_example,
                 hint.examples.join("\", \"")
             );
             let clicked = ui
                 .horizontal(|ui| {
                     ui.add(Mark::Open);
-                    ui.selectable_label(false, messages::NAME_LEFTOVER_TASK)
+                    ui.selectable_label(false, texts().name_leftover_task)
                         .on_hover_text(details)
                         .clicked()
                 })
@@ -142,7 +142,7 @@ impl TodoList {
             self.focus_residual_name |= clicked;
         }
         if open.is_empty() && self.hint.is_none() {
-            ui.weak(messages::NO_MORE_PROPOSALS_HINT);
+            ui.weak(texts().no_more_proposals_hint);
         }
         command
     }
@@ -167,14 +167,14 @@ impl TodoList {
                 .selectable_label(is_current, text)
                 .on_hover_text(format!("{}: {}", candidate.kind.label(), candidate.display))
                 .clicked();
-            ui.weak(percent(proposal.stats.coverage));
+            ui.weak(texts().percent(proposal.stats.coverage));
             if self.fresh.contains(&proposal.id) {
                 ui.label(
-                    RichText::new(messages::NEW)
+                    RichText::new(texts().new)
                         .small()
                         .color(ui.visuals().selection.bg_fill),
                 )
-                .on_hover_text(messages::NEW_HINT);
+                .on_hover_text(texts().new_hint);
             }
             (clicked && !is_current).then(|| Command::Focus(proposal.id.clone()))
         })
@@ -185,9 +185,9 @@ impl TodoList {
         let recipe = session.recipe();
         let declined = session.declined();
         let done = recipe.steps.len() + declined.len();
-        ui.heading(format!("{} ({done})", messages::DONE));
+        ui.heading(format!("{} ({done})", texts().done));
         if done == 0 {
-            ui.weak(messages::NO_STEPS);
+            ui.weak(texts().no_steps);
         }
         let mut command = None;
         for (id, step) in recipe.ordered_steps() {
@@ -209,14 +209,14 @@ impl TodoList {
         let clicked = ui
             .horizontal(|ui| {
                 ui.add(mark);
-                let name = step.output_column().unwrap_or(messages::NOISE);
+                let name = step.output_column().unwrap_or(texts().noise);
                 let clicked = ui
                     .selectable_label(selected, RichText::new(name).strong())
-                    .on_hover_text(messages::STEP_DETAILS_HINT)
+                    .on_hover_text(texts().step_details_hint)
                     .clicked();
                 ui.weak(Self::kind_label(step.kind()));
                 if let Some(stats) = &step.provenance().stats {
-                    ui.weak(percent(stats.coverage));
+                    ui.weak(texts().percent(stats.coverage));
                 }
                 clicked
             })
@@ -231,10 +231,10 @@ impl TodoList {
             ui.add(Label::new(RichText::new(step.rule().describe()).monospace()).wrap());
             let origin = step.provenance().origin.as_ref();
             if let Some(origin) = origin {
-                ui.weak(format!("{} {}", messages::PROPOSED_BY, origin.proposer));
+                ui.weak(format!("{} {}", texts().proposed_by, origin.proposer));
             }
-            ui.add(Button::new(messages::REMOVE_STEP))
-                .on_hover_text(messages::REMOVE_STEP_HINT)
+            ui.add(Button::new(texts().remove_step))
+                .on_hover_text(texts().remove_step_hint)
                 .clicked()
                 .then(|| Command::RemoveStep(id.clone()))
         })
@@ -246,9 +246,9 @@ impl TodoList {
             ui.add(Mark::Declined);
             ui.weak(shortened(&decline.display, Self::DISPLAY_CHARS));
             let how = if decline.for_good {
-                messages::NEVER
+                texts().never
             } else {
-                messages::NOT_NOW
+                texts().not_now
             };
             ui.weak(how);
         });
@@ -256,25 +256,25 @@ impl TodoList {
 
     fn kind_label(kind: StepKind) -> &'static str {
         match kind {
-            StepKind::ExtractValue => messages::VALUE_STEP,
-            StepKind::ExtractFlag => messages::FLAG_STEP,
-            StepKind::Ignore => messages::NOISE_STEP,
+            StepKind::ExtractValue => texts().value_step,
+            StepKind::ExtractFlag => texts().flag_step,
+            StepKind::Ignore => texts().noise_step,
         }
     }
 
     fn leftover_section(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {
-        ui.heading(messages::RESIDUAL);
+        ui.heading(texts().residual);
         ui.label(format!(
             "{}: {}",
-            messages::LEFTOVERS,
+            texts().leftovers,
             value_counts(&self.residual.top_tokens, Self::LEFTOVERS_SHOWN)
         ))
         .on_hover_text(value_lines(
             &self.residual.top_tokens,
             Self::LEFTOVERS_ON_HOVER,
         ));
-        ui.label(messages::RESIDUAL_COLUMN)
-            .on_hover_text(messages::RESIDUAL_COLUMN_HINT);
+        ui.label(texts().residual_column)
+            .on_hover_text(texts().residual_column_hint);
         let current = &session.recipe().output.residual_column;
         let changed = self.residual_name.trim() != current;
         let problem = changed
@@ -288,7 +288,7 @@ impl TodoList {
                 }
                 let usable = changed && problem.is_none();
                 let rename = ui
-                    .add_enabled(usable, Button::new(messages::RENAME))
+                    .add_enabled(usable, Button::new(texts().rename))
                     .clicked();
                 (usable && (rename || entered(&field, ui)))
                     .then(|| Command::NameResidual(self.residual_name.trim().to_string()))

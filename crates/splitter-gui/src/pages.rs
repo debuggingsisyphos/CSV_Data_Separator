@@ -1,11 +1,11 @@
 use crate::file_checks::FileChecks;
 use crate::graphics::{ShareBar, ShareRing};
-use crate::messages;
+use crate::language::texts;
 use crate::opened_csv::OpenedCsv;
 use crate::proposal_view::PatternCheck;
 use crate::review::Command;
 use crate::widgets::{
-    FileChoice, InlineError, StatusLine, VALUE_SEPARATOR, path_label, percent, primary_button,
+    FileChoice, InlineError, StatusLine, VALUE_SEPARATOR, path_label, primary_button,
 };
 use eframe::egui::{
     Button, ComboBox, Context, DragValue, Grid, RichText, ScrollArea, TextEdit, TextStyle, Ui,
@@ -23,7 +23,7 @@ const PAGE_WIDTH: f32 = 960.0;
 fn share_cell(ui: &mut Ui, share: f64) {
     ui.horizontal(|ui| {
         ui.add(ShareBar::new(share));
-        ui.label(percent(share));
+        ui.label(texts().percent(share));
     });
 }
 
@@ -54,7 +54,7 @@ impl ManualRuleDialog {
 
     pub fn show(&mut self, context: &Context, session: &ReviewSession) -> Option<Command> {
         let mut open = self.open;
-        let command = Window::new(messages::MANUAL_RULE_TITLE)
+        let command = Window::new(texts().manual_rule_title)
             .open(&mut open)
             .default_width(DIALOG_WIDTH)
             .show(context, |ui| self.contents(ui, session))
@@ -68,7 +68,7 @@ impl ManualRuleDialog {
             .then(|| session.check_column_name(&self.column).err())
             .flatten();
         Grid::new("manual_rule").num_columns(2).show(ui, |ui| {
-            ui.label(messages::STEP_KIND);
+            ui.label(texts().step_kind);
             ComboBox::from_id_salt("manual_kind")
                 .selected_text(self.kind.label())
                 .show_ui(ui, |ui| {
@@ -78,14 +78,14 @@ impl ManualRuleDialog {
                 });
             ui.end_row();
             if self.kind.produces_column() {
-                ui.label(messages::COLUMN_NAME);
+                ui.label(texts().column_name);
                 ui.vertical(|ui| {
                     ui.text_edit_singleline(&mut self.column);
                     InlineError(problem.as_ref()).show(ui);
                 });
                 ui.end_row();
             }
-            ui.label(messages::REGEX);
+            ui.label(texts().regex);
             ui.add(
                 TextEdit::singleline(&mut self.pattern)
                     .font(TextStyle::Monospace)
@@ -96,7 +96,7 @@ impl ManualRuleDialog {
         self.check.show(ui, session, self.kind, &self.pattern);
         let named = !self.kind.produces_column() || session.check_column_name(&self.column).is_ok();
         let addable = named && self.check.is_valid();
-        ui.add_enabled(addable, Button::new(messages::ADD_RULE))
+        ui.add_enabled(addable, Button::new(texts().add_rule))
             .clicked()
             .then(|| Command::AddManual {
                 kind: self.kind,
@@ -144,26 +144,26 @@ impl ApplyPage {
     pub fn show(&mut self, ui: &mut Ui, opened: &OpenedCsv, recipes: &[Recipe]) {
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.set_max_width(PAGE_WIDTH);
-            ui.heading(messages::APPLY_TITLE);
+            ui.heading(texts().apply_title);
             self.contents(ui, opened, recipes);
         });
     }
 
     pub fn contents(&mut self, ui: &mut Ui, opened: &OpenedCsv, recipes: &[Recipe]) {
         ui.horizontal(|ui| {
-            ui.label(messages::APPLY_INTRO);
+            ui.label(texts().apply_intro);
             path_label(ui, &opened.path);
         });
         Grid::new("apply_form").num_columns(2).show(ui, |ui| {
-            ui.label(messages::OUTPUT_FILE);
+            ui.label(texts().output_file);
             FileChoice::SaveCsv.field(ui, &mut self.output);
             ui.end_row();
         });
-        ui.checkbox(&mut self.status_column, messages::STATUS_COLUMN)
-            .on_hover_text(messages::STATUS_COLUMN_HINT);
-        ui.checkbox(&mut self.byte_order_mark, messages::BYTE_ORDER_MARK)
-            .on_hover_text(messages::BYTE_ORDER_MARK_HINT);
-        let run = primary_button(ui, messages::RUN_APPLY);
+        ui.checkbox(&mut self.status_column, texts().status_column)
+            .on_hover_text(texts().status_column_hint);
+        ui.checkbox(&mut self.byte_order_mark, texts().byte_order_mark)
+            .on_hover_text(texts().byte_order_mark_hint);
+        let run = primary_button(ui, texts().run_apply);
         if ui.add(run).clicked() {
             self.run(opened, recipes);
         }
@@ -196,19 +196,19 @@ impl ApplyPage {
             ui.label(format!(
                 "{} {} {}",
                 report.rows,
-                messages::ROWS,
-                messages::WRITTEN_TO
+                texts().rows,
+                texts().written_to
             ));
             path_label(ui, &applied.output);
             ui.separator();
-            ui.weak(messages::REPORT);
+            ui.weak(texts().report);
             path_label(ui, &Workspace::report_path(&applied.output));
         });
         let several = report.recipes.len() > 1;
         for recipe in &report.recipes {
             if several {
                 ui.add_space(ui.spacing().item_spacing.y);
-                ui.strong(format!("{} {}", messages::RECIPE, recipe.recipe));
+                ui.strong(format!("{} {}", texts().recipe, recipe.recipe));
             }
             Self::show_recipe_report(ui, recipe);
         }
@@ -218,10 +218,10 @@ impl ApplyPage {
         Grid::new(("apply_report", &report.recipe))
             .striped(true)
             .show(ui, |ui| {
-                ui.strong(messages::COLUMN);
-                ui.strong(messages::COVERAGE);
+                ui.strong(texts().column);
+                ui.strong(texts().coverage);
                 ui.strong(FieldStatus::NotMentioned.label());
-                ui.strong(messages::NEEDS_ATTENTION);
+                ui.strong(texts().needs_attention);
                 ui.end_row();
                 for step in &report.steps {
                     let problems: Vec<String> = step
@@ -239,7 +239,7 @@ impl ApplyPage {
             });
         ui.label(format!(
             "{}: {}",
-            messages::RESIDUAL_ROWS,
+            texts().residual_rows,
             report.residual.non_empty_rows
         ));
         for warning in &report.warnings {
@@ -277,8 +277,8 @@ impl FileOutputPage {
                 ui.set_max_width(PAGE_WIDTH);
                 let back = ui
                     .horizontal(|ui| {
-                        let back = ui.button(messages::BACK_TO_COLUMNS).clicked();
-                        ui.heading(messages::FILE_OUTPUT_TITLE);
+                        let back = ui.button(texts().back_to_columns).clicked();
+                        ui.heading(texts().file_output_title);
                         back
                     })
                     .inner;
@@ -296,8 +296,8 @@ impl FileOutputPage {
             .num_columns(2)
             .striped(true)
             .show(ui, |ui| {
-                ui.strong(messages::COLUMN);
-                ui.strong(messages::RECIPE);
+                ui.strong(texts().column);
+                ui.strong(texts().recipe);
                 ui.end_row();
                 for recipe in &self.recipes {
                     ui.label(&recipe.input.column);
@@ -309,7 +309,7 @@ impl FileOutputPage {
             let left_out = self.unfinished.join(VALUE_SEPARATOR);
             ui.colored_label(
                 ui.visuals().warn_fg_color,
-                format!("{} {left_out}", messages::LEFT_OUT),
+                format!("{} {left_out}", texts().left_out),
             );
         }
     }
@@ -340,18 +340,18 @@ impl TestPage {
     pub fn show(&mut self, ui: &mut Ui, workspace: &Workspace, recipe: &Recipe) {
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.set_max_width(PAGE_WIDTH);
-            ui.heading(messages::TEST_TITLE);
-            ui.weak(messages::TEST_INTRO);
+            ui.heading(texts().test_title);
+            ui.weak(texts().test_intro);
             self.contents(ui, workspace, recipe);
         });
     }
 
     fn contents(&mut self, ui: &mut Ui, workspace: &Workspace, recipe: &Recipe) {
         Grid::new("test_form").num_columns(2).show(ui, |ui| {
-            ui.label(messages::GOLD_FILE);
+            ui.label(texts().gold_file);
             FileChoice::OpenCsv.field(ui, &mut self.gold);
             ui.end_row();
-            ui.label(messages::MIN_ROW_ACCURACY);
+            ui.label(texts().min_row_accuracy);
             ui.add(
                 DragValue::new(&mut self.min_row_accuracy)
                     .range(0.0..=Self::PERCENT)
@@ -359,7 +359,7 @@ impl TestPage {
             );
             ui.end_row();
         });
-        let run = primary_button(ui, messages::RUN_TEST);
+        let run = primary_button(ui, texts().run_test);
         if ui.add(run).clicked() {
             let report = Self::evaluate(workspace, recipe, Path::new(self.gold.trim()));
             self.report = self.status.report(report);
@@ -389,20 +389,24 @@ impl TestPage {
                 ui.label(&column.column);
                 share_cell(ui, column.accuracy);
                 if !column.produced {
-                    ui.colored_label(ui.visuals().warn_fg_color, messages::NOT_PRODUCED);
+                    ui.colored_label(ui.visuals().warn_fg_color, texts().not_produced);
                 }
                 ui.end_row();
             }
         });
         let minimum = self.min_row_accuracy / Self::PERCENT;
         let verdict = if report.meets(minimum) {
-            RichText::new(messages::PASSED).strong()
+            RichText::new(texts().passed).strong()
         } else {
-            RichText::new(messages::FAILED).color(ui.visuals().error_fg_color)
+            RichText::new(texts().failed).color(ui.visuals().error_fg_color)
         };
         ui.horizontal(|ui| {
-            ShareRing::labelled(ui, report.row_accuracy, messages::ROW_ACCURACY);
-            ui.weak(format!("({} {})", messages::MINIMUM, percent(minimum)));
+            ShareRing::labelled(ui, report.row_accuracy, texts().row_accuracy);
+            ui.weak(format!(
+                "({} {})",
+                texts().minimum,
+                texts().percent(minimum)
+            ));
             ui.label(verdict);
         });
         if report.mismatches.is_empty() {
@@ -410,17 +414,17 @@ impl TestPage {
         }
         ui.strong(format!(
             "{} ({})",
-            messages::MISMATCHES,
+            texts().mismatches,
             report.mismatches.len()
         ));
         ScrollArea::horizontal().show(ui, |ui| {
             Grid::new("mismatches").striped(true).show(ui, |ui| {
                 for heading in [
-                    messages::LINE,
-                    messages::COLUMN,
-                    messages::EXPECTED,
-                    messages::ACTUAL,
-                    messages::ORIGINAL,
+                    texts().line,
+                    texts().column,
+                    texts().expected,
+                    texts().actual,
+                    texts().original,
                 ] {
                     ui.strong(heading);
                 }

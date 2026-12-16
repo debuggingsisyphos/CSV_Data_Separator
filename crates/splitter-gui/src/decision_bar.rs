@@ -1,4 +1,4 @@
-use crate::messages;
+use crate::language::texts;
 use crate::review::Command;
 use crate::widgets::{InlineError, entered, primary_button};
 use eframe::egui::{Button, Context, Id, Key, Modal, Modifiers, RichText, TextEdit, Ui};
@@ -25,21 +25,21 @@ impl Decision {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Accept => messages::ACCEPT,
-            Self::Ignore => messages::IGNORE,
-            Self::Skip => messages::SKIP,
-            Self::SoftDecline => messages::SOFT_DECLINE,
-            Self::HardDecline => messages::HARD_DECLINE_ASK,
+            Self::Accept => texts().accept,
+            Self::Ignore => texts().ignore,
+            Self::Skip => texts().skip,
+            Self::SoftDecline => texts().soft_decline,
+            Self::HardDecline => texts().hard_decline_ask,
         }
     }
 
     fn hint(self) -> &'static str {
         match self {
-            Self::Accept => messages::ACCEPT_HINT,
-            Self::Ignore => messages::IGNORE_HINT,
-            Self::Skip => messages::SKIP_HINT,
-            Self::SoftDecline => messages::SOFT_DECLINE_HINT,
-            Self::HardDecline => messages::HARD_DECLINE_HINT,
+            Self::Accept => texts().accept_hint,
+            Self::Ignore => texts().ignore_hint,
+            Self::Skip => texts().skip_hint,
+            Self::SoftDecline => texts().soft_decline_hint,
+            Self::HardDecline => texts().hard_decline_hint,
         }
     }
 
@@ -109,10 +109,10 @@ impl DecisionBar {
             .and_then(|_| self.accepted_name(session).err());
         let chosen = ui
             .horizontal_wrapped(|ui| {
-                ui.label(messages::COLUMN_NAME);
+                ui.label(texts().column_name);
                 let field = ui.add(
                     TextEdit::singleline(&mut self.column_name)
-                        .hint_text(messages::COLUMN_NAME_HINT)
+                        .hint_text(texts().column_name_hint)
                         .desired_width(Self::COLUMN_NAME_WIDTH),
                 );
                 if std::mem::take(&mut self.focus_column_name) {
@@ -150,12 +150,12 @@ impl DecisionBar {
             return None;
         }
         let modal = Modal::new(Id::unique("confirm_hard_decline")).show(context, |ui| {
-            ui.heading(messages::CONFIRM_HARD_DECLINE);
-            ui.label(messages::HARD_DECLINE_HINT);
+            ui.heading(texts().confirm_hard_decline);
+            ui.label(texts().hard_decline_hint);
             ui.horizontal(|ui| {
-                let confirmed = ui.button(messages::HARD_DECLINE).clicked()
+                let confirmed = ui.button(texts().hard_decline).clicked()
                     || ui.input(|input| input.key_pressed(Key::Enter));
-                let cancelled = ui.button(messages::CANCEL).clicked();
+                let cancelled = ui.button(texts().cancel).clicked();
                 (confirmed, cancelled)
             })
             .inner
@@ -170,7 +170,7 @@ impl DecisionBar {
     fn offer(ui: &mut Ui, decision: Decision, enabled: bool) -> bool {
         ui.add_enabled(enabled, decision.button(ui))
             .on_hover_text(decision.hint())
-            .on_disabled_hover_text(messages::ACCEPT_NEEDS_NAME)
+            .on_disabled_hover_text(texts().accept_needs_name)
             .clicked()
     }
 

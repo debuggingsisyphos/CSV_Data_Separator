@@ -1,6 +1,6 @@
 use crate::file_screen::FileScreen;
 use crate::folder_screen::FolderScreen;
-use crate::messages;
+use crate::language::{Language, texts};
 use crate::review::{FinishedReview, Leave, ReviewScreen};
 use crate::start::StartScreen;
 use clap::Parser;
@@ -10,16 +10,18 @@ use std::path::PathBuf;
 
 /// What the command line asks for; naming a column or a recipe skips the start screen.
 #[derive(Parser, Default)]
-#[command(name = "splitter-gui", version, about = messages::ABOUT)]
+#[command(name = "splitter-gui", version, about = texts().about)]
 pub struct LaunchOptions {
-    #[arg(help = messages::HELP_CSV)]
+    #[arg(help = texts().help_csv)]
     pub csv: Option<PathBuf>,
-    #[arg(long, requires = "csv", help = messages::HELP_COLUMN)]
+    #[arg(long, requires = "csv", help = texts().help_column)]
     pub column: Option<String>,
-    #[arg(long, requires = "csv", conflicts_with = "name", help = messages::HELP_RECIPE_PATH)]
+    #[arg(long, requires = "csv", conflicts_with = "name", help = texts().help_recipe_path)]
     pub recipe: Option<PathBuf>,
-    #[arg(long, requires = "csv", help = messages::HELP_RECIPE_NAME)]
+    #[arg(long, requires = "csv", help = texts().help_recipe_name)]
     pub name: Option<String>,
+    #[arg(long, help = texts().help_language)]
+    pub language: Option<Language>,
 }
 
 impl LaunchOptions {
@@ -176,9 +178,9 @@ impl SplitterApp {
                 other => other,
             },
             Transition::Leave(leave) => match self.take_review() {
-                Some(_) if matches!(leave, Leave::EndPractice) => Screen::Start(Box::new(
-                    StartScreen::with_message(messages::PRACTICE_ENDED),
-                )),
+                Some(_) if matches!(leave, Leave::EndPractice) => {
+                    Screen::Start(Box::new(StartScreen::with_message(texts().practice_ended)))
+                }
                 Some(finished) => Screen::File(Box::new(FileScreen::after(finished, leave))),
                 None => self.take_screen(),
             },

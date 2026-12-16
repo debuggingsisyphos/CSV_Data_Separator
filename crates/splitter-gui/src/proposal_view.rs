@@ -1,5 +1,5 @@
 use crate::graphics::ShareRing;
-use crate::messages;
+use crate::language::texts;
 use crate::review::Command;
 use crate::widgets::{entered, stats_summary, value_counts, value_lines};
 use eframe::egui::{
@@ -31,7 +31,7 @@ impl PatternCheck {
         match &self.outcome {
             Some(Ok(stats)) => ui.label(stats_summary(stats)),
             Some(Err(error)) => ui.colored_label(ui.visuals().error_fg_color, error),
-            None => ui.weak(messages::ENTER_REGEX),
+            None => ui.weak(texts().enter_regex),
         };
     }
 
@@ -58,19 +58,19 @@ impl ProposalSummary<'_> {
         let candidate = &self.draft.proposal().candidate;
         ui.horizontal_wrapped(|ui| {
             ui.strong(candidate.kind.label().to_uppercase())
-                .on_hover_text(format!("{} {}", messages::PROPOSED_BY, candidate.proposer));
+                .on_hover_text(format!("{} {}", texts().proposed_by, candidate.proposer));
             ui.label(RichText::new(&candidate.display).monospace().heading());
             if self.draft.is_edited() {
-                ui.colored_label(ui.visuals().warn_fg_color, messages::EDITED)
-                    .on_hover_text(messages::EDITED_HINT);
+                ui.colored_label(ui.visuals().warn_fg_color, texts().edited)
+                    .on_hover_text(texts().edited_hint);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.weak(format!(
                     "{} {} · {} {}",
-                    messages::PROPOSAL,
+                    texts().proposal,
                     self.draft.rank(),
                     self.session.queue_len(),
-                    messages::OPEN
+                    texts().open
                 ));
             });
         });
@@ -79,35 +79,30 @@ impl ProposalSummary<'_> {
     fn figures(&self, ui: &mut Ui) {
         let stats = self.draft.stats();
         ui.horizontal_wrapped(|ui| {
-            ShareRing::labelled(ui, stats.coverage, messages::COVERAGE)
-                .on_hover_text(messages::COVERAGE_HINT);
-            ShareRing::labelled(ui, stats.uniqueness, messages::UNIQUE)
-                .on_hover_text(messages::UNIQUE_HINT);
+            ShareRing::labelled(ui, stats.coverage, texts().coverage)
+                .on_hover_text(texts().coverage_hint);
+            ShareRing::labelled(ui, stats.uniqueness, texts().unique)
+                .on_hover_text(texts().unique_hint);
             ui.separator();
             ui.label(format!(
                 "{} {}: {}",
                 stats.distinct_values,
-                messages::DISTINCT,
+                texts().distinct,
                 value_counts(&stats.top_values, Self::TOP_VALUES_SHOWN)
             ))
             .on_hover_text(value_lines(&stats.top_values, Self::TOP_VALUES_ON_HOVER));
             let ambiguous = FieldStatus::Ambiguous;
-            Self::problem_count(
-                ui,
-                stats.ambiguous_rows,
-                ambiguous,
-                messages::AMBIGUOUS_HINT,
-            );
+            Self::problem_count(ui, stats.ambiguous_rows, ambiguous, texts().ambiguous_hint);
             let out_of_range = FieldStatus::OutOfRange;
             Self::problem_count(
                 ui,
                 stats.out_of_range_rows,
                 out_of_range,
-                messages::RANGE_HINT,
+                texts().range_hint,
             );
             if !stats.non_matching.is_empty() {
                 ui.separator();
-                ui.weak(messages::NO_MATCH)
+                ui.weak(texts().no_match)
                     .on_hover_text(stats.non_matching.join("\n"));
             }
         });
@@ -170,7 +165,7 @@ impl ProposalEditor {
 
     pub fn show(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {
         let draft = session.current()?;
-        CollapsingHeader::new(messages::REFINE)
+        CollapsingHeader::new(texts().refine)
             .id_salt("refine")
             .default_open(false)
             .show(ui, |ui| {
@@ -212,29 +207,26 @@ impl ProposalEditor {
         command = command.or(self.regex_section(ui, session, draft));
         command = command.or(Self::alternatives_section(ui, session));
         ui.add_space(Self::SECTION_SPACING);
-        let discard = Button::new(messages::DISCARD_EDITS);
+        let discard = Button::new(texts().discard_edits);
         let discarded = ui
             .add_enabled(draft.is_edited(), discard)
-            .on_hover_text(messages::DISCARD_EDITS_HINT)
+            .on_hover_text(texts().discard_edits_hint)
             .clicked();
         command.or(discarded.then_some(Command::DiscardEdits))
     }
 
     fn unless_row(&mut self, ui: &mut Ui, draft: &ProposalDraft) -> Option<Command> {
         let current = draft.step().rule().unless.clone().unwrap_or_default();
-        ui.label(messages::UNLESS)
-            .on_hover_text(messages::UNLESS_HINT);
+        ui.label(texts().unless).on_hover_text(texts().unless_hint);
         let command = ui
             .horizontal(|ui| {
                 let field = ui.add(
                     TextEdit::singleline(&mut self.unless)
                         .font(TextStyle::Monospace)
-                        .hint_text(messages::UNLESS_PLACEHOLDER),
+                        .hint_text(texts().unless_placeholder),
                 );
                 let changed = self.unless != current;
-                let set = ui
-                    .add_enabled(changed, Button::new(messages::SET))
-                    .clicked();
+                let set = ui.add_enabled(changed, Button::new(texts().set)).clicked();
                 (changed && (set || entered(&field, ui)))
                     .then(|| Command::SetUnless(self.unless.clone()))
             })
@@ -250,7 +242,7 @@ impl ProposalEditor {
         draft: &ProposalDraft,
     ) -> Option<Command> {
         let current = draft.step().rule().effective_pattern().unwrap_or_default();
-        CollapsingHeader::new(messages::ADVANCED_REGEX)
+        CollapsingHeader::new(texts().advanced_regex)
             .id_salt("advanced_regex")
             .default_open(false)
             .show(ui, |ui| {
@@ -268,9 +260,9 @@ impl ProposalEditor {
                         .show(ui, session, draft.step().kind(), &self.pattern);
                     let usable = self.pattern_check.is_valid();
                     let used = ui
-                        .add_enabled(usable, Button::new(messages::USE_REGEX))
+                        .add_enabled(usable, Button::new(texts().use_regex))
                         .clicked();
-                    if ui.button(messages::RESET_TEXT).clicked() {
+                    if ui.button(texts().reset_text).clicked() {
                         self.pattern = current.clone();
                     }
                     used.then(|| Command::EditPattern(self.pattern.clone()))
@@ -287,8 +279,7 @@ impl ProposalEditor {
         session: &ReviewSession,
         extraction: &ValueExtraction,
     ) -> Option<Command> {
-        ui.label(messages::RANGE)
-            .on_hover_text(messages::RANGE_HINT);
+        ui.label(texts().range).on_hover_text(texts().range_hint);
         let command = ui
             .horizontal(|ui| {
                 let width = Self::NUMBER_FIELD_WIDTH;
@@ -296,15 +287,15 @@ impl ProposalEditor {
                 ui.label("–");
                 ui.add(TextEdit::singleline(&mut self.range_max).desired_width(width));
                 let typed = self.typed_range();
-                let set = Button::new(messages::SET);
+                let set = Button::new(texts().set);
                 let mut command = ui
                     .add_enabled(typed.is_some(), set)
                     .clicked()
                     .then_some(Command::SetRange(typed));
-                if ui.button(messages::SUGGEST).clicked() {
+                if ui.button(texts().suggest).clicked() {
                     self.suggest_range(session);
                 }
-                let remove = Button::new(messages::REMOVE);
+                let remove = Button::new(texts().remove);
                 if ui.add_enabled(extraction.range.is_some(), remove).clicked() {
                     command = Some(Command::SetRange(None));
                 }
@@ -316,8 +307,8 @@ impl ProposalEditor {
     }
 
     fn on_multiple_row(ui: &mut Ui, extraction: &ValueExtraction) -> Option<Command> {
-        ui.label(messages::ON_MULTIPLE)
-            .on_hover_text(messages::ON_MULTIPLE_HINT);
+        ui.label(texts().on_multiple)
+            .on_hover_text(texts().on_multiple_hint);
         let mut mode = extraction.on_multiple;
         ComboBox::from_id_salt("on_multiple")
             .selected_text(mode.label())
@@ -331,15 +322,13 @@ impl ProposalEditor {
     }
 
     fn missing_value_row(&mut self, ui: &mut Ui, extraction: &ValueExtraction) -> Option<Command> {
-        ui.label(messages::MISSING_VALUE)
-            .on_hover_text(messages::MISSING_VALUE_HINT);
+        ui.label(texts().missing_value)
+            .on_hover_text(texts().missing_value_hint);
         let command = ui
             .horizontal(|ui| {
                 let field = ui.text_edit_singleline(&mut self.missing_value);
                 let changed = self.missing_value != extraction.missing_value;
-                let set = ui
-                    .add_enabled(changed, Button::new(messages::SET))
-                    .clicked();
+                let set = ui.add_enabled(changed, Button::new(texts().set)).clicked();
                 (changed && (set || entered(&field, ui)))
                     .then(|| Command::SetMissingValue(self.missing_value.clone()))
             })
@@ -363,8 +352,8 @@ impl ProposalEditor {
     }
 
     fn vocabulary_section(&mut self, ui: &mut Ui) -> Option<Command> {
-        ui.strong(messages::VOCABULARY)
-            .on_hover_text(messages::VOCABULARY_HINT);
+        ui.strong(texts().vocabulary)
+            .on_hover_text(texts().vocabulary_hint);
         let mut toggled = false;
         Grid::new("vocabulary").show(ui, |ui| {
             for (index, entry) in self.vocabulary.iter_mut().enumerate() {
@@ -393,11 +382,11 @@ impl ProposalEditor {
             return None;
         }
         ui.add_space(Self::SECTION_SPACING);
-        ui.strong(messages::ALTERNATIVES);
+        ui.strong(texts().alternatives);
         for alternative in alternatives {
             ui.monospace(&alternative.candidate.display);
         }
-        ui.button(messages::NEXT_ALTERNATIVE)
+        ui.button(texts().next_alternative)
             .clicked()
             .then_some(Command::NextAlternative)
     }

@@ -1,7 +1,7 @@
 use crate::app::Transition;
 use crate::decision_bar::DecisionBar;
 use crate::file_checks::FileChecks;
-use crate::messages;
+use crate::language::texts;
 use crate::pages::{ApplyPage, ManualRuleDialog, TestPage};
 use crate::proposal_view::{ProposalEditor, ProposalSummary};
 use crate::todo_list::TodoList;
@@ -90,22 +90,20 @@ impl Command {
             .map(|draft| draft.proposal().candidate.display.as_str())
             .unwrap_or_default();
         match self {
-            Self::Accept(column) => Some(format!("{} '{column}'", messages::ADDED_COLUMN)),
+            Self::Accept(column) => Some(format!("{} '{column}'", texts().added_column)),
             Self::AddManual { kind, column, .. } if kind.produces_column() => {
-                Some(format!("{} '{column}'", messages::ADDED_COLUMN))
+                Some(format!("{} '{column}'", texts().added_column))
             }
-            Self::AddManual { .. } => Some(messages::ADDED_NOISE_RULE.to_string()),
-            Self::Ignore => Some(format!("'{current}' {}", messages::IGNORED_AS_NOISE)),
-            Self::SoftDecline => Some(format!("'{current}' {}", messages::DECLINED_FOR_NOW)),
-            Self::HardDecline => Some(format!("'{current}' {}", messages::DECLINED_FOR_GOOD)),
-            Self::NameResidual(column) => {
-                Some(format!("{} '{column}'", messages::RESIDUAL_RENAMED))
-            }
+            Self::AddManual { .. } => Some(texts().added_noise_rule.to_string()),
+            Self::Ignore => Some(format!("'{current}' {}", texts().ignored_as_noise)),
+            Self::SoftDecline => Some(format!("'{current}' {}", texts().declined_for_now)),
+            Self::HardDecline => Some(format!("'{current}' {}", texts().declined_for_good)),
+            Self::NameResidual(column) => Some(format!("{} '{column}'", texts().residual_renamed)),
             Self::RemoveStep(id) => session.recipe().steps.get(id).map(|step| {
-                let name = step.output_column().unwrap_or(messages::NOISE);
-                format!("{} '{name}'", messages::REMOVED_STEP)
+                let name = step.output_column().unwrap_or(texts().noise);
+                format!("{} '{name}'", texts().removed_step)
             }),
-            Self::Undo => Some(messages::UNDONE.to_string()),
+            Self::Undo => Some(texts().undone.to_string()),
             _ => None,
         }
     }
@@ -123,26 +121,26 @@ impl Tab {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Review => messages::REVIEW_TAB,
-            Self::Test => messages::TEST_TAB,
-            Self::Apply => messages::APPLY_TAB,
+            Self::Review => texts().review_tab,
+            Self::Test => texts().test_tab,
+            Self::Apply => texts().apply_tab,
         }
     }
 
     fn hint(self) -> &'static str {
         match self {
-            Self::Review => messages::REVIEW_TAB_HINT,
-            Self::Test => messages::TEST_INTRO,
-            Self::Apply => messages::APPLY_HINT,
+            Self::Review => texts().review_tab_hint,
+            Self::Test => texts().test_intro,
+            Self::Apply => texts().apply_hint,
         }
     }
 }
 
 fn preview_rows_label(rows: PreviewRows) -> &'static str {
     match rows {
-        PreviewRows::Spread => messages::SPREAD_ROWS,
-        PreviewRows::WithoutMatch => messages::ROWS_WITHOUT_MATCH,
-        PreviewRows::NeedingAttention => messages::ROWS_NEEDING_ATTENTION,
+        PreviewRows::Spread => texts().spread_rows,
+        PreviewRows::WithoutMatch => texts().rows_without_match,
+        PreviewRows::NeedingAttention => texts().rows_needing_attention,
     }
 }
 
@@ -295,19 +293,15 @@ impl ReviewScreen {
             recipe.save(&recipe_path)?;
             let mut summary = format!(
                 "{} {}: {} {}, {} {}.",
-                messages::RECIPE_SAVED,
+                texts().recipe_saved,
                 recipe_path.display(),
                 recipe.steps.len(),
-                messages::STEPS,
+                texts().steps,
                 decisions,
-                messages::DECISIONS
+                texts().decisions
             );
             if let Some(log_path) = log_path {
-                summary.push_str(&format!(
-                    " {} {}",
-                    messages::DECISION_LOG,
-                    log_path.display()
-                ));
+                summary.push_str(&format!(" {} {}", texts().decision_log, log_path.display()));
             }
             Ok(summary)
         });
@@ -356,14 +350,14 @@ impl ReviewScreen {
                 .on_hover_text(self.file.opened.path.display().to_string());
             ui.label(format!(
                 "{} '{}'",
-                messages::LOWERCASE_COLUMN,
+                texts().lowercase_column,
                 self.session.recipe().input.column
             ));
-            ui.weak(messages::RECIPE_FILE);
+            ui.weak(texts().recipe_file);
             path_label(ui, &self.recipe_path);
             if self.file.opened.workspace.project().is_none() {
-                ui.weak(messages::WITHOUT_DECISION_LOG)
-                    .on_hover_text(messages::NO_DECISION_LOG);
+                ui.weak(texts().without_decision_log)
+                    .on_hover_text(texts().no_decision_log);
             }
             ui.separator();
             for tab in Tab::ALL {
@@ -381,17 +375,17 @@ impl ReviewScreen {
                 }
                 if self.tab == Tab::Review
                     && ui
-                        .button(messages::MANUAL_RULE)
-                        .on_hover_text(messages::MANUAL_RULE_HINT)
+                        .button(texts().manual_rule)
+                        .on_hover_text(texts().manual_rule_hint)
                         .clicked()
                 {
                     self.manual_rule
                         .get_or_insert_with(ManualRuleDialog::default);
                 }
-                let undo = Button::new(messages::UNDO).shortcut_text(Self::UNDO_KEY.name());
+                let undo = Button::new(texts().undo).shortcut_text(Self::UNDO_KEY.name());
                 if ui
                     .add_enabled(self.session.can_undo(), undo)
-                    .on_hover_text(messages::UNDO_HINT)
+                    .on_hover_text(texts().undo_hint)
                     .clicked()
                 {
                     command = Some(Command::Undo);
@@ -404,15 +398,15 @@ impl ReviewScreen {
 
     fn leave_buttons(&mut self, ui: &mut Ui) {
         if ui
-            .add(primary_button(ui, messages::COLUMN_DONE))
-            .on_hover_text(messages::COLUMN_DONE_HINT)
+            .add(primary_button(ui, texts().column_done))
+            .on_hover_text(texts().column_done_hint)
             .clicked()
         {
             self.leave = Some(Leave::ColumnDone);
         }
         if ui
-            .button(messages::BACK_TO_COLUMNS)
-            .on_hover_text(messages::BACK_TO_COLUMNS_HINT)
+            .button(texts().back_to_columns)
+            .on_hover_text(texts().back_to_columns_hint)
             .clicked()
         {
             self.leave = Some(Leave::BackToColumns);
@@ -449,8 +443,8 @@ impl ReviewScreen {
     fn proposal_panel(&mut self, ui: &mut Ui) -> Option<Command> {
         ui.add_space(Self::SECTION_SPACING);
         let (Some(draft), Some(editor)) = (self.session.current(), &mut self.view.editor) else {
-            ui.heading(messages::NO_MORE_PROPOSALS);
-            ui.label(messages::NO_MORE_PROPOSALS_HINT);
+            ui.heading(texts().no_more_proposals);
+            ui.label(texts().no_more_proposals_hint);
             ui.add_space(Self::SECTION_SPACING);
             return None;
         };
@@ -468,8 +462,8 @@ impl ReviewScreen {
         let has_proposal = self.session.current().is_some();
         let mut rows = self.preview_rows;
         ui.horizontal(|ui| {
-            ui.strong(messages::PREVIEW)
-                .on_hover_text(messages::PREVIEW_HINT);
+            ui.strong(texts().preview)
+                .on_hover_text(texts().preview_hint);
             ui.separator();
             for option in PreviewRows::ALL {
                 let usable = has_proposal || option == PreviewRows::Spread;
@@ -487,11 +481,8 @@ impl ReviewScreen {
         }
         match &self.view.preview {
             Some(preview) if !preview.rows.is_empty() => {
-                let proposed_column = has_proposal.then(|| {
-                    self.decision_bar
-                        .column_name()
-                        .unwrap_or(messages::PROPOSED)
-                });
+                let proposed_column = has_proposal
+                    .then(|| self.decision_bar.column_name().unwrap_or(texts().proposed));
                 PreviewTable {
                     preview,
                     proposed_column,
@@ -499,10 +490,10 @@ impl ReviewScreen {
                 .show(ui);
             }
             Some(_) => {
-                ui.weak(messages::NO_ROWS_SELECTED);
+                ui.weak(texts().no_rows_selected);
             }
             None => {
-                ui.weak(messages::NO_PREVIEW);
+                ui.weak(texts().no_preview);
             }
         }
     }
