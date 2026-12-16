@@ -140,7 +140,7 @@ The matched text is highlighted in each example. Single keys decide:
 | `g` | set a numeric range, e.g. RAM 2–128 so that `512GB` goes to the storage column |
 | `o` | choose what happens with several values in one cell: none (default), first, last, join |
 | `z` | discard your edits of the current proposal |
-| `p` | preview table: original, accepted columns, the proposal (dimmed) and the residual |
+| `p` | preview table: original, accepted columns, the proposal (dimmed) and the residual as it will be after accepting |
 | `u` | undo the last decision |
 | `r` | name the residual as a column |
 | `q` | quit and save |
