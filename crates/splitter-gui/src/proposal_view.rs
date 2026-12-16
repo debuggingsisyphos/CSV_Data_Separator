@@ -57,7 +57,7 @@ impl ProposalSummary<'_> {
     fn headline(&self, ui: &mut Ui) {
         let candidate = &self.draft.proposal().candidate;
         ui.horizontal_wrapped(|ui| {
-            ui.strong(candidate.kind.label().to_uppercase())
+            ui.strong(texts().proposal_kind(candidate.kind).to_uppercase())
                 .on_hover_text(format!("{} {}", texts().proposed_by, candidate.proposer));
             ui.label(RichText::new(&candidate.display).monospace().heading());
             if self.draft.is_edited() {
@@ -85,9 +85,8 @@ impl ProposalSummary<'_> {
                 .on_hover_text(texts().unique_hint);
             ui.separator();
             ui.label(format!(
-                "{} {}: {}",
-                stats.distinct_values,
-                texts().distinct,
+                "{}: {}",
+                texts().distinct.of(stats.distinct_values),
                 value_counts(&stats.top_values, Self::TOP_VALUES_SHOWN)
             ))
             .on_hover_text(value_lines(&stats.top_values, Self::TOP_VALUES_ON_HOVER));
@@ -115,7 +114,7 @@ impl ProposalSummary<'_> {
         ui.separator();
         ui.colored_label(
             ui.visuals().warn_fg_color,
-            format!("{rows} {}", status.label()),
+            format!("{rows} {}", texts().field_status(status)),
         )
         .on_hover_text(hint);
     }
@@ -311,10 +310,10 @@ impl ProposalEditor {
             .on_hover_text(texts().on_multiple_hint);
         let mut mode = extraction.on_multiple;
         ComboBox::from_id_salt("on_multiple")
-            .selected_text(mode.label())
+            .selected_text(texts().on_multiple_mode(mode))
             .show_ui(ui, |ui| {
                 for option in OnMultiple::ALL {
-                    ui.selectable_value(&mut mode, option, option.label());
+                    ui.selectable_value(&mut mode, option, texts().on_multiple_mode(option));
                 }
             });
         ui.end_row();

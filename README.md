@@ -185,7 +185,8 @@ window); its columns then appear as a to-do list.
 - The interface starts in the computer's language when it has it, else in English. **Language** on the
   start card switches it and keeps the choice in `settings.toml` in your settings folder
   (`%APPDATA%\splitter`, `~/Library/Application Support/splitter`, `~/.config/splitter`);
-  `--language en` sets it for one run. English is the only language so far; German follows.
+  `--language de` sets it for one run. English and German are available. Files keep their English keys
+  (`not_mentioned`, `keep`), so recipes and reports work the same whatever the interface shows.
 
 ### Working through a folder
 

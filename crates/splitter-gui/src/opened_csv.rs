@@ -68,7 +68,7 @@ impl OpenedCsv {
         [
             dialect.encoding.label().to_string(),
             format!("{} \"{}\"", texts().delimiter, dialect.delimiter_label()),
-            format!("{} {}", self.profile.rows, texts().rows),
+            texts().rows.of(self.profile.rows),
         ]
         .join(VALUE_SEPARATOR)
     }
@@ -115,7 +115,7 @@ impl RecipeCheck {
     pub fn label(&self) -> String {
         let state = match &self.status {
             RecipeStatus::New => texts().new.to_string(),
-            RecipeStatus::Existing(recipe) => format!("{} {}", recipe.steps.len(), texts().steps),
+            RecipeStatus::Existing(recipe) => texts().steps.of(recipe.steps.len()),
             RecipeStatus::Unreadable(_) => texts().unreadable.to_string(),
         };
         format!("{}{VALUE_SEPARATOR}{state}", self.name())

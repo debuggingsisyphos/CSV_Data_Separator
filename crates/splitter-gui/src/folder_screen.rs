@@ -154,11 +154,7 @@ impl FolderScreen {
         ui.horizontal(|ui| {
             ui.heading(self.folder.name())
                 .on_hover_text(self.folder.directory.display().to_string());
-            ui.weak(format!(
-                "{} {}",
-                self.folder.files.len(),
-                texts().csv_files_lower
-            ));
+            ui.weak(texts().counted_csv_files.of(self.folder.files.len()));
             ui.separator();
             match self.workspace.project() {
                 Some(project) => {

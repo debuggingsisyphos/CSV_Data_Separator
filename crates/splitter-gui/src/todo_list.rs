@@ -110,7 +110,7 @@ impl TodoList {
             .filter_map(|proposal| self.open_item(ui, proposal, current))
             .last();
         if !weaker.is_empty() {
-            let chosen = CollapsingHeader::new(format!("{} {}", weaker.len(), texts().weaker))
+            let chosen = CollapsingHeader::new(texts().weaker_suggestions.of(weaker.len()))
                 .id_salt("weaker_suggestions")
                 .default_open(false)
                 .show(ui, |ui| {
@@ -165,7 +165,11 @@ impl TodoList {
                 RichText::new(shortened(&candidate.display, Self::DISPLAY_CHARS)).monospace();
             let clicked = ui
                 .selectable_label(is_current, text)
-                .on_hover_text(format!("{}: {}", candidate.kind.label(), candidate.display))
+                .on_hover_text(format!(
+                    "{}: {}",
+                    texts().proposal_kind(candidate.kind),
+                    candidate.display
+                ))
                 .clicked();
             ui.weak(texts().percent(proposal.stats.coverage));
             if self.fresh.contains(&proposal.id) {
@@ -214,7 +218,7 @@ impl TodoList {
                     .selectable_label(selected, RichText::new(name).strong())
                     .on_hover_text(texts().step_details_hint)
                     .clicked();
-                ui.weak(Self::kind_label(step.kind()));
+                ui.weak(texts().step_kind(step.kind()));
                 if let Some(stats) = &step.provenance().stats {
                     ui.weak(texts().percent(stats.coverage));
                 }
@@ -252,14 +256,6 @@ impl TodoList {
             };
             ui.weak(how);
         });
-    }
-
-    fn kind_label(kind: StepKind) -> &'static str {
-        match kind {
-            StepKind::ExtractValue => texts().value_step,
-            StepKind::ExtractFlag => texts().flag_step,
-            StepKind::Ignore => texts().noise_step,
-        }
     }
 
     fn leftover_section(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {

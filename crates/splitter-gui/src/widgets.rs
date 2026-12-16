@@ -44,18 +44,18 @@ pub fn stats_summary(stats: &PatternStats) -> String {
     let mut parts = vec![
         format!("{} {}", texts().coverage, texts().percent(stats.coverage)),
         format!("{} {}", texts().unique, texts().percent(stats.uniqueness)),
-        format!("{} {}", stats.distinct_values, texts().distinct),
+        texts().distinct.of(stats.distinct_values),
         format!(
             "{} {}",
             stats.ambiguous_rows,
-            FieldStatus::Ambiguous.label()
+            texts().field_status(FieldStatus::Ambiguous)
         ),
     ];
     if stats.out_of_range_rows > 0 {
         parts.push(format!(
             "{} {}",
             stats.out_of_range_rows,
-            FieldStatus::OutOfRange.label()
+            texts().field_status(FieldStatus::OutOfRange)
         ));
     }
     parts.join(VALUE_SEPARATOR)

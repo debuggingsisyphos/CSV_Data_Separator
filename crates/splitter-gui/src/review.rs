@@ -292,13 +292,11 @@ impl ReviewScreen {
         let summary = self.session.finish().and_then(|recipe| {
             recipe.save(&recipe_path)?;
             let mut summary = format!(
-                "{} {}: {} {}, {} {}.",
+                "{} {}: {}, {}.",
                 texts().recipe_saved,
                 recipe_path.display(),
-                recipe.steps.len(),
-                texts().steps,
-                decisions,
-                texts().decisions
+                texts().steps.of(recipe.steps.len()),
+                texts().decisions.of(decisions)
             );
             if let Some(log_path) = log_path {
                 summary.push_str(&format!(" {} {}", texts().decision_log, log_path.display()));
@@ -344,7 +342,13 @@ impl ReviewScreen {
     }
 
     fn header(&mut self, ui: &mut Ui) -> Option<Command> {
-        let mut command = None;
+        self.identity_row(ui);
+        let command = self.tab_row(ui);
+        self.status.show(ui);
+        command
+    }
+
+    fn identity_row(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.heading(self.session.input().file_name.as_str())
                 .on_hover_text(self.file.opened.path.display().to_string());
@@ -359,7 +363,17 @@ impl ReviewScreen {
                 ui.weak(texts().without_decision_log)
                     .on_hover_text(texts().no_decision_log);
             }
-            ui.separator();
+            if self.tutorial.is_none() {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.leave_buttons(ui);
+                });
+            }
+        });
+    }
+
+    fn tab_row(&mut self, ui: &mut Ui) -> Option<Command> {
+        let mut command = None;
+        ui.horizontal(|ui| {
             for tab in Tab::ALL {
                 let chosen = ui
                     .selectable_label(self.tab == tab, RichText::new(tab.label()).strong())
@@ -370,9 +384,6 @@ impl ReviewScreen {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if self.tutorial.is_none() {
-                    self.leave_buttons(ui);
-                }
                 if self.tab == Tab::Review
                     && ui
                         .button(texts().manual_rule)
@@ -392,7 +403,6 @@ impl ReviewScreen {
                 }
             });
         });
-        self.status.show(ui);
         command
     }
 

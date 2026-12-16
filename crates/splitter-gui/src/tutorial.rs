@@ -3,7 +3,7 @@ use crate::graphics::{Mark, StepBadge};
 use crate::language::texts;
 use crate::opened_csv::OpenedCsv;
 use crate::review::ReviewScreen;
-use eframe::egui::{Align, Layout, RichText, Ui};
+use eframe::egui::{Align, Label, Layout, RichText, Ui};
 use std::path::{Path, PathBuf};
 
 /// Something the person did in the practice review that a lesson may be waiting for.
@@ -105,14 +105,8 @@ impl Tutorial {
                 ui.add(mark);
             }
             ui.separator();
-            match self.current() {
-                Some((index, lesson)) => {
-                    ui.add(StepBadge(index + 1));
-                    ui.label(RichText::new(lesson.instruction()).strong());
-                }
-                None => {
-                    ui.label(RichText::new(texts().practice_done).strong());
-                }
+            if let Some((index, _)) = self.current() {
+                ui.add(StepBadge(index + 1));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
@@ -127,6 +121,12 @@ impl Tutorial {
                 {
                     self.learned.push(lesson);
                 }
+                let instruction = self
+                    .current()
+                    .map_or(texts().practice_done, |(_, lesson)| lesson.instruction());
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(Label::new(RichText::new(instruction).strong()).wrap());
+                });
             });
         });
         action

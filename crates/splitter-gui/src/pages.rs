@@ -70,10 +70,10 @@ impl ManualRuleDialog {
         Grid::new("manual_rule").num_columns(2).show(ui, |ui| {
             ui.label(texts().step_kind);
             ComboBox::from_id_salt("manual_kind")
-                .selected_text(self.kind.label())
+                .selected_text(texts().step_kind(self.kind))
                 .show_ui(ui, |ui| {
                     for kind in StepKind::ALL {
-                        ui.selectable_value(&mut self.kind, kind, kind.label());
+                        ui.selectable_value(&mut self.kind, kind, texts().step_kind(kind));
                     }
                 });
             ui.end_row();
@@ -194,9 +194,8 @@ impl ApplyPage {
         ui.separator();
         ui.horizontal(|ui| {
             ui.label(format!(
-                "{} {} {}",
-                report.rows,
-                texts().rows,
+                "{} {}",
+                texts().rows.of(report.rows),
                 texts().written_to
             ));
             path_label(ui, &applied.output);
@@ -220,7 +219,7 @@ impl ApplyPage {
             .show(ui, |ui| {
                 ui.strong(texts().column);
                 ui.strong(texts().coverage);
-                ui.strong(FieldStatus::NotMentioned.label());
+                ui.strong(texts().field_status(FieldStatus::NotMentioned));
                 ui.strong(texts().needs_attention);
                 ui.end_row();
                 for step in &report.steps {
@@ -228,7 +227,9 @@ impl ApplyPage {
                         .statuses
                         .iter()
                         .filter(|(status, _)| status.needs_attention())
-                        .map(|(status, tally)| format!("{} {}", tally.rows, status.label()))
+                        .map(|(status, tally)| {
+                            format!("{} {}", tally.rows, texts().field_status(*status))
+                        })
                         .collect();
                     ui.label(&step.column);
                     share_cell(ui, step.coverage);

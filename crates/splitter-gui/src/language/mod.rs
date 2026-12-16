@@ -1,5 +1,7 @@
 mod english;
+mod german;
 
+use splitter_core::{FieldStatus, OnMultiple, ProposalKind, StepKind};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -12,17 +14,19 @@ pub const DISMISS: &str = "×";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Language {
     English,
+    German,
 }
 
 static CURRENT_LANGUAGE: AtomicUsize = AtomicUsize::new(0);
 
 impl Language {
-    pub const ALL: [Self; 1] = [Self::English];
+    pub const ALL: [Self; 2] = [Self::English, Self::German];
     pub const FALLBACK: Self = Self::English;
 
     pub fn texts(self) -> &'static Texts {
         match self {
             Self::English => &english::ENGLISH,
+            Self::German => &german::GERMAN,
         }
     }
 
@@ -30,6 +34,7 @@ impl Language {
     pub fn code(self) -> &'static str {
         match self {
             Self::English => "en",
+            Self::German => "de",
         }
     }
 
@@ -37,6 +42,7 @@ impl Language {
     pub fn name(self) -> &'static str {
         match self {
             Self::English => "English",
+            Self::German => "Deutsch",
         }
     }
 
@@ -80,6 +86,25 @@ pub fn texts() -> &'static Texts {
     Language::current().texts()
 }
 
+/// A noun as it is counted: "1 row", "3 rows".
+pub struct Counted {
+    pub one: &'static str,
+    pub many: &'static str,
+}
+
+impl Counted {
+    const SINGLE: usize = 1;
+
+    pub fn of(&self, count: usize) -> String {
+        let noun = if count == Self::SINGLE {
+            self.one
+        } else {
+            self.many
+        };
+        format!("{count} {noun}")
+    }
+}
+
 /// Everything the interface says, in one language.
 pub struct Texts {
     pub decimal_separator: char,
@@ -87,6 +112,20 @@ pub struct Texts {
     pub help_language: &'static str,
     pub unknown_language: &'static str,
     pub no_settings_folder: &'static str,
+
+    pub status_matched: &'static str,
+    pub status_not_mentioned: &'static str,
+    pub status_ambiguous: &'static str,
+    pub status_out_of_range: &'static str,
+    pub status_unrecognized: &'static str,
+    pub status_unmapped: &'static str,
+    pub kind_value: &'static str,
+    pub kind_category: &'static str,
+    pub kind_flag: &'static str,
+    pub multiple_leave_empty: &'static str,
+    pub multiple_first: &'static str,
+    pub multiple_last: &'static str,
+    pub multiple_join: &'static str,
 
     pub tagline: &'static str,
     pub drop_hint: &'static str,
@@ -96,7 +135,7 @@ pub struct Texts {
 
     pub csv_file: &'static str,
     pub delimiter: &'static str,
-    pub rows: &'static str,
+    pub rows: Counted,
     pub project: &'static str,
     pub no_project_hint: &'static str,
     pub create_project: &'static str,
@@ -104,7 +143,7 @@ pub struct Texts {
     pub recipe: &'static str,
     pub new_recipe: &'static str,
     pub resumes_recipe: &'static str,
-    pub steps: &'static str,
+    pub steps: Counted,
     pub column: &'static str,
     pub lowercase_column: &'static str,
     pub choose_column: &'static str,
@@ -143,7 +182,7 @@ pub struct Texts {
     pub kept: &'static str,
     pub split_with: &'static str,
     pub kept_as_it_is: &'static str,
-    pub columns_kept_as_they_are: &'static str,
+    pub columns_kept_as_they_are: Counted,
     pub unknown_column: &'static str,
     pub all_columns_checked: &'static str,
     pub all_columns_checked_hint: &'static str,
@@ -161,7 +200,7 @@ pub struct Texts {
     pub reopen_hint: &'static str,
     pub then_columns: &'static str,
     pub recipe_saved: &'static str,
-    pub decisions: &'static str,
+    pub decisions: Counted,
     pub decision_log: &'static str,
 
     pub no_steps: &'static str,
@@ -207,7 +246,7 @@ pub struct Texts {
     pub unique: &'static str,
     pub unique_hint: &'static str,
     pub ambiguous_hint: &'static str,
-    pub distinct: &'static str,
+    pub distinct: Counted,
     pub refine: &'static str,
     pub advanced_regex: &'static str,
     pub regex: &'static str,
@@ -284,7 +323,7 @@ pub struct Texts {
     pub in_columns: &'static str,
     pub progress_hint: &'static str,
     pub to_do: &'static str,
-    pub weaker: &'static str,
+    pub weaker_suggestions: Counted,
     pub new: &'static str,
     pub new_hint: &'static str,
     pub name_leftover_task: &'static str,
@@ -355,7 +394,7 @@ pub struct Texts {
     pub file_accepted_nothing_written: &'static str,
     pub next_file: &'static str,
     pub back_to_folder: &'static str,
-    pub files_accepted_short: &'static str,
+    pub counted_files: Counted,
 
     pub file_new: &'static str,
     pub file_accepted: &'static str,
@@ -365,7 +404,7 @@ pub struct Texts {
     pub open_file: &'static str,
     pub continue_file: &'static str,
     pub check_file_again: &'static str,
-    pub csv_files_lower: &'static str,
+    pub counted_csv_files: Counted,
     pub other_folder: &'static str,
     pub open_folder: &'static str,
     pub open_folder_hint: &'static str,
@@ -393,6 +432,43 @@ impl Texts {
         format!("{} %", self.decimal(share * Self::PERCENT, Self::ONE_PLACE))
     }
 
+    /// The core's names for these stay English in files; the interface shows them in its language.
+    pub fn field_status(&self, status: FieldStatus) -> &'static str {
+        match status {
+            FieldStatus::Matched => self.status_matched,
+            FieldStatus::NotMentioned => self.status_not_mentioned,
+            FieldStatus::Ambiguous => self.status_ambiguous,
+            FieldStatus::OutOfRange => self.status_out_of_range,
+            FieldStatus::Unrecognized => self.status_unrecognized,
+            FieldStatus::Unmapped => self.status_unmapped,
+        }
+    }
+
+    pub fn proposal_kind(&self, kind: ProposalKind) -> &'static str {
+        match kind {
+            ProposalKind::Value => self.kind_value,
+            ProposalKind::Category => self.kind_category,
+            ProposalKind::Flag => self.kind_flag,
+        }
+    }
+
+    pub fn step_kind(&self, kind: StepKind) -> &'static str {
+        match kind {
+            StepKind::ExtractValue => self.value_step,
+            StepKind::ExtractFlag => self.flag_step,
+            StepKind::Ignore => self.noise_step,
+        }
+    }
+
+    pub fn on_multiple_mode(&self, mode: OnMultiple) -> &'static str {
+        match mode {
+            OnMultiple::LeaveEmpty => self.multiple_leave_empty,
+            OnMultiple::First => self.multiple_first,
+            OnMultiple::Last => self.multiple_last,
+            OnMultiple::Join => self.multiple_join,
+        }
+    }
+
     pub fn decimal(&self, value: f64, places: usize) -> String {
         format!("{value:.places$}").replace('.', &self.decimal_separator.to_string())
     }
@@ -407,6 +483,7 @@ mod tests {
         for code in ["en", "EN", "en-US", "en_GB.UTF-8"] {
             assert_eq!(code.parse::<Language>(), Ok(Language::English));
         }
+        assert_eq!("de_DE.UTF-8".parse::<Language>(), Ok(Language::German));
         assert!("xx-XX".parse::<Language>().is_err());
     }
 
@@ -419,12 +496,15 @@ mod tests {
 
     #[test]
     fn numbers_use_the_decimal_separator_of_the_language() {
-        let comma = Texts {
-            decimal_separator: ',',
-            ..english::ENGLISH
-        };
-        assert_eq!(comma.decimal(2.25, Texts::ONE_PLACE), "2,2");
-        assert_eq!(comma.percent(0.5), "50,0 %");
+        assert_eq!(german::GERMAN.decimal(2.25, Texts::ONE_PLACE), "2,2");
+        assert_eq!(german::GERMAN.percent(0.5), "50,0 %");
         assert_eq!(english::ENGLISH.percent(0.125), "12.5 %");
+    }
+
+    #[test]
+    fn a_counted_noun_takes_the_singular_only_for_one() {
+        assert_eq!(german::GERMAN.rows.of(1), "1 Zeile");
+        assert_eq!(german::GERMAN.rows.of(0), "0 Zeilen");
+        assert_eq!(english::ENGLISH.steps.of(2), "2 steps");
     }
 }

@@ -147,8 +147,7 @@ impl FileScreen {
                 self.checks.select_next();
             }),
             Action::KeepAllFine => self.checks.keep_all_fine().map(|kept| {
-                self.status
-                    .info(format!("{kept} {}", texts().columns_kept_as_they_are));
+                self.status.info(texts().columns_kept_as_they_are.of(kept));
             }),
             Action::Reopen(column) => self.checks.reopen(&column),
             Action::Split => return Some(Transition::SplitColumn),
@@ -184,11 +183,10 @@ impl FileScreen {
         ui.horizontal(|ui| {
             if let Some(folder) = folder {
                 let crumb = format!(
-                    "{} ({}/{} {})",
+                    "{} ({}/{})",
                     folder.name(),
                     folder.accepted(),
-                    folder.files.len(),
-                    texts().files_accepted_short
+                    texts().counted_files.of(folder.files.len())
                 );
                 if ui.link(crumb).clicked() {
                     transition = Some(Transition::CloseFile);
@@ -531,10 +529,9 @@ impl FileScreen {
                         match &check.status {
                             RecipeStatus::New => ui.label(texts().new_recipe),
                             RecipeStatus::Existing(recipe) => ui.label(format!(
-                                "{} {} {}",
+                                "{} {}",
                                 texts().resumes_recipe,
-                                recipe.steps.len(),
-                                texts().steps
+                                texts().steps.of(recipe.steps.len())
                             )),
                             RecipeStatus::Unreadable(error) => {
                                 ui.colored_label(ui.visuals().error_fg_color, error)
