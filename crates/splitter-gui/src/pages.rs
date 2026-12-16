@@ -2,17 +2,18 @@ use crate::file_checks::FileChecks;
 use crate::file_dialog::FileChoice;
 use crate::graphics::{ShareBar, ShareRing};
 use crate::language::texts;
+use crate::notices::{InlineError, StatusLine};
 use crate::opened_csv::OpenedCsv;
 use crate::proposal_view::PatternCheck;
 use crate::review::Command;
-use crate::widgets::{InlineError, StatusLine, VALUE_SEPARATOR, path_label, primary_button};
+use crate::widgets::{VALUE_SEPARATOR, path_label, primary_button};
 use eframe::egui::{
     Button, ComboBox, Context, DragValue, Grid, RichText, ScrollArea, TextEdit, TextStyle, Ui,
     Window,
 };
 use splitter_core::{
     ApplyOptions, ApplyReport, DialectOverrides, EvaluationReport, FieldStatus, PlanReport, Recipe,
-    ReviewSession, StepKind, Workspace,
+    ReviewSession, StatusTally, StepKind, StepReport, Workspace,
 };
 use std::path::{Path, PathBuf};
 
@@ -224,19 +225,11 @@ impl ApplyPage {
                 ui.strong(texts().needs_attention);
                 ui.end_row();
                 for step in &report.steps {
-                    let problems: Vec<String> = step
-                        .statuses
-                        .iter()
-                        .filter(|(status, _)| status.needs_attention())
-                        .map(|(status, tally)| {
-                            format!("{} {}", tally.rows, texts().field_status(*status))
-                        })
-                        .collect();
                     ui.label(&step.column);
                     share_cell(ui, step.coverage);
                     ui.label(step.rows_with(FieldStatus::NotMentioned).to_string());
                     ui.label(step.rows_with(FieldStatus::Corrected).to_string());
-                    ui.colored_label(ui.visuals().warn_fg_color, problems.join(", "));
+                    Self::attention_cell(ui, step);
                     ui.end_row();
                 }
             });
@@ -248,6 +241,33 @@ impl ApplyPage {
         for warning in &report.warnings {
             ui.colored_label(ui.visuals().warn_fg_color, warning);
         }
+    }
+
+    /// The rows that need attention, counted by status, with Show rows listing examples of them.
+    fn attention_cell(ui: &mut Ui, step: &StepReport) {
+        let needing_attention: Vec<(&FieldStatus, &StatusTally)> = step
+            .statuses
+            .iter()
+            .filter(|(status, _)| status.is_worth_a_look())
+            .collect();
+        ui.horizontal(|ui| {
+            let counts: Vec<String> = needing_attention
+                .iter()
+                .filter(|(status, _)| status.needs_attention())
+                .map(|(status, tally)| format!("{} {}", tally.rows, texts().field_status(**status)))
+                .collect();
+            ui.colored_label(ui.visuals().warn_fg_color, counts.join(", "));
+            if needing_attention.is_empty() {
+                return;
+            }
+            ui.menu_button(texts().show_rows, |ui| {
+                for (status, tally) in &needing_attention {
+                    ui.strong(texts().field_status(**status));
+                    ui.label(tally.examples.join(VALUE_SEPARATOR));
+                }
+                ui.weak(texts().show_rows_hint);
+            });
+        });
     }
 }
 

@@ -1,9 +1,9 @@
 use crate::messages;
 use console::style;
-use splitter_core::{Problem, SplitterError};
+use splitter_core::ProblemReport;
 use std::fmt;
 
-/// A failed command, printed the way rustc prints errors: what, where, why and what to do.
+/// A failed command: a problem of the core the way rustc prints errors, anything else plainly.
 pub struct Failure<'a> {
     error: &'a anyhow::Error,
 }
@@ -12,56 +12,12 @@ impl<'a> Failure<'a> {
     pub fn new(error: &'a anyhow::Error) -> Self {
         Self { error }
     }
-
-    fn problem(&self) -> Option<Problem> {
-        self.error
-            .chain()
-            .find_map(|cause| cause.downcast_ref::<SplitterError>())
-            .map(SplitterError::problem)
-    }
-
-    /// What the command was doing when the problem came up, outermost first.
-    fn circumstances(&self) -> impl Iterator<Item = String> {
-        self.error
-            .chain()
-            .take_while(|cause| !cause.is::<SplitterError>())
-            .map(ToString::to_string)
-    }
-
-    fn write_problem(&self, problem: &Problem, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let heading = format!("{}[{}]:", messages::ERROR, problem.kind.name());
-        writeln!(
-            formatter,
-            "{} {}",
-            style(heading).red().bold(),
-            problem.summary
-        )?;
-        if let Some(location) = &problem.location {
-            writeln!(formatter, "{} {location}", messages::LOCATION_ARROW)?;
-        }
-        for circumstance in self.circumstances() {
-            writeln!(formatter, "{} {circumstance}", messages::NOTE)?;
-        }
-        if let Some(cause) = &problem.cause {
-            writeln!(formatter, "{} {cause}", messages::CAUSE)?;
-        }
-        if !problem.fixes.is_empty() {
-            let advice: Vec<&str> = problem.fixes.iter().map(|fix| fix.advice()).collect();
-            writeln!(
-                formatter,
-                "{} {}",
-                messages::HELP,
-                advice.join(messages::THEN)
-            )?;
-        }
-        Ok(())
-    }
 }
 
 impl fmt::Display for Failure<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.problem() {
-            Some(problem) => self.write_problem(&problem, formatter),
+        match ProblemReport::of(self.error.as_ref()) {
+            Some(report) => write!(formatter, "{report}"),
             None => {
                 let heading = format!("{}:", messages::ERROR);
                 writeln!(
@@ -79,6 +35,7 @@ impl fmt::Display for Failure<'_> {
 mod tests {
     use super::*;
     use anyhow::Context;
+    use splitter_core::SplitterError;
     use std::path::Path;
 
     #[test]

@@ -1,13 +1,10 @@
-use crate::language::{self, texts};
+use crate::language::texts;
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align2, Area, Button, Context, Frame, Grid, Id, Key, Order, Response, RichText, ScrollArea,
-    Stroke, TextFormat, TextStyle, Ui, Vec2,
+    Button, Grid, Key, Response, RichText, ScrollArea, Stroke, TextFormat, TextStyle, Ui,
 };
 use splitter_core::{FieldStatus, PatternStats, Preview, PreviewRow, Span, ValueCount};
-use std::fmt::Display;
 use std::path::Path;
-use std::time::Duration;
 
 const ELLIPSIS: char = '…';
 const UNDERLINE_WIDTH: f32 = 1.0;
@@ -133,54 +130,6 @@ pub fn entered(response: &Response, ui: &Ui) -> bool {
     response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter))
 }
 
-enum Notice {
-    Info(String),
-    Error(String),
-}
-
-#[derive(Default)]
-pub struct StatusLine {
-    notice: Option<Notice>,
-}
-
-impl StatusLine {
-    pub fn info(&mut self, text: impl Into<String>) {
-        self.notice = Some(Notice::Info(text.into()));
-    }
-
-    pub fn error(&mut self, error: impl Into<anyhow::Error>) {
-        self.notice = Some(Notice::Error(format!("{:#}", error.into())));
-    }
-
-    pub fn clear(&mut self) {
-        self.notice = None;
-    }
-
-    pub fn report<T, E: Into<anyhow::Error>>(&mut self, result: Result<T, E>) -> Option<T> {
-        result.map_err(|error| self.error(error)).ok()
-    }
-
-    pub fn show(&mut self, ui: &mut Ui) {
-        let Some(notice) = &self.notice else {
-            return;
-        };
-        let text = match notice {
-            Notice::Info(text) => RichText::new(text).strong(),
-            Notice::Error(text) => RichText::new(text).color(ui.visuals().error_fg_color),
-        };
-        let dismissed = ui
-            .horizontal_wrapped(|ui| {
-                let dismissed = ui.small_button(language::DISMISS).clicked();
-                ui.label(text);
-                dismissed
-            })
-            .inner;
-        if dismissed {
-            self.clear();
-        }
-    }
-}
-
 pub struct PreviewTable<'a> {
     pub preview: &'a Preview,
     pub proposed_column: Option<&'a str>,
@@ -242,69 +191,5 @@ impl PreviewTable<'_> {
         if text.chars().count() > Self::MAX_CELL_CHARS {
             label.on_hover_text(text);
         }
-    }
-}
-
-pub struct InlineError<E>(pub Option<E>);
-
-impl<E: Display> InlineError<E> {
-    pub fn show(&self, ui: &mut Ui) {
-        if let Some(error) = &self.0 {
-            let color = ui.visuals().error_fg_color;
-            ui.label(RichText::new(error.to_string()).small().color(color));
-        }
-    }
-}
-
-pub struct Toast {
-    text: String,
-    undoable: bool,
-    shown_at: Option<f64>,
-    expired: bool,
-}
-
-impl Toast {
-    const SECONDS: f64 = 6.0;
-    const BOTTOM_MARGIN: f32 = 24.0;
-
-    pub fn new(text: String, undoable: bool) -> Self {
-        Self {
-            text,
-            undoable,
-            shown_at: None,
-            expired: false,
-        }
-    }
-
-    pub fn is_expired(&self) -> bool {
-        self.expired
-    }
-
-    pub fn show(&mut self, context: &Context) -> bool {
-        let now = context.input(|input| input.time);
-        let shown_at = *self.shown_at.get_or_insert(now);
-        let remaining = Self::SECONDS - (now - shown_at);
-        if remaining <= 0.0 {
-            self.expired = true;
-            return false;
-        }
-        context.request_repaint_after(Duration::from_secs_f64(remaining));
-        let undo = Area::new(Id::unique("toast"))
-            .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -Self::BOTTOM_MARGIN))
-            .order(Order::Foreground)
-            .show(context, |ui| {
-                Frame::popup(ui.style())
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(&self.text);
-                            self.undoable && ui.button(texts().undo).clicked()
-                        })
-                        .inner
-                    })
-                    .inner
-            })
-            .inner;
-        self.expired |= undo;
-        undo
     }
 }

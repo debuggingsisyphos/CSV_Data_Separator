@@ -4,9 +4,9 @@ use crate::file_screen::FileScreen;
 use crate::folder_screen::FolderScreen;
 use crate::graphics::StepBadge;
 use crate::language::{self, Language, texts};
+use crate::notices::StatusLine;
 use crate::settings::Settings;
 use crate::tutorial::Practice;
-use crate::widgets::StatusLine;
 use eframe::egui::{Align, CentralPanel, ComboBox, Frame, Layout, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 

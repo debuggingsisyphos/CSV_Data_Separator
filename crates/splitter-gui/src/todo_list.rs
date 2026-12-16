@@ -1,7 +1,8 @@
 use crate::graphics::{Mark, ShareBar};
 use crate::language::texts;
+use crate::notices::InlineError;
 use crate::review::Command;
-use crate::widgets::{InlineError, entered, shortened, value_counts, value_lines};
+use crate::widgets::{entered, shortened, value_counts, value_lines};
 use eframe::egui::{Button, CollapsingHeader, Label, RichText, ScrollArea, TextEdit, Ui};
 use splitter_core::{
     Proposal, ProposalId, ResidualHint, ResidualSummary, ReviewSession, SessionDecline,

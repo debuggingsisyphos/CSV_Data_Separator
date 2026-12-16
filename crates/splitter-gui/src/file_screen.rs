@@ -3,10 +3,11 @@ use crate::file_checks::{ColumnState, FileChecks, FileColumn};
 use crate::file_dialog::FileChoice;
 use crate::graphics::{Mark, ShareBar, ShareRing};
 use crate::language::{Texts, texts};
+use crate::notices::StatusLine;
 use crate::opened_csv::{OpenedCsv, RecipeStatus};
 use crate::pages::FileOutputPage;
 use crate::review::{FinishedReview, Leave, ReviewScreen};
-use crate::widgets::{StatusLine, file_name, path_label, primary_button};
+use crate::widgets::{file_name, path_label, primary_button};
 use eframe::egui::{
     Align, Button, CentralPanel, CollapsingHeader, ComboBox, Grid, Key, Layout, Modifiers, Panel,
     RichText, ScrollArea, Ui,

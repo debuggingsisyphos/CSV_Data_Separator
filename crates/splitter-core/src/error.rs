@@ -92,10 +92,11 @@ impl SplitterError {
                 })
                 .because(reason),
             Self::MissingHeader => Problem::new(ProblemKind::NoHeader, self.to_string()),
-            Self::DuplicateHeader(name) => {
-                Problem::new(ProblemKind::DuplicateHeader, self.to_string())
-                    .at(Location::Column(name.clone()))
-            }
+            Self::DuplicateHeader(name) => Problem::new(
+                ProblemKind::DuplicateHeader,
+                "a column name occurs more than once",
+            )
+            .at(Location::Column(name.clone())),
             Self::MissingColumn(column) => Problem::new(
                 ProblemKind::UnknownColumn,
                 format!("the file has no column '{column}'"),
@@ -108,17 +109,19 @@ impl SplitterError {
             .at(Location::Pattern(pattern.clone()))
             .because(reason),
             Self::InvalidRecipe(message) => {
-                Problem::new(ProblemKind::InvalidRecipe, message.clone())
+                Problem::new(ProblemKind::InvalidRecipe, "the recipe is not valid").because(message)
             }
-            Self::UnsupportedFormat { .. } => {
-                Problem::new(ProblemKind::NewerFormat, self.to_string())
-            }
+            Self::UnsupportedFormat { .. } => Problem::new(
+                ProblemKind::NewerFormat,
+                "the recipe was written by a newer splitter",
+            )
+            .because(self),
             Self::ProjectNotFound => Problem::new(
                 ProblemKind::NoProject,
                 "no project found in this folder or above",
             ),
             Self::InvalidDecision(message) => {
-                Problem::new(ProblemKind::NotAllowed, message.clone())
+                Problem::new(ProblemKind::NotAllowed, "this is not possible here").because(message)
             }
         }
     }

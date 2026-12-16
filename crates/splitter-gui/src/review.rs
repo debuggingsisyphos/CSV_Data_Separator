@@ -2,16 +2,18 @@ use crate::app::Transition;
 use crate::decision_bar::DecisionBar;
 use crate::file_checks::FileChecks;
 use crate::language::texts;
+use crate::notices::{InlineError, StatusLine, Toast};
 use crate::pages::{ApplyPage, ManualRuleDialog, TestPage};
 use crate::proposal_view::{ProposalEditor, ProposalSummary};
 use crate::todo_list::TodoList;
 use crate::tutorial::{Moment, Tutorial, TutorialAction};
-use crate::widgets::{PreviewTable, StatusLine, Toast, path_label, primary_button};
+use crate::widgets::{PreviewTable, path_label, primary_button};
 use eframe::egui::{
     Align, Button, CentralPanel, Context, Key, Layout, Modifiers, Panel, RichText, Ui,
 };
 use splitter_core::{
-    OnMultiple, Preview, PreviewRows, ProposalId, ReviewSession, StepId, StepKind, ValueRange,
+    OnMultiple, Preview, PreviewRows, Problem, ProposalId, ReviewSession, StepId, StepKind,
+    ValueRange,
 };
 use std::path::{Path, PathBuf};
 
@@ -149,7 +151,7 @@ fn preview_rows_label(rows: PreviewRows) -> &'static str {
 
 struct SessionView {
     editor: Option<ProposalEditor>,
-    preview: Option<Preview>,
+    preview: Result<Preview, Problem>,
 }
 
 impl SessionView {
@@ -158,7 +160,9 @@ impl SessionView {
     fn of(session: &ReviewSession, rows: PreviewRows) -> Self {
         Self {
             editor: ProposalEditor::for_current(session),
-            preview: session.preview(Self::PREVIEW_ROWS, rows).ok(),
+            preview: session
+                .preview(Self::PREVIEW_ROWS, rows)
+                .map_err(|error| error.problem()),
         }
     }
 }
@@ -500,7 +504,7 @@ impl ReviewScreen {
             self.view = SessionView::of(&self.session, rows);
         }
         match &self.view.preview {
-            Some(preview) if !preview.rows.is_empty() => {
+            Ok(preview) if !preview.rows.is_empty() => {
                 let proposed_column = has_proposal
                     .then(|| self.decision_bar.column_name().unwrap_or(texts().proposed));
                 PreviewTable {
@@ -509,11 +513,11 @@ impl ReviewScreen {
                 }
                 .show(ui);
             }
-            Some(_) => {
+            Ok(_) => {
                 ui.weak(texts().no_rows_selected);
             }
-            None => {
-                ui.weak(texts().no_preview);
+            Err(problem) => {
+                InlineError(Some(texts().problems.describe(problem))).show(ui);
             }
         }
     }

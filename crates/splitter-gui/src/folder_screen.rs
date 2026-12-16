@@ -3,7 +3,8 @@ use crate::file_dialog::FileChoice;
 use crate::file_screen::FileScreen;
 use crate::graphics::{Mark, ShareBar};
 use crate::language::texts;
-use crate::widgets::{StatusLine, path_label, primary_button};
+use crate::notices::StatusLine;
+use crate::widgets::{path_label, primary_button};
 use eframe::egui::{
     Align, Button, CentralPanel, Grid, Key, Layout, Modifiers, Panel, RichText, ScrollArea, Ui,
 };

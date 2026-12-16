@@ -1,6 +1,7 @@
 use crate::language::texts;
+use crate::notices::InlineError;
 use crate::review::Command;
-use crate::widgets::{InlineError, entered, primary_button};
+use crate::widgets::{entered, primary_button};
 use eframe::egui::{Button, Context, Id, Key, Modal, Modifiers, RichText, TextEdit, Ui};
 use splitter_core::{ProposalId, ReviewSession, SplitterError};
 

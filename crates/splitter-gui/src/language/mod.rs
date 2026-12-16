@@ -1,7 +1,9 @@
 mod english;
 mod german;
 
-use splitter_core::{FieldStatus, OnMultiple, ProposalKind, StepKind};
+use splitter_core::{
+    FieldStatus, Fix, Location, OnMultiple, Problem, ProblemKind, ProposalKind, StepKind,
+};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -224,7 +226,6 @@ pub struct Texts {
     pub rename: &'static str,
     pub preview: &'static str,
     pub preview_hint: &'static str,
-    pub no_preview: &'static str,
 
     pub column_name: &'static str,
     pub column_name_hint: &'static str,
@@ -431,6 +432,111 @@ pub struct Texts {
     pub kept_columns: &'static str,
     pub split_columns: &'static str,
     pub column_needs_file: &'static str,
+    pub show_rows: &'static str,
+    pub show_rows_hint: &'static str,
+    pub problems: ProblemTexts,
+}
+
+/// The problems of the core in the interface's words: summaries by kind, advice by fix.
+pub struct ProblemTexts {
+    pub what_to_do: &'static str,
+    pub then: &'static str,
+    pub details: &'static str,
+    pub error_code: &'static str,
+    pub copy_details: &'static str,
+    pub copy_details_hint: &'static str,
+    pub input_line: &'static str,
+    pub column: &'static str,
+    pub pattern: &'static str,
+    pub file_not_found: &'static str,
+    pub file_in_use: &'static str,
+    pub no_permission: &'static str,
+    pub file_access: &'static str,
+    pub csv_malformed: &'static str,
+    pub file_syntax: &'static str,
+    pub no_header: &'static str,
+    pub duplicate_header: &'static str,
+    pub unknown_column: &'static str,
+    pub invalid_regex: &'static str,
+    pub invalid_recipe: &'static str,
+    pub newer_format: &'static str,
+    pub no_project: &'static str,
+    pub not_allowed: &'static str,
+    pub check_path: &'static str,
+    pub close_other_program: &'static str,
+    pub retry: &'static str,
+    pub check_permissions: &'static str,
+    pub check_csv_line: &'static str,
+    pub correct_file: &'static str,
+    pub add_header: &'static str,
+    pub rename_headers: &'static str,
+    pub choose_column: &'static str,
+    pub correct_regex: &'static str,
+    pub correct_recipe: &'static str,
+    pub update_splitter: &'static str,
+    pub create_project: &'static str,
+}
+
+impl ProblemTexts {
+    pub fn summary(&self, kind: ProblemKind) -> &'static str {
+        match kind {
+            ProblemKind::FileNotFound => self.file_not_found,
+            ProblemKind::FileInUse => self.file_in_use,
+            ProblemKind::NoPermission => self.no_permission,
+            ProblemKind::FileAccess => self.file_access,
+            ProblemKind::CsvMalformed => self.csv_malformed,
+            ProblemKind::FileSyntax => self.file_syntax,
+            ProblemKind::NoHeader => self.no_header,
+            ProblemKind::DuplicateHeader => self.duplicate_header,
+            ProblemKind::UnknownColumn => self.unknown_column,
+            ProblemKind::InvalidRegex => self.invalid_regex,
+            ProblemKind::InvalidRecipe => self.invalid_recipe,
+            ProblemKind::NewerFormat => self.newer_format,
+            ProblemKind::NoProject => self.no_project,
+            ProblemKind::NotAllowed => self.not_allowed,
+        }
+    }
+
+    pub fn advice(&self, fix: Fix) -> &'static str {
+        match fix {
+            Fix::CheckPath => self.check_path,
+            Fix::CloseOtherProgram => self.close_other_program,
+            Fix::Retry => self.retry,
+            Fix::CheckPermissions => self.check_permissions,
+            Fix::CheckCsvLine => self.check_csv_line,
+            Fix::CorrectFile => self.correct_file,
+            Fix::AddHeader => self.add_header,
+            Fix::RenameHeaders => self.rename_headers,
+            Fix::ChooseColumn => self.choose_column,
+            Fix::CorrectRegex => self.correct_regex,
+            Fix::CorrectRecipe => self.correct_recipe,
+            Fix::UpdateSplitter => self.update_splitter,
+            Fix::CreateProject => self.create_project,
+        }
+    }
+
+    /// All fixes as one piece of advice, in the order they are to be done.
+    pub fn plan(&self, fixes: &[Fix]) -> String {
+        let advice: Vec<&str> = fixes.iter().map(|fix| self.advice(*fix)).collect();
+        advice.join(self.then)
+    }
+
+    /// The problem in one line: what happened and why.
+    pub fn describe(&self, problem: &Problem) -> String {
+        match &problem.cause {
+            Some(cause) => format!("{}: {cause}", self.summary(problem.kind)),
+            None => self.summary(problem.kind).to_string(),
+        }
+    }
+
+    pub fn location(&self, location: &Location) -> String {
+        match location {
+            Location::File { .. } => location.to_string(),
+            Location::InputLine(line) => format!("{} {line}", self.input_line),
+            Location::Column(column) => format!("{} '{column}'", self.column),
+            Location::Pattern(pattern) => format!("{} '{pattern}'", self.pattern),
+        }
+    }
 }
 
 impl Texts {
@@ -516,5 +622,27 @@ mod tests {
         assert_eq!(german::GERMAN.rows.of(1), "1 Zeile");
         assert_eq!(german::GERMAN.rows.of(0), "0 Zeilen");
         assert_eq!(english::ENGLISH.steps.of(2), "2 steps");
+    }
+
+    #[test]
+    fn problems_are_worded_in_the_interface_language() {
+        let problem = Problem::new(
+            ProblemKind::FileInUse,
+            "the file is open in another program",
+        )
+        .at(Location::Column("Marke".into()));
+        let words = &german::GERMAN.problems;
+        assert_eq!(
+            words.plan(&problem.fixes),
+            "Schließen Sie die Datei im anderen Programm (oft Excel), dann versuchen Sie es erneut"
+        );
+        assert_eq!(
+            words.location(problem.location.as_ref().unwrap()),
+            "Spalte 'Marke'"
+        );
+        assert_eq!(
+            words.describe(&problem),
+            "Die Datei ist in einem anderen Programm geöffnet"
+        );
     }
 }

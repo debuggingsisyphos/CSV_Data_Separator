@@ -13,11 +13,6 @@ pub const HELP_DELIMITER: &str = "Override the detected delimiter (one character
 pub const HELP_ENCODING: &str = "Override the detected encoding (utf-8 or windows-1252)";
 pub const INVALID_DELIMITER: &str = "the delimiter must be a single ASCII character or \\t";
 pub const ERROR: &str = "error";
-pub const LOCATION_ARROW: &str = "  -->";
-pub const NOTE: &str = "  = note:";
-pub const CAUSE: &str = "  = cause:";
-pub const HELP: &str = "  = help:";
-pub const THEN: &str = ", then ";
 
 pub const LABEL_FILE: &str = "File";
 pub const LABEL_ENCODING: &str = "Encoding";

@@ -1,3 +1,5 @@
+use crate::SplitterError;
+use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -32,6 +34,60 @@ impl Problem {
     pub fn because(mut self, cause: impl ToString) -> Self {
         self.cause = Some(cause.to_string());
         self
+    }
+}
+
+/// A problem with what was being done when it came up, laid out like the Rust compiler's errors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProblemReport {
+    pub problem: Problem,
+    /// What was being done, outermost first (`while reading januar.csv`).
+    pub circumstances: Vec<String>,
+}
+
+impl ProblemReport {
+    /// Finds the core's error in a chain of errors; the messages wrapped around it are the circumstances.
+    pub fn of(error: &(dyn Error + 'static)) -> Option<Self> {
+        let mut circumstances = Vec::new();
+        let mut current = Some(error);
+        while let Some(error) = current {
+            if let Some(core_error) = error.downcast_ref::<SplitterError>() {
+                return Some(Self {
+                    problem: core_error.problem(),
+                    circumstances,
+                });
+            }
+            circumstances.push(error.to_string());
+            current = error.source();
+        }
+        None
+    }
+}
+
+impl fmt::Display for ProblemReport {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const THEN: &str = ", then ";
+        let problem = &self.problem;
+        writeln!(
+            formatter,
+            "error[{}]: {}",
+            problem.kind.name(),
+            problem.summary
+        )?;
+        if let Some(location) = &problem.location {
+            writeln!(formatter, "  --> {location}")?;
+        }
+        for circumstance in &self.circumstances {
+            writeln!(formatter, "  = note: {circumstance}")?;
+        }
+        if let Some(cause) = &problem.cause {
+            writeln!(formatter, "  = cause: {cause}")?;
+        }
+        if !problem.fixes.is_empty() {
+            let advice: Vec<&str> = problem.fixes.iter().map(|fix| fix.advice()).collect();
+            writeln!(formatter, "  = help: {}", advice.join(THEN))?;
+        }
+        Ok(())
     }
 }
 
@@ -168,7 +224,9 @@ impl Fix {
     /// The advice in words (English; the GUI words it in its language).
     pub fn advice(self) -> &'static str {
         match self {
-            Self::CheckPath => "check that the path is right; the file may have been moved or renamed",
+            Self::CheckPath => {
+                "check that the path is right; the file may have been moved or renamed"
+            }
             Self::CloseOtherProgram => "close the file in the other program (often Excel)",
             Self::Retry => "try again",
             Self::CheckPermissions => {

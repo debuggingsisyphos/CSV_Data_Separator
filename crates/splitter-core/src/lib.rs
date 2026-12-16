@@ -23,7 +23,7 @@ pub mod text;
 pub mod working_sample;
 pub mod workspace;
 
-pub use apply::{ApplyJob, ApplyOptions, ApplyReport, PlanReport, StepReport};
+pub use apply::{ApplyJob, ApplyOptions, ApplyReport, PlanReport, StatusTally, StepReport};
 pub use checklist::{AcceptedFile, Checklist, ColumnVerdict, FileChecklist};
 pub use csv_source::{
     ColumnParts, ColumnProfile, ColumnSample, CsvDialect, CsvSource, DialectOverrides,
@@ -39,7 +39,7 @@ pub use evaluation::{ColumnAccuracy, EvaluationReport, GoldRow, GoldStandard, Mi
 pub use folder::{CsvFolder, FileCheck, FilePlan, FileState, FolderFile, FolderSummary};
 pub use identity::{ContentHash, ProposalId, RecipeId, SessionId, StepId};
 pub use normalize::{MapLookup, NormalizeOp, UnmappedPolicy};
-pub use problem::{Fix, Location, Problem, ProblemKind, TextPosition};
+pub use problem::{Fix, Location, Problem, ProblemKind, ProblemReport, TextPosition};
 pub use project::{
     ApplySettings, Locale, LogSettings, Project, ProjectConfig, ProposalSettings, ValuePrivacy,
 };

@@ -8,6 +8,7 @@ mod file_screen;
 mod folder_screen;
 mod graphics;
 mod language;
+mod notices;
 mod opened_csv;
 mod pages;
 mod proposal_view;
