@@ -43,9 +43,10 @@ pub use identity::{ContentHash, ProposalId, RecipeId, SessionId, StepId};
 pub use normalize::{MapLookup, NormalizeOp, UnmappedPolicy};
 pub use problem::{Fix, Location, Problem, ProblemKind, ProblemReport, TextPosition};
 pub use profile::{
-    Amount, AmountFilter, AmountSummary, CharacterChecks, CharacterIssue, ColumnProfile,
-    DecimalMark, FrequentValues, LengthTally, Part, PartKind, PartTally, PositionStrip,
-    ProfileView, RowFilter, ShapeTally, SpellingGroups,
+    Amount, AmountBin, AmountFilter, AmountRange, AmountSummary, CharacterChecks, CharacterIssue,
+    ColumnProfile, DecimalMark, FrequentValues, LengthBin, LengthTally, Part, PartCount, PartKind,
+    PartTally, PositionBlock, PositionStrip, ProfileView, Quartiles, RowFilter, ShapeCount,
+    ShapeTally, SpellingGroup, SpellingGroups, SpellingVariant,
 };
 pub use project::{
     ApplySettings, Locale, LogSettings, Project, ProjectConfig, ProposalSettings, ValuePrivacy,
@@ -65,8 +66,8 @@ pub use step::{
     Step, StepKind, ValueExtraction, ValueRange,
 };
 pub use suggestion::{
-    Answer, ColumnSuffixes, Finding, PreparedChange, PreparedStep, RowContext, Rule, Suggestion,
-    Suggestions,
+    Answer, ColumnCheck, ColumnSuffixes, FileColumns, Finding, PreparedChange, PreparedStep,
+    RowContext, Rule, Suggestion, Suggestions,
 };
 pub use text::{Span, TextSignature, Token, Tokenizer};
 pub use working_sample::{

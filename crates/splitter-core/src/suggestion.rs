@@ -11,6 +11,7 @@ use crate::step::ProposalKind;
 use crate::text::Tokenizer;
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// A generic rule that looks at a column profile for one structural fact.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -520,7 +521,7 @@ impl Suggestions {
 #[derive(Debug, Clone, PartialEq)]
 struct OtherColumn {
     name: String,
-    values: Vec<String>,
+    values: Arc<Vec<String>>,
 }
 
 /// The other columns' values of the same rows, for facts across columns.
@@ -534,12 +535,35 @@ impl RowContext {
         Self {
             columns: columns
                 .into_iter()
-                .map(|(name, values)| OtherColumn { name, values })
+                .map(|(name, values)| OtherColumn {
+                    name,
+                    values: Arc::new(values),
+                })
                 .collect(),
         }
     }
 
     pub fn of_source(source: &CsvSource, column: &str) -> Result<Self> {
+        Ok(FileColumns::read(source)?.context_of(column))
+    }
+}
+
+/// A column's profile with what the rules suggest for it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColumnCheck {
+    pub profile: ColumnProfile,
+    pub suggestions: Suggestions,
+}
+
+/// Every column of a file, read once, so that each can be checked against the others.
+#[derive(Debug, Clone)]
+pub struct FileColumns {
+    columns: Vec<OtherColumn>,
+    delimiter: char,
+}
+
+impl FileColumns {
+    pub fn read(source: &CsvSource) -> Result<Self> {
         let headers = source.headers();
         let mut values: Vec<Vec<String>> = vec![Vec::new(); headers.len()];
         for record in source.records() {
@@ -547,13 +571,50 @@ impl RowContext {
                 values[index].push(field);
             }
         }
-        Ok(Self::new(
-            headers
+        Ok(Self {
+            columns: headers
                 .iter()
                 .cloned()
                 .zip(values)
-                .filter(|(name, _)| name != column),
-        ))
+                .map(|(name, values)| OtherColumn {
+                    name,
+                    values: Arc::new(values),
+                })
+                .collect(),
+            delimiter: char::from(source.dialect().delimiter),
+        })
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.columns.iter().map(|column| column.name.as_str())
+    }
+
+    pub fn values(&self, column: &str) -> Option<&[String]> {
+        self.columns
+            .iter()
+            .find(|known| known.name == column)
+            .map(|known| known.values.as_slice())
+    }
+
+    pub fn context_of(&self, column: &str) -> RowContext {
+        RowContext {
+            columns: self
+                .columns
+                .iter()
+                .filter(|other| other.name != column)
+                .cloned()
+                .collect(),
+        }
+    }
+
+    pub fn check(&self, column: &str) -> Option<ColumnCheck> {
+        let values = self.values(column)?.to_vec();
+        let profile = ColumnProfile::of(column, values, self.delimiter);
+        let suggestions = Suggestions::for_column(&profile, &self.context_of(column));
+        Some(ColumnCheck {
+            profile,
+            suggestions,
+        })
     }
 }
 

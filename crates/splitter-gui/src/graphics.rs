@@ -1,6 +1,7 @@
 use crate::language::texts;
 use eframe::egui::{
-    Align2, Color32, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, Widget,
+    Align2, Color32, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextStyle, Ui,
+    Vec2, Widget,
 };
 use std::f32::consts::TAU;
 
@@ -10,6 +11,9 @@ struct Palette {
     track: Color32,
     on_filled: Color32,
     weak: Color32,
+    text: Color32,
+    unusual: Color32,
+    hovered: Color32,
     declined: Color32,
 }
 
@@ -25,6 +29,9 @@ impl Palette {
             track: visuals.widgets.inactive.bg_fill,
             on_filled: visuals.selection.stroke.color,
             weak: visuals.weak_text_color(),
+            text: visuals.text_color(),
+            unusual: visuals.warn_fg_color,
+            hovered: visuals.widgets.hovered.weak_bg_fill,
             declined: visuals.error_fg_color,
         }
     }
@@ -226,6 +233,258 @@ impl Widget for StepBadge {
             FontId::proportional(Self::FONT_SIZE),
             palette.on_filled,
         );
+        response
+    }
+}
+
+/// A bar of a chart: how many rows, whether they stand out, and whether they are shown now.
+pub struct Bar {
+    pub label: String,
+    pub rows: usize,
+    pub share: f64,
+    pub unusual: bool,
+    pub active: bool,
+}
+
+impl Bar {
+    fn colors(&self, palette: &Palette) -> (Color32, Color32) {
+        if self.unusual {
+            (palette.unusual, palette.unusual)
+        } else {
+            (palette.filled, palette.text)
+        }
+    }
+
+    fn highlight(&self, palette: &Palette, hovered: bool) -> Option<Color32> {
+        if self.active {
+            Some(palette.faded)
+        } else {
+            hovered.then_some(palette.hovered)
+        }
+    }
+}
+
+/// Bars one below the other with their labels and counts; a click picks a bar.
+pub struct BarList<'a> {
+    pub bars: &'a [Bar],
+    pub monospace: bool,
+    pub hint: &'a str,
+    pub count: &'a dyn Fn(usize) -> String,
+}
+
+impl BarList<'_> {
+    const ROW_HEIGHT: f32 = 22.0;
+    const TRACK_HEIGHT: f32 = 8.0;
+    const COUNT_WIDTH: f32 = 64.0;
+    const PADDING: f32 = 6.0;
+    const MAX_LABEL_SHARE: f32 = 0.45;
+    const MIN_BAR_WIDTH: f32 = 2.0;
+    const CORNER_RADIUS: u8 = 2;
+
+    pub fn show(&self, ui: &mut Ui) -> Option<usize> {
+        let width = ui.available_width();
+        let style = if self.monospace {
+            TextStyle::Monospace
+        } else {
+            TextStyle::Body
+        };
+        let font = style.resolve(ui.style());
+        let widest = self
+            .bars
+            .iter()
+            .map(|bar| {
+                ui.painter()
+                    .layout_no_wrap(bar.label.clone(), font.clone(), Color32::WHITE)
+                    .size()
+                    .x
+            })
+            .fold(0.0, f32::max);
+        let label_width = (widest + 2.0 * Self::PADDING).min(width * Self::MAX_LABEL_SHARE);
+        let mut clicked = None;
+        for (index, bar) in self.bars.iter().enumerate() {
+            let size = Vec2::new(width, Self::ROW_HEIGHT);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+            let palette = Palette::of(ui);
+            let painter = ui.painter();
+            if let Some(fill) = bar.highlight(&palette, response.hovered()) {
+                painter.rect_filled(rect, Self::CORNER_RADIUS, fill);
+            }
+            let (fill, text) = bar.colors(&palette);
+            let label_area = Rect::from_min_size(rect.min, Vec2::new(label_width, rect.height()));
+            painter.with_clip_rect(label_area).text(
+                rect.left_center() + Vec2::new(Self::PADDING, 0.0),
+                Align2::LEFT_CENTER,
+                &bar.label,
+                font.clone(),
+                text,
+            );
+            let track = Rect::from_min_max(
+                Pos2::new(
+                    rect.left() + label_width,
+                    rect.center().y - Self::TRACK_HEIGHT / 2.0,
+                ),
+                Pos2::new(
+                    rect.right() - Self::COUNT_WIDTH,
+                    rect.center().y + Self::TRACK_HEIGHT / 2.0,
+                ),
+            );
+            painter.rect_filled(track, Self::CORNER_RADIUS, palette.track);
+            let filled_width = (track.width() * clamped(bar.share)).max(Self::MIN_BAR_WIDTH);
+            let filled = Rect::from_min_size(track.min, Vec2::new(filled_width, track.height()));
+            painter.rect_filled(filled, Self::CORNER_RADIUS, fill);
+            painter.text(
+                rect.right_center() - Vec2::new(Self::PADDING, 0.0),
+                Align2::RIGHT_CENTER,
+                (self.count)(bar.rows),
+                TextStyle::Body.resolve(ui.style()),
+                text,
+            );
+            if response.on_hover_text(self.hint).clicked() {
+                clicked = Some(index);
+            }
+        }
+        clicked
+    }
+}
+
+/// Bars side by side over an axis, such as amounts or lengths; a click picks a bar.
+pub struct ColumnChart<'a> {
+    pub bars: &'a [Bar],
+}
+
+impl ColumnChart<'_> {
+    const HEIGHT: f32 = 150.0;
+    const GAP: f32 = 3.0;
+    const MIN_HEIGHT: f32 = 2.0;
+    const CORNER_RADIUS: u8 = 1;
+
+    pub fn show(&self, ui: &mut Ui) -> Option<usize> {
+        let size = Vec2::new(ui.available_width(), Self::HEIGHT);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let count = self.bars.len().max(1) as f32;
+        let width = (rect.width() - Self::GAP * (count - 1.0)) / count;
+        let top = self
+            .bars
+            .iter()
+            .map(|bar| bar.rows as f32)
+            .fold(f32::MIN_POSITIVE, f32::max);
+        let mut clicked = None;
+        for (index, bar) in self.bars.iter().enumerate() {
+            let left = rect.left() + index as f32 * (width + Self::GAP);
+            let column = Rect::from_min_max(
+                Pos2::new(left, rect.top()),
+                Pos2::new(left + width, rect.bottom()),
+            );
+            let response =
+                ui.interact(column, ui.scope_id().with(("chart", index)), Sense::click());
+            let palette = Palette::of(ui);
+            if let Some(fill) = bar.highlight(&palette, response.hovered()) {
+                ui.painter().rect_filled(column, Self::CORNER_RADIUS, fill);
+            }
+            if bar.rows > 0 {
+                let height = (rect.height() * bar.rows as f32 / top).max(Self::MIN_HEIGHT);
+                let filled = Rect::from_min_max(
+                    Pos2::new(left, rect.bottom() - height),
+                    Pos2::new(left + width, rect.bottom()),
+                );
+                let (fill, _) = bar.colors(&palette);
+                ui.painter().rect_filled(filled, Self::CORNER_RADIUS, fill);
+            }
+            if response.on_hover_text(&bar.label).clicked() {
+                clicked = Some(index);
+            }
+        }
+        clicked
+    }
+}
+
+/// The rows of a file as a strip of blocks, the blocks with marked rows standing out.
+pub struct PositionChart<'a> {
+    pub blocks: &'a [Bar],
+}
+
+impl PositionChart<'_> {
+    const HEIGHT: f32 = 40.0;
+    const GAP: f32 = 2.0;
+    const CORNER_RADIUS: u8 = 1;
+    const OUTLINE: f32 = 1.0;
+
+    pub fn show(&self, ui: &mut Ui) -> Option<usize> {
+        let size = Vec2::new(ui.available_width(), Self::HEIGHT);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let count = self.blocks.len().max(1) as f32;
+        let width = (rect.width() - Self::GAP * (count - 1.0)) / count;
+        let mut clicked = None;
+        for (index, block) in self.blocks.iter().enumerate() {
+            let left = rect.left() + index as f32 * (width + Self::GAP);
+            let tick =
+                Rect::from_min_size(Pos2::new(left, rect.top()), Vec2::new(width, rect.height()));
+            let response = ui.interact(tick, ui.scope_id().with(("block", index)), Sense::click());
+            let palette = Palette::of(ui);
+            let fill = if block.rows > 0 {
+                palette.unusual
+            } else {
+                palette.faded
+            };
+            ui.painter().rect_filled(tick, Self::CORNER_RADIUS, fill);
+            if response.hovered() || block.active {
+                let outline = Stroke::new(Self::OUTLINE, palette.text);
+                ui.painter()
+                    .rect_stroke(tick, Self::CORNER_RADIUS, outline, StrokeKind::Outside);
+            }
+            if response.on_hover_text(&block.label).clicked() {
+                clicked = Some(index);
+            }
+        }
+        clicked
+    }
+}
+
+/// A view of a column as a dot: orange when it has findings, ticked once it was looked at,
+/// ringed while shown.
+pub struct ViewDot {
+    pub has_findings: bool,
+    pub seen: bool,
+    pub current: bool,
+}
+
+impl ViewDot {
+    const SIZE: Vec2 = Vec2::new(20.0, 30.0);
+    const DOT_OFFSET: Vec2 = Vec2::new(0.0, 6.0);
+    const TICK_OFFSET: Vec2 = Vec2::new(0.0, -8.0);
+    const DOT_RADIUS: f32 = 5.0;
+    const RING_RADIUS: f32 = 8.0;
+    const RING_WIDTH: f32 = 2.0;
+    const TICK_SCALE: f32 = 4.0;
+}
+
+impl Widget for ViewDot {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let (rect, response) = ui.allocate_exact_size(Self::SIZE, Sense::click());
+        let palette = Palette::of(ui);
+        let painter = ui.painter();
+        let center = rect.center() + Self::DOT_OFFSET;
+        if self.current {
+            painter.circle_stroke(
+                center,
+                Self::RING_RADIUS,
+                Stroke::new(Self::RING_WIDTH, palette.text),
+            );
+        }
+        let color = if self.has_findings {
+            palette.unusual
+        } else {
+            palette.weak
+        };
+        painter.circle_filled(center, Self::DOT_RADIUS, color);
+        if self.seen {
+            let tick = Mark::scaled(
+                rect.center() + Self::TICK_OFFSET,
+                Self::TICK_SCALE,
+                &Mark::CHECK,
+            );
+            painter.add(Shape::line(tick, Stroke::new(Mark::STROKE, palette.filled)));
+        }
         response
     }
 }

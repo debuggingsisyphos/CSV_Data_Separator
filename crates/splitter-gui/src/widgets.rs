@@ -1,7 +1,8 @@
-use crate::language::texts;
+use crate::language::{Layer, texts};
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Button, Grid, Key, Response, RichText, ScrollArea, Stroke, TextFormat, TextStyle, Ui,
+    Align2, Button, Color32, FontId, Frame, Grid, Key, Label, Panel, Response, RichText,
+    ScrollArea, Sense, Stroke, TextFormat, TextStyle, Ui, Vec2,
 };
 use splitter_core::{FieldStatus, PatternStats, Preview, PreviewRow, Span, ValueCount};
 use std::path::Path;
@@ -121,6 +122,21 @@ pub fn primary_button(ui: &Ui, text: impl Into<String>) -> Button<'static> {
     .fill(visuals.selection.bg_fill)
 }
 
+/// The big filled button of a screen's main decision.
+pub fn prominent_button(ui: &Ui, text: impl Into<String>) -> Button<'static> {
+    const TEXT_SIZE: f32 = 16.0;
+    const HEIGHT: f32 = 34.0;
+    let visuals = ui.visuals();
+    Button::new(
+        RichText::new(text.into())
+            .size(TEXT_SIZE)
+            .strong()
+            .color(visuals.selection.stroke.color),
+    )
+    .fill(visuals.selection.bg_fill)
+    .min_size(Vec2::new(0.0, HEIGHT))
+}
+
 pub fn path_label(ui: &mut Ui, path: &Path) -> Response {
     ui.weak(file_name(path))
         .on_hover_text(path.display().to_string())
@@ -191,5 +207,132 @@ impl PreviewTable<'_> {
         if text.chars().count() > Self::MAX_CELL_CHARS {
             label.on_hover_text(text);
         }
+    }
+}
+
+/// Where the analyst is among the three layers, as a rail on the left of the screen: the layers
+/// passed can be gone back to, the current one is filled.
+pub struct LayerRail {
+    current: Layer,
+    details: [String; 3],
+}
+
+impl LayerRail {
+    const WIDTH: f32 = 150.0;
+    const NARROW_WIDTH: f32 = 44.0;
+    const NARROW_BELOW_WINDOW_WIDTH: f32 = 1100.0;
+    const BADGE_SIZE: f32 = 24.0;
+    const BADGE_FONT_SIZE: f32 = 13.0;
+    const CONNECTOR_LENGTH: f32 = 14.0;
+    const CORNER_RADIUS: u8 = 6;
+    const MARGIN: i8 = 4;
+    const TOP_SPACE: f32 = 8.0;
+
+    pub fn at(current: Layer) -> Self {
+        Self {
+            current,
+            details: Default::default(),
+        }
+    }
+
+    pub fn detail(mut self, layer: Layer, detail: impl Into<String>) -> Self {
+        self.details[layer as usize] = detail.into();
+        self
+    }
+
+    /// Shows the rail as a panel; returns a layer passed that was clicked.
+    pub fn show(self, ui: &mut Ui) -> Option<Layer> {
+        let narrow = ui.ctx().content_rect().width() < Self::NARROW_BELOW_WINDOW_WIDTH;
+        let width = if narrow {
+            Self::NARROW_WIDTH
+        } else {
+            Self::WIDTH
+        };
+        Panel::left("layers")
+            .resizable(false)
+            .exact_size(width)
+            .show(ui, |ui| {
+                ui.add_space(Self::TOP_SPACE);
+                Layer::ALL
+                    .into_iter()
+                    .filter_map(|layer| self.layer(ui, layer, narrow))
+                    .last()
+            })
+            .inner
+    }
+
+    fn layer(&self, ui: &mut Ui, layer: Layer, narrow: bool) -> Option<Layer> {
+        if layer != Layer::File {
+            let size = Vec2::new(Self::BADGE_SIZE, Self::CONNECTOR_LENGTH);
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+            ui.painter().vline(rect.center().x, rect.y_range(), stroke);
+        }
+        let (title, hint) = texts().column_check.layer(layer);
+        let detail = &self.details[layer as usize];
+        let is_current = layer == self.current;
+        let fill = if is_current {
+            ui.visuals().widgets.inactive.bg_fill
+        } else {
+            Color32::TRANSPARENT
+        };
+        let response = Frame::new()
+            .fill(fill)
+            .corner_radius(Self::CORNER_RADIUS)
+            .inner_margin(Self::MARGIN)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    self.badge(ui, layer);
+                    if !narrow {
+                        ui.vertical(|ui| {
+                            let title = RichText::new(title).strong();
+                            ui.label(if layer > self.current {
+                                title.weak()
+                            } else {
+                                title
+                            });
+                            let detail = RichText::new(detail).small().weak();
+                            ui.add(Label::new(detail).truncate());
+                        });
+                    }
+                });
+            })
+            .response;
+        let is_passed = layer < self.current;
+        let sense = if is_passed {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let hover = format!("{} {title}: {hint}\n{detail}", layer.number());
+        let clicked = response.interact(sense).on_hover_text(hover).clicked();
+        (clicked && is_passed).then_some(layer)
+    }
+
+    fn badge(&self, ui: &mut Ui, layer: Layer) {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(Self::BADGE_SIZE), Sense::hover());
+        let visuals = ui.visuals();
+        let (fill, text) = match layer.cmp(&self.current) {
+            std::cmp::Ordering::Less => (visuals.widgets.inactive.bg_fill, visuals.text_color()),
+            std::cmp::Ordering::Equal => {
+                (visuals.selection.bg_fill, visuals.selection.stroke.color)
+            }
+            std::cmp::Ordering::Greater => (Color32::TRANSPARENT, visuals.weak_text_color()),
+        };
+        let radius = Self::BADGE_SIZE / 2.0 - visuals.widgets.noninteractive.fg_stroke.width;
+        ui.painter().circle(
+            rect.center(),
+            radius,
+            fill,
+            visuals.widgets.noninteractive.fg_stroke,
+        );
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            layer.number().to_string(),
+            FontId::proportional(Self::BADGE_FONT_SIZE),
+            text,
+        );
     }
 }

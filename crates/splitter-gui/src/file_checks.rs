@@ -1,10 +1,11 @@
+use crate::column_inspection::{BackgroundChecks, ColumnInspection};
 use crate::language::texts;
 use crate::opened_csv::{OpenedCsv, RecipeCheck, RecipeStatus};
 use crate::widgets::VALUE_SEPARATOR;
 use anyhow::Context as _;
 use splitter_core::{
-    AcceptedFile, Checklist, ColumnProgress, ColumnVerdict, DecisionLog, FilePlan, InputSettings,
-    Recipe, RecipeShelf, ReviewSession, SessionInput, Tokenizer,
+    AcceptedFile, Checklist, ColumnCheck, ColumnProgress, ColumnVerdict, DecisionLog, FileColumns,
+    FilePlan, InputSettings, PreparedStep, Recipe, RecipeShelf, ReviewSession, SessionInput,
 };
 use std::path::{Path, PathBuf};
 
@@ -24,7 +25,7 @@ impl ColumnState {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::ToCheck => texts().text_to_split,
+            Self::ToCheck => texts().column_check.to_check,
             Self::LooksFine => texts().looks_fine,
             Self::InProgress => texts().in_progress,
             Self::Split => texts().split_state,
@@ -33,17 +34,26 @@ impl ColumnState {
     }
 }
 
-/// A column of the opened file and what is known or decided about it.
+/// A column of the opened file and what is known or decided about it; its inspection arrives
+/// once the column is profiled.
 pub struct FileColumn {
     pub name: String,
-    pub filled: f64,
-    pub parts_per_value: f64,
-    compound: bool,
+    pub inspection: Option<ColumnInspection>,
     progress: ColumnProgress,
     pub verdict: Option<ColumnVerdict>,
 }
 
 impl FileColumn {
+    pub fn is_being_read(&self) -> bool {
+        self.inspection.is_none()
+    }
+
+    fn has_suggestions(&self) -> bool {
+        self.inspection
+            .as_ref()
+            .is_none_or(|inspection| !inspection.suggestions().is_empty())
+    }
+
     pub fn state(&self) -> ColumnState {
         match (&self.verdict, self.progress) {
             (Some(ColumnVerdict::Keep { .. }), _) => ColumnState::Kept,
@@ -51,7 +61,7 @@ impl FileColumn {
             (Some(ColumnVerdict::Split { done: false, .. }), _) => ColumnState::InProgress,
             (None, ColumnProgress::Finished) => ColumnState::Split,
             (None, ColumnProgress::Started) => ColumnState::InProgress,
-            (None, ColumnProgress::Open) if self.compound => ColumnState::ToCheck,
+            (None, ColumnProgress::Open) if self.has_suggestions() => ColumnState::ToCheck,
             (None, ColumnProgress::Open) => ColumnState::LooksFine,
         }
     }
@@ -97,11 +107,13 @@ pub struct FileChecks {
     pub opened: OpenedCsv,
     pub key_column: Option<String>,
     columns: Vec<FileColumn>,
+    checks: Option<BackgroundChecks>,
     file_key: String,
     checklist: Checklist,
     log: Option<DecisionLog>,
     shelf: RecipeShelf,
     selected: Option<String>,
+    chosen_by_hand: bool,
     recipes: Vec<RecipeCheck>,
     recipe: usize,
 }
@@ -111,29 +123,27 @@ impl FileChecks {
         let workspace = &opened.workspace;
         let checklist = workspace.checklist()?;
         let file_key = workspace.project_path(&opened.path);
-        let mut columns: Vec<FileColumn> = opened
-            .source
-            .columns_by_parts(&Tokenizer::default())?
-            .into_iter()
-            .map(|parts| FileColumn {
-                filled: opened.filled_share(&parts.column),
-                compound: parts.is_compound(),
-                progress: workspace.column_progress(&opened.source, &parts.column),
-                verdict: checklist.verdict(&file_key, &parts.column).cloned(),
-                parts_per_value: parts.parts_per_value,
-                name: parts.column,
+        let names: Vec<String> = opened.source.headers().to_vec();
+        let columns = names
+            .iter()
+            .map(|name| FileColumn {
+                name: name.clone(),
+                inspection: None,
+                progress: workspace.column_progress(&opened.source, name),
+                verdict: checklist.verdict(&file_key, name).cloned(),
             })
             .collect();
-        let header_order = |column: &FileColumn| opened.source.column_index(&column.name).ok();
-        columns.sort_by_key(|column| header_order(column));
+        let checks = BackgroundChecks::start(FileColumns::read(&opened.source)?, names);
         Ok(Self {
             shelf: workspace.recipe_shelf(),
             key_column: None,
             columns,
+            checks: Some(checks),
             file_key,
             checklist,
             log: None,
             selected: None,
+            chosen_by_hand: false,
             recipes: Vec::new(),
             recipe: 0,
             opened,
@@ -144,15 +154,51 @@ impl FileChecks {
         &self.columns
     }
 
-    /// Columns in a given state, text with the most parts per value first.
+    /// Columns in a given state, in the order of the file.
     pub fn columns_in(&self, state: ColumnState) -> Vec<&FileColumn> {
-        let mut columns: Vec<&FileColumn> = self
-            .columns
+        self.columns
             .iter()
             .filter(|column| column.state() == state)
-            .collect();
-        columns.sort_by(|left, right| right.parts_per_value.total_cmp(&left.parts_per_value));
-        columns
+            .collect()
+    }
+
+    /// Takes the profiles that arrived since; returns whether some are still being read.
+    pub fn receive_checks(&mut self) -> bool {
+        let Some(checks) = &self.checks else {
+            return false;
+        };
+        let arrived = checks.arrived();
+        self.take_checks(arrived);
+        self.is_reading()
+    }
+
+    /// Waits until every column is profiled, where the file is small or nothing is to be shown
+    /// in between.
+    pub fn wait_for_checks(&mut self) {
+        if let Some(checks) = self.checks.take() {
+            self.take_checks(checks.wait_for_all());
+        }
+    }
+
+    fn take_checks(&mut self, arrived: Vec<(String, ColumnCheck)>) {
+        for (name, check) in arrived {
+            if let Some(column) = self.columns.iter_mut().find(|known| known.name == name) {
+                column.inspection = Some(ColumnInspection::new(check));
+            }
+        }
+        if !self.is_reading() {
+            self.checks = None;
+        }
+        let picked_looks_fine = self
+            .selected()
+            .is_some_and(|column| column.state() == ColumnState::LooksFine);
+        if picked_looks_fine && !self.chosen_by_hand {
+            self.select_next();
+        }
+    }
+
+    fn is_reading(&self) -> bool {
+        self.columns.iter().any(FileColumn::is_being_read)
     }
 
     pub fn settled(&self) -> usize {
@@ -201,6 +247,15 @@ impl FileChecks {
         self.columns.iter().find(|column| column.name == selected)
     }
 
+    pub fn selected_inspection_mut(&mut self) -> Option<&mut ColumnInspection> {
+        let selected = self.selected.as_deref()?;
+        self.columns
+            .iter_mut()
+            .find(|column| column.name == selected)?
+            .inspection
+            .as_mut()
+    }
+
     /// Selects the next column that needs a decision: text to split first, then unfinished ones.
     pub fn select_next(&mut self) {
         let next = [ColumnState::ToCheck, ColumnState::InProgress]
@@ -214,6 +269,13 @@ impl FileChecks {
             Some(column) => self.select(&column),
             None => self.selected = None,
         }
+        self.chosen_by_hand = false;
+    }
+
+    /// Selects a column the analyst picked; it stays selected when its profile arrives.
+    pub fn choose(&mut self, column: &str) {
+        self.select(column);
+        self.chosen_by_hand = true;
     }
 
     /// The file's own recipe for the column comes first, then recipes for the same column
@@ -329,7 +391,11 @@ impl FileChecks {
             })
     }
 
-    pub fn start_session(&self) -> anyhow::Result<(ReviewSession, PathBuf)> {
+    /// Starts the review of the selected column with the changes chosen in its check.
+    pub fn start_session(
+        &self,
+        prepared: &[PreparedStep],
+    ) -> anyhow::Result<(ReviewSession, PathBuf)> {
         let column = self.selected.as_deref().context(texts().choose_column)?;
         let check = self.recipe().context(texts().choose_recipe)?;
         let recipe = match &check.status {
@@ -350,12 +416,19 @@ impl FileChecks {
         let session = self
             .opened
             .workspace
-            .start_review(&self.opened.source, recipe, &[])?;
+            .start_review(&self.opened.source, recipe, prepared)?;
         Ok((session, check.path.clone()))
     }
 
+    /// Keeps the column as it is, expecting its shapes in the next files where so chosen.
     pub fn keep(&mut self, column: &str) -> anyhow::Result<()> {
-        self.decide(column, Some(ColumnVerdict::keep()))
+        let verdict = self
+            .columns
+            .iter()
+            .find(|known| known.name == column)
+            .and_then(|known| known.inspection.as_ref())
+            .map_or_else(ColumnVerdict::keep, ColumnInspection::keep_verdict);
+        self.decide(column, Some(verdict))
     }
 
     /// Keeps every column that looks fine; returns how many.

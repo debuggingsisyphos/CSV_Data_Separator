@@ -923,7 +923,7 @@ error[file_syntax]: the file has a syntax error
 
 ## 18. Plan: judging a column with a profile (layer 2)
 
-Status: design agreed, implementation plan written below; phases 1 (core profile) and 2 (rules, prepared steps, `splitter profile`) built. A throwaway egui prototype rendered the screens (German texts, generated data); it is not part of the repository.
+Status: design agreed, implementation plan written below; phases 1 (core profile), 2 (rules, prepared steps, `splitter profile`) and 3 (GUI layer 2) built. A throwaway egui prototype rendered the screens (German texts, generated data); it is not part of the repository.
 
 ### The three layers
 
@@ -993,6 +993,7 @@ Two new modules in `splitter-core`, both free of any GUI type, so the CLI and te
   - The existing `csv_source::ColumnProfile` (filled rows only) is renamed `ColumnFill`, so the name means one thing.
 - `suggestion.rs`: the **rule catalogue**.
   - `Rule`: one variant per rule in the table above, each with a stable name (`rare_shapes`, …), its view, its pre-set answer, its thresholds as named constants, and `fn find(&ColumnProfile, &RowContext) -> Option<Suggestion>`. `RowContext` holds the other columns' values of the same rows, for "same as another column" (`RowContext::of_source`).
+  - `FileColumns::read(source)` reads every column of a file once (the values shared, not copied, between the columns' contexts); `check(column)` gives a `ColumnCheck { profile, suggestions }`. The GUI profiles a file with it.
   - `Finding`: what the rule found, as data (rare shapes and their cluster, a part kind, the other column and a pattern, spelling aliases, placeholder values); the GUI and the CLI turn it into text in their language.
   - `Suggestion { rule, finding, filter, rows, strength, examples, answer }`: `filter` is the `RowFilter` behind "see …"; `answer` is `Leave` or `Change`, pre-set by the rule (Leave for zero amounts and bracketed tails).
   - `Suggestions::for_column(profile, context)`: all rules, sorted by strength, at most `SHOWN` (6) shown, the rest counted.
@@ -1024,6 +1025,8 @@ Core change: `ReviewSession::start` takes the prepared steps. Steps with a patte
 - Keys: ← → views, K keep, Enter to layer 3, Esc clears the filter.
 - All texts in `language/english.rs` and `german.rs`; rule names and part kinds are translated like the existing status labels.
 - Profiles are computed in a background thread when a file opens, column by column in list order; the column list shows "…" until a column's profile is ready. A column goes to "To check" when it has at least one suggestion, otherwise to "Looks fine". This replaces the parts-per-value guess.
+
+**Built in phase 3.** `column_inspection.rs` holds `BackgroundChecks` (the thread and its channel; `FileChecks::receive_checks` takes what arrived each frame, `wait_for_checks` blocks for the practice file) and `ColumnInspection`, how the analyst looks at one column: the views and which were seen, the current `RowFilter` and its rows, the answers, "expect these shapes". `FileColumn` carries its inspection; `FileChecks::keep` stores `Keep { expected }` from it, and splitting passes its prepared steps to `start_session`. `column_page.rs` draws the value table, the views panel, the suggestions and the decision bar; `profile_view.rs` the eight views; `graphics.rs` the bar list, column chart, position strip and view dots; `LayerRail` sits in `widgets.rs`. The texts of layer 2 are a struct of their own (`ColumnCheckTexts` in `language/column_check.rs`, with `Template` for sentences whose word order differs between languages). Until the analyst picks a column, the screen moves on from a column whose profile turns out fine. Differences from the plan: the distribution chart is linear (single rows still show as a sliver), the rail's Values step is not clickable from layer 2 (the primary button leads there), and from the review only the Column step leads back. Measured on a generated 200,000-row file with five columns (release build): the file opens at once, the first column was ready after 2.5 seconds and all five within 15 seconds; scrolling the value table stays smooth because only visible rows are laid out. Still for phase 4: pre-selecting Ignore in layer 3 for a prepared ignore step, the "expect" check on take-over, and logging the answers.
 
 ### Phases (each one shippable)
 

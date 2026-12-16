@@ -1,5 +1,8 @@
+mod column_check;
 mod english;
 mod german;
+
+pub use column_check::{ColumnCheckTexts, Layer, Template};
 
 use splitter_core::{
     FieldStatus, Fix, Location, OnMultiple, Problem, ProblemKind, ProposalKind, StepKind,
@@ -103,13 +106,14 @@ impl Counted {
         } else {
             self.many
         };
-        format!("{count} {noun}")
+        format!("{} {noun}", texts().number(count))
     }
 }
 
 /// Everything the interface says, in one language.
 pub struct Texts {
     pub decimal_separator: char,
+    pub thousands_separator: char,
     pub language: &'static str,
     pub help_language: &'static str,
     pub unknown_language: &'static str,
@@ -156,7 +160,6 @@ pub struct Texts {
     pub column: &'static str,
     pub lowercase_column: &'static str,
     pub choose_column: &'static str,
-    pub filled: &'static str,
     pub key_column: &'static str,
     pub key_column_hint: &'static str,
     pub no_key_column: &'static str,
@@ -196,13 +199,7 @@ pub struct Texts {
     pub all_columns_checked: &'static str,
     pub all_columns_checked_hint: &'static str,
     pub choose_column_left: &'static str,
-    pub parts_per_value: &'static str,
-    pub parts_per_value_hint: &'static str,
-    pub split: &'static str,
-    pub continue_splitting: &'static str,
     pub split_hint: &'static str,
-    pub keep_as_it_is: &'static str,
-    pub keep_hint: &'static str,
     pub review_again: &'static str,
     pub review_again_hint: &'static str,
     pub reopen: &'static str,
@@ -372,7 +369,6 @@ pub struct Texts {
     pub csv_step: &'static str,
     pub choose_recipe: &'static str,
     pub unreadable: &'static str,
-    pub text_to_split: &'static str,
     pub open_recipe: &'static str,
     pub open_recipe_hint: &'static str,
     pub new_recipe_as: &'static str,
@@ -445,6 +441,7 @@ pub struct Texts {
     pub quit: &'static str,
     pub back_to_start: &'static str,
     pub problems: ProblemTexts,
+    pub column_check: ColumnCheckTexts,
 }
 
 /// The problems of the core in the interface's words: summaries by kind, advice by fix.
@@ -648,6 +645,22 @@ mod tests {
         assert_eq!(german::GERMAN.rows.of(1), "1 Zeile");
         assert_eq!(german::GERMAN.rows.of(0), "0 Zeilen");
         assert_eq!(english::ENGLISH.steps.of(2), "2 steps");
+    }
+
+    #[test]
+    fn numbers_are_grouped_by_thousands_in_the_language() {
+        assert_eq!(german::GERMAN.number(200_000), "200.000");
+        assert_eq!(english::ENGLISH.number(1_234_567), "1,234,567");
+        assert_eq!(german::GERMAN.number(999), "999");
+        assert_eq!(german::GERMAN.number(0), "0");
+    }
+
+    #[test]
+    fn a_template_takes_its_values_in_order() {
+        let template = Template("{} of {} rows ·");
+        assert_eq!(template.fill(&[&3, &"40"]), "3 of 40 rows ·");
+        assert_eq!(Template("no gap").fill(&[&1]), "no gap");
+        assert_eq!(Template("{} and {}").fill(&[&1]), "1 and ");
     }
 
     #[test]

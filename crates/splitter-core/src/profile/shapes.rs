@@ -73,13 +73,16 @@ impl ShapeTally {
         rare.into_iter().filter(move |_| is_reportable)
     }
 
-    /// The shapes that are not rare, written out, as kept columns expect them in the next files.
-    pub fn common_shapes(&self) -> Vec<String> {
+    /// The shapes that are not rare.
+    pub fn common(&self) -> impl Iterator<Item = &ShapeCount> {
         self.counts
             .iter()
             .filter(|count| self.share(count) >= Self::RARE_SHARE)
-            .map(|count| count.shape.display())
-            .collect()
+    }
+
+    /// The shapes that are not rare, written out, as kept columns expect them in the next files.
+    pub fn common_shapes(&self) -> Vec<String> {
+        self.common().map(|count| count.shape.display()).collect()
     }
 
     /// Whether shapes outside the expected ones stay as rare as a rare shape.

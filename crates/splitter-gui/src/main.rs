@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod column_inspection;
+mod column_page;
 mod crash;
 mod decision_bar;
 mod file_checks;
@@ -12,6 +14,7 @@ mod language;
 mod notices;
 mod opened_csv;
 mod pages;
+mod profile_view;
 mod proposal_view;
 mod review;
 mod settings;

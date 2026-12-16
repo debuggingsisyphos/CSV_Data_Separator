@@ -147,8 +147,9 @@ impl Practice {
     pub fn start() -> anyhow::Result<ReviewScreen> {
         let csv = Self::fresh_files()?;
         let mut file = FileChecks::new(OpenedCsv::open(&csv)?)?;
+        file.wait_for_checks();
         file.select_next();
-        let (session, recipe_path) = file.start_session()?;
+        let (session, recipe_path) = file.start_session(&[])?;
         Ok(ReviewScreen::new(session, file, recipe_path).practising())
     }
 

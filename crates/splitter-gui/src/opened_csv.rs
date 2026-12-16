@@ -1,9 +1,7 @@
 use crate::language::texts;
 use crate::widgets::VALUE_SEPARATOR;
 use splitter_core::project::Project;
-use splitter_core::{
-    ColumnSample, CsvSource, DialectOverrides, Problem, Recipe, SourceProfile, Workspace,
-};
+use splitter_core::{CsvSource, DialectOverrides, Problem, Recipe, SourceProfile, Workspace};
 use std::path::{Path, PathBuf};
 
 pub struct OpenedCsv {
@@ -46,22 +44,6 @@ impl OpenedCsv {
 
     pub fn gold_file(&self) -> Option<PathBuf> {
         Some(self.path.with_extension(Self::GOLD_EXTENSION)).filter(|path| path.is_file())
-    }
-
-    pub fn sample_values(&self, column: &str, count: usize) -> anyhow::Result<Vec<String>> {
-        let values = self.source.column_values(column)?;
-        Ok(ColumnSample::evenly_spaced(column, values, count)
-            .cells()
-            .to_vec())
-    }
-
-    pub fn filled_share(&self, column: &str) -> f64 {
-        self.profile
-            .columns
-            .iter()
-            .find(|profile| profile.name == column)
-            .map(|profile| self.profile.filled_share(profile))
-            .unwrap_or_default()
     }
 
     pub fn create_project(&mut self, folder: &Path) -> anyhow::Result<()> {

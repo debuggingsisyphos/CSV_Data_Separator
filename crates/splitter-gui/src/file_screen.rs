@@ -1,24 +1,21 @@
 use crate::app::Transition;
+use crate::column_page::{ColumnDecision, ColumnPage};
 use crate::file_checks::{ColumnState, FileChecks, FileColumn};
 use crate::file_dialog::FileChoice;
-use crate::graphics::{Mark, ShareBar, ShareRing};
-use crate::language::{Texts, texts};
+use crate::graphics::{Mark, ShareBar};
+use crate::language::{Layer, texts};
 use crate::notices::{Offer, Remedy, StatusLine};
 use crate::opened_csv::{OpenedCsv, RecipeStatus};
 use crate::pages::FileOutputPage;
 use crate::review::{FinishedReview, Leave, ReviewScreen};
-use crate::widgets::{file_name, path_label, primary_button};
+use crate::widgets::{LayerRail, file_name, path_label, primary_button};
 use eframe::egui::{
     Align, Button, CentralPanel, CollapsingHeader, ComboBox, Grid, Key, Layout, Modifiers, Panel,
     RichText, ScrollArea, Ui,
 };
 use splitter_core::{CsvFolder, DialectOverrides, Fix, TextEncoding};
 use std::path::Path;
-
-struct ColumnSamples {
-    column: String,
-    values: Vec<String>,
-}
+use std::time::Duration;
 
 enum Action {
     Select(String),
@@ -32,22 +29,24 @@ enum Action {
     NextFile,
 }
 
-/// One file's columns as a to-do list: keep the ones that are fine, split the ones that are not.
+/// One file's columns as a to-do list: each is judged from its profile and the suggestions, then
+/// left as it is or split.
 pub struct FileScreen {
     checks: FileChecks,
-    samples: Option<ColumnSamples>,
     output: Option<FileOutputPage>,
     status: StatusLine,
 }
 
 impl FileScreen {
-    const LIST_WIDTH: f32 = 340.0;
+    const LIST_WIDTH: f32 = 250.0;
+    const VALUES_WIDTH: f32 = 380.0;
     const SECTION_SPACING: f32 = 12.0;
-    const SAMPLE_VALUES_SHOWN: usize = 12;
+    const SUGGESTIONS_SHARE_OF_HEIGHT: f32 = 0.34;
+    const READING_REPAINT: Duration = Duration::from_millis(100);
     const RECIPE_LIST_WIDTH: f32 = 360.0;
     const FORM_SPACING: [f32; 2] = [16.0, 10.0];
-    const KEEP_KEY: Key = Key::K;
-    const SPLIT_KEY: Key = Key::Enter;
+    const KEEP_KEY: Key = ColumnPage::KEEP_KEY;
+    const SPLIT_KEY: Key = ColumnPage::SPLIT_KEY;
     const ACCEPT_KEY: Key = Key::Enter;
     const BREADCRUMB_SEPARATOR: &'static str = "›";
 
@@ -55,7 +54,6 @@ impl FileScreen {
         checks.select_next();
         Self {
             checks,
-            samples: None,
             output: None,
             status: StatusLine::default(),
         }
@@ -102,7 +100,7 @@ impl FileScreen {
         let recorded = checks.reviewed(&finished.column, &finished.recipe_path, done);
         let mut screen = Self::new(checks);
         if !done {
-            screen.checks.select(&finished.column);
+            screen.checks.choose(&finished.column);
         }
         if let Some(summary) = screen.status.report(finished.summary) {
             screen.status.info(summary);
@@ -113,7 +111,13 @@ impl FileScreen {
 
     /// Starts the review of the selected column.
     pub fn split(mut self: Box<Self>) -> Result<ReviewScreen, Box<Self>> {
-        let started = self.checks.start_session();
+        let prepared = self
+            .checks
+            .selected()
+            .and_then(|column| column.inspection.as_ref())
+            .map(|inspection| inspection.prepared_steps())
+            .unwrap_or_default();
+        let started = self.checks.start_session(&prepared);
         match self.status.report(started) {
             Some((session, recipe_path)) => {
                 Ok(ReviewScreen::new(session, self.checks, recipe_path))
@@ -125,9 +129,15 @@ impl FileScreen {
     /// Shows the file, as part of a folder when one is given.
     pub fn show(&mut self, ui: &mut Ui, folder: Option<&CsvFolder>) -> Option<Transition> {
         let in_folder = folder.is_some();
-        let transition = Panel::top("file_header")
+        if self.checks.receive_checks() {
+            ui.ctx().request_repaint_after(Self::READING_REPAINT);
+        }
+        let mut transition = Panel::top("file_header")
             .show(ui, |ui| self.header(ui, folder))
             .inner;
+        if let Some(Layer::File) = self.layer_rail().show(ui) {
+            transition = transition.or(Some(Transition::CloseFile));
+        }
         let mut action = Panel::left("columns")
             .resizable(true)
             .default_size(Self::LIST_WIDTH)
@@ -137,25 +147,42 @@ impl FileScreen {
                     .inner
             })
             .inner;
-        self.refresh_samples();
-        action = action.or(CentralPanel::default()
-            .show(ui, |ui| match &mut self.output {
-                Some(output) => output
-                    .show(ui, &self.checks.opened)
-                    .then_some(Action::ShowColumns),
-                None => self.column_details(ui, in_folder),
-            })
-            .inner);
+        action = action.or(match &mut self.output {
+            Some(output) => CentralPanel::default()
+                .show(ui, |ui| output.show(ui, &self.checks.opened))
+                .inner
+                .then_some(Action::ShowColumns),
+            None => self.column_area(ui, in_folder),
+        });
         action = action.or(self.shortcut(ui));
         let acted = action.and_then(|action| self.act(action, in_folder));
         transition.or(acted)
+    }
+
+    fn layer_rail(&self) -> LayerRail {
+        let says = &texts().column_check;
+        let selected = self.checks.selected();
+        let column = selected.map_or(says.choose_a_column.to_string(), |column| {
+            column.name.clone()
+        });
+        let changes = selected
+            .and_then(|column| column.inspection.as_ref())
+            .map_or(0, |inspection| inspection.changes());
+        let values = match changes {
+            0 => says.nothing_to_change.to_string(),
+            _ => says.changes_ready.of(changes),
+        };
+        LayerRail::at(Layer::Column)
+            .detail(Layer::File, file_name(&self.checks.opened.path))
+            .detail(Layer::Column, column)
+            .detail(Layer::Values, values)
     }
 
     fn act(&mut self, action: Action, in_folder: bool) -> Option<Transition> {
         self.output = None;
         let outcome = match action {
             Action::Select(column) => {
-                self.checks.select(&column);
+                self.checks.choose(&column);
                 Ok(())
             }
             Action::Keep(column) => self.checks.keep(&column).map(|()| {
@@ -198,58 +225,24 @@ impl FileScreen {
         let mut transition = None;
         let mut created = None;
         ui.horizontal(|ui| {
-            if let Some(folder) = folder {
-                let crumb = format!(
-                    "{} ({}/{})",
-                    folder.name(),
-                    folder.accepted(),
-                    texts().counted_files.of(folder.files.len())
-                );
-                if ui.link(crumb).clicked() {
-                    transition = Some(Transition::CloseFile);
-                }
-                ui.weak(Self::BREADCRUMB_SEPARATOR);
-            }
-            let opened = &mut self.checks.opened;
-            ui.heading(file_name(&opened.path))
-                .on_hover_text(opened.path.display().to_string());
-            ui.weak(opened.describe());
-            ui.separator();
-            match opened.workspace.project() {
-                Some(project) => {
-                    ui.label(format!("{} {}", texts().project, project.config().name))
-                        .on_hover_text(project.root().display().to_string());
-                }
-                None => {
-                    ui.weak(texts().checks_not_saved)
-                        .on_hover_text(texts().no_project_hint);
-                    let folder = FileChoice::Folder
-                        .button(texts().create_project)
-                        .hint(texts().create_project_hint)
-                        .show(ui, &opened.directory());
-                    created = folder
-                        .and_then(|folder| self.status.report(folder))
-                        .map(|folder| opened.create_project(&folder));
-                }
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let close = if folder.is_some() {
-                    texts().back_to_folder
-                } else {
-                    texts().close_file
-                };
-                if ui.button(close).clicked() {
-                    transition = Some(Transition::CloseFile);
-                }
-                let other = FileChoice::OpenCsv
-                    .button(texts().other_file)
-                    .hint(texts().other_file_hint)
-                    .show(ui, &self.checks.opened.path);
-                let opened_other = other
-                    .and_then(|other| self.status.report(other))
-                    .and_then(|path| self.status.report(Self::open(&path)))
-                    .map(|screen| Transition::OpenFile(Box::new(screen)));
-                transition = transition.take().or(opened_other);
+                transition = self.file_buttons(ui, folder.is_some());
+                let identity = Layout::left_to_right(Align::Center).with_main_wrap(true);
+                ui.with_layout(identity, |ui| {
+                    if let Some(folder) = folder {
+                        let crumb = format!(
+                            "{} ({}/{})",
+                            folder.name(),
+                            folder.accepted(),
+                            texts().counted_files.of(folder.files.len())
+                        );
+                        if ui.link(crumb).clicked() {
+                            transition = Some(Transition::CloseFile);
+                        }
+                        ui.weak(Self::BREADCRUMB_SEPARATOR);
+                    }
+                    created = self.identity(ui);
+                });
             });
         });
         if let Some(created) = created
@@ -267,6 +260,51 @@ impl FileScreen {
                 .map(|screen| Transition::OpenFile(Box::new(screen)));
         }
         transition
+    }
+
+    fn file_buttons(&mut self, ui: &mut Ui, in_folder: bool) -> Option<Transition> {
+        let close = if in_folder {
+            texts().back_to_folder
+        } else {
+            texts().close_file
+        };
+        let closed = ui.button(close).clicked().then_some(Transition::CloseFile);
+        let other = FileChoice::OpenCsv
+            .button(texts().other_file)
+            .hint(texts().other_file_hint)
+            .show(ui, &self.checks.opened.path);
+        let opened_other = other
+            .and_then(|other| self.status.report(other))
+            .and_then(|path| self.status.report(Self::open(&path)))
+            .map(|screen| Transition::OpenFile(Box::new(screen)));
+        closed.or(opened_other)
+    }
+
+    /// The file's name, how it was read and its project; returns a project created here.
+    fn identity(&mut self, ui: &mut Ui) -> Option<anyhow::Result<()>> {
+        let opened = &mut self.checks.opened;
+        ui.heading(file_name(&opened.path))
+            .on_hover_text(opened.path.display().to_string());
+        ui.weak(opened.describe());
+        ui.separator();
+        match opened.workspace.project() {
+            Some(project) => {
+                ui.label(format!("{} {}", texts().project, project.config().name))
+                    .on_hover_text(project.root().display().to_string());
+                None
+            }
+            None => {
+                ui.weak(texts().checks_not_saved)
+                    .on_hover_text(texts().no_project_hint);
+                let folder = FileChoice::Folder
+                    .button(texts().create_project)
+                    .hint(texts().create_project_hint)
+                    .show(ui, &opened.directory());
+                folder
+                    .and_then(|folder| self.status.report(folder))
+                    .map(|folder| opened.create_project(&folder))
+            }
+        }
     }
 
     fn column_list(&self, ui: &mut Ui) -> Option<Action> {
@@ -348,63 +386,133 @@ impl FileScreen {
             let clicked = ui
                 .selectable_label(is_selected, RichText::new(&column.name).strong())
                 .clicked();
-            let note = match column.recipe_name() {
-                Some(recipe) if state == ColumnState::Split => {
-                    format!("{} {}", texts().split_with, file_stem(recipe))
-                }
-                _ => state.label().to_string(),
-            };
-            ui.weak(note);
+            Self::column_note(ui, column, state);
             (clicked && !is_selected).then(|| Action::Select(column.name.clone()))
         })
         .inner
     }
 
-    fn column_details(&mut self, ui: &mut Ui, in_folder: bool) -> Option<Action> {
-        let Some(column) = self.checks.selected() else {
-            ui.add_space(Self::SECTION_SPACING);
-            if !self.checks.is_finished() {
-                ui.weak(texts().choose_column_left);
-                return None;
+    fn column_note(ui: &mut Ui, column: &FileColumn, state: ColumnState) {
+        let says = &texts().column_check;
+        let suggestions = column
+            .inspection
+            .as_ref()
+            .map_or(0, |inspection| inspection.suggestions().all().len());
+        match column.recipe_name() {
+            Some(recipe) if state == ColumnState::Split => {
+                ui.weak(format!("{} {}", texts().split_with, file_stem(recipe)));
             }
-            return self.acceptance(ui, in_folder);
+            _ if state == ColumnState::ToCheck && column.is_being_read() => {
+                ui.weak(says.reading).on_hover_text(says.reading_hint);
+            }
+            _ if state == ColumnState::ToCheck => {
+                let note = says.suggestions.of(suggestions);
+                ui.label(RichText::new(note).color(ui.visuals().warn_fg_color));
+            }
+            _ => {
+                ui.weak(state.label());
+            }
+        }
+    }
+
+    /// The selected column: its values and profile views, the suggestions and the decision; or,
+    /// with every column done, the acceptance of the file.
+    fn column_area(&mut self, ui: &mut Ui, in_folder: bool) -> Option<Action> {
+        let Some(column) = self.checks.selected() else {
+            return CentralPanel::default()
+                .show(ui, |ui| {
+                    ui.add_space(Self::SECTION_SPACING);
+                    if self.checks.is_finished() {
+                        self.acceptance(ui, in_folder)
+                    } else {
+                        ui.weak(texts().choose_column_left);
+                        None
+                    }
+                })
+                .inner;
         };
         let name = column.name.clone();
         let state = column.state();
-        ui.add_space(Self::SECTION_SPACING);
-        ui.horizontal(|ui| {
-            ui.heading(RichText::new(&name).strong());
-            ui.weak(state.label());
+        let action = Panel::bottom("column_decision")
+            .show(ui, |ui| self.decision_area(ui, &name, state))
+            .inner;
+        Panel::top("column_header").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading(RichText::new(&name).strong());
+                ui.weak(state.label());
+                if let Some(inspection) = self
+                    .checks
+                    .selected()
+                    .and_then(|column| column.inspection.as_ref())
+                {
+                    ui.separator();
+                    ColumnPage::summary(ui, inspection);
+                }
+            });
         });
-        ui.horizontal(|ui| {
-            ShareRing::labelled(ui, column.filled, texts().filled);
-            ui.separator();
-            ui.label(format!(
-                "{} {}",
-                texts().decimal(column.parts_per_value, Texts::ONE_PLACE),
-                texts().parts_per_value
-            ))
-            .on_hover_text(texts().parts_per_value_hint);
-        });
-        ui.add_space(Self::SECTION_SPACING);
-        if let Some(samples) = &self.samples {
-            for value in &samples.values {
-                ui.monospace(value);
+        match self.checks.selected_inspection_mut() {
+            Some(inspection) => {
+                Panel::left("column_values")
+                    .resizable(true)
+                    .default_size(Self::VALUES_WIDTH)
+                    .show(ui, |ui| ColumnPage { inspection }.values(ui));
+                let inspection = self.checks.selected_inspection_mut()?;
+                CentralPanel::default().show(ui, |ui| ColumnPage { inspection }.views(ui));
+            }
+            None => {
+                CentralPanel::default().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.weak(texts().column_check.reading_column);
+                    });
+                });
             }
         }
-        ui.add_space(Self::SECTION_SPACING);
-        match state {
-            ColumnState::Kept => Self::settled_actions(ui, &name, texts().kept_as_it_is, false),
+        action
+    }
+
+    fn decision_area(&mut self, ui: &mut Ui, name: &str, state: ColumnState) -> Option<Action> {
+        ui.add_space(Self::SECTION_SPACING / 2.0);
+        let action = match state {
+            ColumnState::Kept => Self::settled_actions(ui, name, texts().kept_as_it_is, false),
             ColumnState::Split => {
-                let recipe = column.recipe_name().map(file_stem).unwrap_or_default();
+                let recipe = self
+                    .checks
+                    .selected()
+                    .and_then(FileColumn::recipe_name)
+                    .map(file_stem)
+                    .unwrap_or_default();
                 let text = format!("{} {recipe}.", texts().split_with);
-                Self::settled_actions(ui, &name, &text, true)
+                Self::settled_actions(ui, name, &text, true)
             }
             _ => {
-                self.recipe_rows(ui);
-                self.decision_buttons(ui, &name, state)
+                let most = ui.ctx().content_rect().height() * Self::SUGGESTIONS_SHARE_OF_HEIGHT;
+                let with_suggestions = self
+                    .checks
+                    .selected_inspection_mut()
+                    .filter(|inspection| !inspection.suggestions().is_empty());
+                if let Some(inspection) = with_suggestions {
+                    ScrollArea::vertical()
+                        .id_salt("suggestions")
+                        .max_height(most)
+                        .show(ui, |ui| ColumnPage { inspection }.suggestions(ui));
+                    ui.separator();
+                }
+                let can_split = self.checks.can_split();
+                let decision =
+                    ColumnPage::decision(ui, self.checks.selected_inspection_mut(), can_split);
+                CollapsingHeader::new(texts().column_check.recipe_settings)
+                    .id_salt("recipe_settings")
+                    .default_open(false)
+                    .show(ui, |ui| self.recipe_rows(ui));
+                decision.map(|decision| match decision {
+                    ColumnDecision::Keep => Action::Keep(name.to_string()),
+                    ColumnDecision::Split => Action::Split,
+                })
             }
-        }
+        };
+        ui.add_space(Self::SECTION_SPACING / 2.0);
+        action
     }
 
     fn acceptance(&self, ui: &mut Ui, in_folder: bool) -> Option<Action> {
@@ -461,45 +569,6 @@ impl FileScreen {
                 Some(Action::Split)
             } else {
                 reopen.then(|| Action::Reopen(column.to_string()))
-            }
-        })
-        .inner
-    }
-
-    fn decision_buttons(&self, ui: &mut Ui, column: &str, state: ColumnState) -> Option<Action> {
-        let split_label = if state == ColumnState::InProgress {
-            texts().continue_splitting
-        } else {
-            texts().split
-        };
-        let splitting_suggested = state != ColumnState::LooksFine;
-        ui.add_space(Self::SECTION_SPACING);
-        ui.horizontal(|ui| {
-            let split = if splitting_suggested {
-                primary_button(ui, split_label)
-            } else {
-                Button::new(split_label)
-            };
-            let keep = if splitting_suggested {
-                Button::new(texts().keep_as_it_is)
-            } else {
-                primary_button(ui, texts().keep_as_it_is)
-            };
-            let split = ui
-                .add_enabled(
-                    self.checks.can_split(),
-                    split.shortcut_text(Self::SPLIT_KEY.name()),
-                )
-                .on_hover_text(texts().split_hint)
-                .clicked();
-            let keep = ui
-                .add(keep.shortcut_text(Self::KEEP_KEY.name()))
-                .on_hover_text(texts().keep_hint)
-                .clicked();
-            if split {
-                Some(Action::Split)
-            } else {
-                keep.then(|| Action::Keep(column.to_string()))
             }
         })
         .inner
@@ -589,7 +658,7 @@ impl FileScreen {
         ui.end_row();
     }
 
-    fn shortcut(&self, ui: &mut Ui) -> Option<Action> {
+    fn shortcut(&mut self, ui: &mut Ui) -> Option<Action> {
         if self.output.is_some() || ui.ctx().egui_wants_keyboard_input() {
             return None;
         }
@@ -602,6 +671,10 @@ impl FileScreen {
         if column.state().is_settled() {
             return None;
         }
+        let name = column.name.clone();
+        if let Some(inspection) = self.checks.selected_inspection_mut() {
+            ColumnPage::navigate(ui, inspection);
+        }
         let (keep, split) = ui.input_mut(|input| {
             (
                 input.consume_key(Modifiers::NONE, Self::KEEP_KEY),
@@ -609,32 +682,10 @@ impl FileScreen {
             )
         });
         if keep {
-            Some(Action::Keep(column.name.clone()))
+            Some(Action::Keep(name))
         } else {
             (split && self.checks.can_split()).then_some(Action::Split)
         }
-    }
-
-    fn refresh_samples(&mut self) {
-        let Some(column) = self.checks.selected().map(|column| column.name.clone()) else {
-            self.samples = None;
-            return;
-        };
-        if self
-            .samples
-            .as_ref()
-            .is_some_and(|samples| samples.column == column)
-        {
-            return;
-        }
-        let values = self
-            .checks
-            .opened
-            .sample_values(&column, Self::SAMPLE_VALUES_SHOWN);
-        self.samples = self
-            .status
-            .report(values)
-            .map(|values| ColumnSamples { column, values });
     }
 }
 

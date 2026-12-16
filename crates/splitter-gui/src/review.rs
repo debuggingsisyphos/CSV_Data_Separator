@@ -2,13 +2,13 @@ use crate::app::Transition;
 use crate::decision_bar::DecisionBar;
 use crate::file_checks::FileChecks;
 use crate::file_dialog::FileChoice;
-use crate::language::texts;
+use crate::language::{Layer, texts};
 use crate::notices::{InlineError, Offer, Remedy, StatusLine, Toast};
 use crate::pages::{ApplyPage, ManualRuleDialog, TestPage};
 use crate::proposal_view::{ProposalEditor, ProposalSummary};
 use crate::todo_list::TodoList;
 use crate::tutorial::{Moment, Tutorial, TutorialAction};
-use crate::widgets::{PreviewTable, path_label, primary_button};
+use crate::widgets::{LayerRail, PreviewTable, file_name, path_label, primary_button};
 use eframe::egui::{
     Align, Button, CentralPanel, Context, Key, Layout, Modifiers, Panel, RichText, Ui,
 };
@@ -242,6 +242,7 @@ impl ReviewScreen {
             .show(ui, |ui| self.header(ui))
             .inner;
         self.practice_strip(ui);
+        self.layer_rail(ui);
         match self.tab {
             Tab::Review => command = command.or(self.review_tab(ui)),
             Tab::Test => {
@@ -267,6 +268,20 @@ impl ReviewScreen {
             self.observe(&Moment::StepOpened);
         }
         self.leave.map(Transition::Leave)
+    }
+
+    fn layer_rail(&mut self, ui: &mut Ui) {
+        let rail = LayerRail::at(Layer::Values)
+            .detail(Layer::File, file_name(&self.file.opened.path))
+            .detail(Layer::Column, self.session.recipe().input.column.clone())
+            .detail(
+                Layer::Values,
+                texts().steps.of(self.session.recipe().steps.len()),
+            );
+        let passed = rail.show(ui);
+        if passed.is_some() && self.tutorial.is_none() {
+            self.leave_saved(Leave::BackToColumns);
+        }
     }
 
     fn practice_strip(&mut self, ui: &mut Ui) {

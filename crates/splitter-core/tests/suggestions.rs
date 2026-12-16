@@ -7,6 +7,7 @@ use splitter_core::{
     SessionInput, Suggestion, Suggestions, TextEncoding,
 };
 use splitter_core::{Candidate, ContentHash, CsvDialect, ProposalKind, RuleDefinition};
+use splitter_core::{CsvSource, DialectOverrides, FileColumns};
 use std::path::Path;
 use support::generated::{Generated, ROWS, Seeded};
 
@@ -330,4 +331,35 @@ fn confirmed_spellings_join_category_proposals_that_have_the_usual_value() {
     let without_usual = prepared.with_aliases(category(&["Rahmen"]));
     assert_eq!(with_usual.rule.aliases["Gehause"], "Gehäuse");
     assert!(without_usual.rule.aliases.is_empty());
+}
+
+#[test]
+fn a_file_read_once_checks_each_column_against_the_others() {
+    let (descriptions, ids) = descriptions_with_ids(3);
+    let mut text = String::from("Nummer;Bezeichnung\n");
+    for (id, description) in ids.iter().zip(&descriptions) {
+        text.push_str(&format!("{id};{description}\n"));
+    }
+    let source = CsvSource::from_bytes(
+        "teile.csv",
+        text.as_bytes(),
+        DELIMITER as u8,
+        DialectOverrides::default(),
+    )
+    .expect("valid csv");
+    let columns = FileColumns::read(&source).expect("readable");
+    assert_eq!(
+        columns.names().collect::<Vec<_>>(),
+        ["Nummer", "Bezeichnung"]
+    );
+    let check = columns.check("Bezeichnung").expect("a column of the file");
+    assert_eq!(check.profile.rows(), ROWS);
+    let rules: Vec<Rule> = check
+        .suggestions
+        .all()
+        .iter()
+        .map(|found| found.rule)
+        .collect();
+    assert!(rules.contains(&Rule::SameAsOtherColumn));
+    assert!(columns.check("Gewicht").is_none());
 }

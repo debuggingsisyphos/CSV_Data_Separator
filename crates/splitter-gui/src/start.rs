@@ -86,7 +86,7 @@ impl StartScreen {
         if let Some(column) = &options.column {
             let known = checks.opened.source.column_index(column);
             self.status.report(known)?;
-            checks.select(column);
+            checks.choose(column);
         }
         if let Some(recipe) = options.recipe_path(&checks.opened.workspace) {
             checks.choose_recipe(recipe);

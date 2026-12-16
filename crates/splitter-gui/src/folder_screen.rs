@@ -2,9 +2,9 @@ use crate::app::Transition;
 use crate::file_dialog::FileChoice;
 use crate::file_screen::FileScreen;
 use crate::graphics::{Mark, ShareBar};
-use crate::language::texts;
+use crate::language::{Layer, texts};
 use crate::notices::StatusLine;
-use crate::widgets::{path_label, primary_button};
+use crate::widgets::{LayerRail, file_name, path_label, primary_button};
 use eframe::egui::{
     Align, Button, CentralPanel, Grid, Key, Layout, Modifiers, Panel, RichText, ScrollArea, Ui,
 };
@@ -111,6 +111,13 @@ impl FolderScreen {
         let mut transition = Panel::top("folder_header")
             .show(ui, |ui| self.header(ui))
             .inner;
+        let file = self
+            .selected
+            .as_deref()
+            .map_or(texts().column_check.choose_a_file.to_string(), file_name);
+        LayerRail::at(Layer::File)
+            .detail(Layer::File, file)
+            .show(ui);
         let mut action = Panel::left("folder_files")
             .resizable(true)
             .default_size(Self::LIST_WIDTH)
