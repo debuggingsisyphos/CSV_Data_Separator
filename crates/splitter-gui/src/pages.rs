@@ -1,12 +1,11 @@
 use crate::file_checks::FileChecks;
+use crate::file_dialog::FileChoice;
 use crate::graphics::{ShareBar, ShareRing};
 use crate::language::texts;
 use crate::opened_csv::OpenedCsv;
 use crate::proposal_view::PatternCheck;
 use crate::review::Command;
-use crate::widgets::{
-    FileChoice, InlineError, StatusLine, VALUE_SEPARATOR, path_label, primary_button,
-};
+use crate::widgets::{InlineError, StatusLine, VALUE_SEPARATOR, path_label, primary_button};
 use eframe::egui::{
     Button, ComboBox, Context, DragValue, Grid, RichText, ScrollArea, TextEdit, TextStyle, Ui,
     Window,
@@ -156,7 +155,8 @@ impl ApplyPage {
         });
         Grid::new("apply_form").num_columns(2).show(ui, |ui| {
             ui.label(texts().output_file);
-            FileChoice::SaveCsv.field(ui, &mut self.output);
+            let chosen = FileChoice::SaveCsv.field(ui, &mut self.output);
+            self.status.report(chosen);
             ui.end_row();
         });
         ui.checkbox(&mut self.status_column, texts().status_column)
@@ -352,7 +352,8 @@ impl TestPage {
     fn contents(&mut self, ui: &mut Ui, workspace: &Workspace, recipe: &Recipe) {
         Grid::new("test_form").num_columns(2).show(ui, |ui| {
             ui.label(texts().gold_file);
-            FileChoice::OpenCsv.field(ui, &mut self.gold);
+            let chosen = FileChoice::OpenCsv.field(ui, &mut self.gold);
+            self.status.report(chosen);
             ui.end_row();
             ui.label(texts().min_row_accuracy);
             ui.add(

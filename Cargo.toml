@@ -26,6 +26,7 @@ clap = { version = "4.5", features = ["derive"] }
 console = "0.16"
 tempfile = "3.20"
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "wayland", "x11", "clipboard"] }
+log = "0.4"
 rfd = "0.18"
 sys-locale = "0.3"
 

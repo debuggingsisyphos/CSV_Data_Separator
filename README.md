@@ -182,6 +182,9 @@ window); its columns then appear as a to-do list.
 - From the command line, `splitter-gui delivery.csv` opens the file, and naming a column or recipe starts
   its review right away: `splitter-gui delivery.csv --column Bezeichnung` (also `--recipe FILE` or
   `--name NAME`).
+- The **Browse…** and folder buttons open your system's file dialog. On Linux that needs the desktop's
+  file chooser (`xdg-desktop-portal`) or `zenity`; without either, splitter says so, and you can type or
+  paste a file or folder path into the start card's field and press Enter.
 - The interface starts in the computer's language when it has it, else in English. **Language** on the
   start card switches it and keeps the choice in `settings.toml` in your settings folder
   (`%APPDATA%\splitter`, `~/Library/Application Support/splitter`, `~/.config/splitter`);

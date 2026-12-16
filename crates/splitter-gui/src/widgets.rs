@@ -2,11 +2,11 @@ use crate::language::{self, texts};
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
     Align2, Area, Button, Context, Frame, Grid, Id, Key, Order, Response, RichText, ScrollArea,
-    Stroke, TextEdit, TextFormat, TextStyle, Ui, Vec2,
+    Stroke, TextFormat, TextStyle, Ui, Vec2,
 };
 use splitter_core::{FieldStatus, PatternStats, Preview, PreviewRow, Span, ValueCount};
 use std::fmt::Display;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 const ELLIPSIS: char = '…';
@@ -131,69 +131,6 @@ pub fn path_label(ui: &mut Ui, path: &Path) -> Response {
 
 pub fn entered(response: &Response, ui: &Ui) -> bool {
     response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter))
-}
-
-#[derive(Clone, Copy)]
-pub enum FileChoice {
-    OpenCsv,
-    SaveCsv,
-    OpenRecipe,
-    SaveRecipe,
-}
-
-impl FileChoice {
-    const CSV_EXTENSIONS: [&'static str; 3] = ["csv", "tsv", "txt"];
-    const RECIPE_EXTENSIONS: [&'static str; 1] = ["toml"];
-    const FIELD_WIDTH: f32 = 520.0;
-
-    pub fn field(self, ui: &mut Ui, path: &mut String) -> bool {
-        ui.horizontal(|ui| {
-            let edit = ui.add(TextEdit::singleline(path).desired_width(Self::FIELD_WIDTH));
-            let browsed = ui.button(texts().browse).clicked() && self.ask(path);
-            entered(&edit, ui) || browsed
-        })
-        .inner
-    }
-
-    fn ask(self, path: &mut String) -> bool {
-        self.pick(Path::new(path.as_str())).is_some_and(|chosen| {
-            *path = chosen.display().to_string();
-            true
-        })
-    }
-
-    pub fn pick(self, current: &Path) -> Option<PathBuf> {
-        let mut dialog = rfd::FileDialog::new();
-        let directory = if current.is_dir() {
-            Some(current)
-        } else {
-            current.parent().filter(|directory| directory.is_dir())
-        };
-        if let Some(directory) = directory {
-            dialog = dialog.set_directory(directory);
-        }
-        if let Some(name) = current.file_name().filter(|_| !current.is_dir()) {
-            dialog = dialog.set_file_name(name.to_string_lossy());
-        }
-        match self {
-            Self::OpenCsv => dialog
-                .add_filter(texts().csv_files, &Self::CSV_EXTENSIONS)
-                .pick_file(),
-            Self::SaveCsv => dialog
-                .add_filter(texts().csv_files, &Self::CSV_EXTENSIONS)
-                .save_file(),
-            Self::OpenRecipe => dialog
-                .add_filter(texts().recipe_files, &Self::RECIPE_EXTENSIONS)
-                .pick_file(),
-            Self::SaveRecipe => dialog
-                .add_filter(texts().recipe_files, &Self::RECIPE_EXTENSIONS)
-                .save_file(),
-        }
-    }
-
-    pub fn pick_folder(start: &Path) -> Option<PathBuf> {
-        rfd::FileDialog::new().set_directory(start).pick_folder()
-    }
 }
 
 enum Notice {

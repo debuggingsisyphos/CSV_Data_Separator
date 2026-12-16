@@ -744,6 +744,7 @@ Decisions made while implementing, where the code deviates from or refines the s
 - Widgets turn clicks into a `Command`; the screen executes it on the session, saves the recipe when the number of decisions changed and rebuilds a cached `SessionView` (editor buffers, vocabulary, preview, leftover statistics), so nothing expensive runs per frame. A changed regex is measured only when its text changes.
 - Languages: `Texts` (module `language`) holds every text of the interface as a field, one constant per language (`ENGLISH` in `language/english.rs`), and formats decimals with the language's separator. `Language` names the languages (`ALL`, ISO code, own name), reads locale spellings (`de`, `de-DE`, `de_DE.UTF-8`) and keeps the current one in a global, so any widget asks `texts()` without passing it around. Names that are the same in every language (window title, program name) are plain constants there. The start order is: `--language`, the settings file, the computer's language (`sys-locale`), English. `Settings` reads and writes `settings.toml` in the user's settings folder; a missing or broken file means the defaults. The command-line help is shown in the language chosen before `--language` is read. `Counted` holds a noun's singular and plural. The review screen's header has two rows (file, column, recipe and the leave buttons; then the tabs with Undo and Manual rule), and the practice bar wraps its instruction, so longer German texts fit at the minimum window width.
 - Typo tolerance: `Speller` (module `spelling`) holds the vocabulary word by word, folded (lower case, umlauts written out), and finds misspelled values in the text the exact pattern and `unless` left; limits come from `EditLimit`, the distance is a bounded optimal-string-alignment distance with an early exit. `CompiledRule::find` adds its matches with `corrected = true`; `FoundValue` carries that flag to `FieldOutcome`. `FieldStatus::is_worth_a_look` decides what the status column and the report's examples name. `MatchTable::corrections` counts misspellings in the sample; the draft lists them (`CorrectionEntry`), keeps unticked ones in `not_typo` and turns the ticked ones into `aliases` in `finished_step`.
+- File dialogs: `FileChoice` (module `file_dialog`) names what is chosen; `FileChoice::field` is a path field with Browse…, `FileChoice::button(label).hint(…).show(ui, start)` a button. An `OpenDialog` lives in egui's memory under the button's id while the dialog runs on its own thread (on macOS on the main thread); the thread hands over the outcome and wakes the window with `request_repaint`, and the button stays disabled meanwhile. `DialogFailures` is the process's `log` logger, listening to the dialog library only; its per-thread record tells a missing dialog (`DialogUnavailable`, reported in the status line) from Cancel.
 - Work runs on the UI thread; with the measured times (under 1 s for 100 000 rows) a background thread would add more complexity than it saves.
 - The crate needs Rust 1.95 (eframe 0.38); core and CLI keep their lower minimum.
 
@@ -840,7 +841,7 @@ Status: phases 1 to 3 are built (see 14).
 
 ## 17. Plan: file dialogs and error messages
 
-Status: planned, not built.
+Status: phase 1 is built (see 14); phases 2 to 4 are planned.
 
 ### The idea
 
@@ -851,7 +852,7 @@ Every message that something went wrong answers three questions, the way Rust's 
 **Today.** Browse…, Open folder…, Other file…, Other folder…, Create project… and the recipe's Open… / New as… open the system's dialog (`rfd`). On Linux it asks the desktop portal, then `zenity`; when neither is there it returns nothing, exactly like Cancel, so the button seems dead. While a dialog is open the window does not draw, and some desktops call it "not responding".
 
 **Goal.**
-- **Cancel and failure are told apart.** The dialog library logs why it could not show a dialog; a small logger catches that per thread. A dialog that returns nothing after such a log is a failure, reported with its fix (install `xdg-desktop-portal` or `zenity`, or type the path) and the library's reason in the details.
+- **Cancel and failure are told apart.** The dialog library logs why it could not show a dialog; a small logger catches that per thread. It warns when it moves on to another way (portal → zenity), so only an error after its last warning counts: a dialog that returns nothing after such an error is a failure, reported with its fix (install `xdg-desktop-portal` or `zenity`, or type the path) and the library's reason in the details.
 - **The window keeps drawing.** The dialog runs on its own thread (on macOS on the main thread, which the system requires); its button is disabled and shows that a dialog is open until it returns.
 - **Typing a path always works**, also for folders: Enter in the start card's field opens a folder like a file.
 - One widget for all of them (`FileChoice`: what is chosen, the button, the field), so every dialog behaves the same.
@@ -893,7 +894,7 @@ error[output_locked]: the output file is open in another program
 
 ### Phases (each one shippable)
 
-1. **File dialogs.** Cancel versus failure, the failure with its fix, dialogs off the UI thread, folders typed into the start card. Size: small.
+1. **Done: file dialogs.** Cancel versus failure, the failure with its fix, dialogs off the UI thread, folders typed into the start card. Size: small.
 2. **`Problem` in the core and the CLI.** Kinds, summaries, locations and fixes for the existing errors; rustc-style output. Size: medium.
 3. **Error cards in the GUI.** Card with fix buttons and details, warnings with Show rows, both languages; the silent failures found. Size: medium.
 4. **Problems with their own fix.** The list above, one by one, each with a test that provokes it. Size: medium.

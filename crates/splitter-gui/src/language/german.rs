@@ -6,6 +6,10 @@ pub const GERMAN: Texts = Texts {
     help_language: "Die Sprache der Oberfläche für diesen Start, z. B. en oder de",
     unknown_language: "die Oberfläche kennt keine Sprache",
     no_settings_folder: "kein Ordner für Einstellungen gefunden",
+    dialog_open: "Ein Dialog ist offen; beenden oder abbrechen Sie ihn zuerst",
+    dialog_unavailable: "Es ließ sich kein Dateidialog öffnen.",
+    dialog_unavailable_fix: "Tippen oder fügen Sie den Pfad stattdessen auf der Startkarte ein, \
+oder installieren Sie xdg-desktop-portal oder zenity (Linux).",
 
     status_matched: "erkannt",
     status_not_mentioned: "nicht erwähnt",

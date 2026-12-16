@@ -1,8 +1,9 @@
 use crate::app::Transition;
+use crate::file_dialog::FileChoice;
 use crate::file_screen::FileScreen;
 use crate::graphics::{Mark, ShareBar};
 use crate::language::texts;
-use crate::widgets::{FileChoice, StatusLine, path_label, primary_button};
+use crate::widgets::{StatusLine, path_label, primary_button};
 use eframe::egui::{
     Align, Button, CentralPanel, Grid, Key, Layout, Modifiers, Panel, RichText, ScrollArea, Ui,
 };
@@ -169,11 +170,14 @@ impl FolderScreen {
                 if ui.button(texts().close_file).clicked() {
                     transition = Some(Transition::CloseFolder);
                 }
-                if ui.button(texts().other_folder).clicked() {
-                    transition = FileChoice::pick_folder(&self.folder.directory)
-                        .and_then(|path| self.status.report(Self::open(&path)))
-                        .map(|screen| Transition::OpenFolder(Box::new(screen)));
-                }
+                let picked = FileChoice::Folder
+                    .button(texts().other_folder)
+                    .show(ui, &self.folder.directory);
+                let opened_other = picked
+                    .and_then(|picked| self.status.report(picked))
+                    .and_then(|path| self.status.report(Self::open(&path)))
+                    .map(|screen| Transition::OpenFolder(Box::new(screen)));
+                transition = transition.take().or(opened_other);
             });
         });
         self.status.show(ui);

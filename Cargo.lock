@@ -2589,6 +2589,7 @@ dependencies = [
  "anyhow",
  "clap",
  "eframe",
+ "log",
  "rfd",
  "serde",
  "splitter-core",

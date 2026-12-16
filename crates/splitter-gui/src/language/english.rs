@@ -6,6 +6,10 @@ pub const ENGLISH: Texts = Texts {
     help_language: "The interface language for this run, e.g. en or de",
     unknown_language: "the interface has no language",
     no_settings_folder: "no folder for settings was found",
+    dialog_open: "A dialog is open; finish or cancel it first",
+    dialog_unavailable: "No file dialog could be opened.",
+    dialog_unavailable_fix: "Type or paste the path on the start card instead, \
+or install xdg-desktop-portal or zenity (Linux).",
 
     status_matched: "matched",
     status_not_mentioned: "not mentioned",

@@ -1,13 +1,14 @@
 use crate::app::{LaunchOptions, Transition};
+use crate::file_dialog::FileChoice;
 use crate::file_screen::FileScreen;
 use crate::folder_screen::FolderScreen;
 use crate::graphics::StepBadge;
 use crate::language::{self, Language, texts};
 use crate::settings::Settings;
 use crate::tutorial::Practice;
-use crate::widgets::{FileChoice, StatusLine};
+use crate::widgets::StatusLine;
 use eframe::egui::{Align, CentralPanel, ComboBox, Frame, Layout, RichText, ScrollArea, Ui};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 pub struct StartScreen {
@@ -132,21 +133,20 @@ impl StartScreen {
                 FileChoice::OpenCsv.field(ui, &mut self.csv_path)
             })
             .inner;
+        let chosen = self.status.report(chosen).unwrap_or_default();
         ui.weak(texts().drop_hint);
         let folder = ui
             .horizontal(|ui| {
                 ui.label(texts().or_folder);
-                ui.button(texts().open_folder)
-                    .on_hover_text(texts().open_folder_hint)
-                    .clicked()
+                let start = Path::new(self.csv_path.trim());
+                FileChoice::Folder
+                    .button(texts().open_folder)
+                    .hint(texts().open_folder_hint)
+                    .show(ui, start.parent().unwrap_or(start))
             })
             .inner;
-        if folder {
-            let start = Path::new(self.csv_path.trim());
-            let picked = FileChoice::pick_folder(start.parent().unwrap_or(start));
-            if let Some(folder) = picked {
-                return self.open_folder(&folder);
-            }
+        if let Some(folder) = folder.and_then(|picked| self.status.report(picked)) {
+            return self.open_folder(&folder);
         }
         ui.add_space(Self::SECTION_SPACING);
         ui.horizontal(|ui| {
@@ -154,8 +154,12 @@ impl StartScreen {
             ui.weak(texts().then_columns);
         });
         if chosen {
-            let path = self.csv_path.trim().to_string();
-            return self.open_file(Path::new(&path));
+            let path = PathBuf::from(self.csv_path.trim());
+            return if path.is_dir() {
+                self.open_folder(&path)
+            } else {
+                self.open_file(&path)
+            };
         }
         None
     }

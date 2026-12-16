@@ -1,11 +1,12 @@
 use crate::app::Transition;
 use crate::file_checks::{ColumnState, FileChecks, FileColumn};
+use crate::file_dialog::FileChoice;
 use crate::graphics::{Mark, ShareBar, ShareRing};
 use crate::language::{Texts, texts};
 use crate::opened_csv::{OpenedCsv, RecipeStatus};
 use crate::pages::FileOutputPage;
 use crate::review::{FinishedReview, Leave, ReviewScreen};
-use crate::widgets::{FileChoice, StatusLine, file_name, path_label, primary_button};
+use crate::widgets::{StatusLine, file_name, path_label, primary_button};
 use eframe::egui::{
     Align, Button, CentralPanel, CollapsingHeader, ComboBox, Grid, Key, Layout, Modifiers, Panel,
     RichText, ScrollArea, Ui,
@@ -206,14 +207,13 @@ impl FileScreen {
                 None => {
                     ui.weak(texts().checks_not_saved)
                         .on_hover_text(texts().no_project_hint);
-                    if ui
+                    let folder = FileChoice::Folder
                         .button(texts().create_project)
-                        .on_hover_text(texts().create_project_hint)
-                        .clicked()
-                    {
-                        created = FileChoice::pick_folder(&opened.directory())
-                            .map(|folder| opened.create_project(&folder));
-                    }
+                        .hint(texts().create_project_hint)
+                        .show(ui, &opened.directory());
+                    created = folder
+                        .and_then(|folder| self.status.report(folder))
+                        .map(|folder| opened.create_project(&folder));
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -225,16 +225,15 @@ impl FileScreen {
                 if ui.button(close).clicked() {
                     transition = Some(Transition::CloseFile);
                 }
-                if ui
+                let other = FileChoice::OpenCsv
                     .button(texts().other_file)
-                    .on_hover_text(texts().other_file_hint)
-                    .clicked()
-                {
-                    transition = FileChoice::OpenCsv
-                        .pick(&self.checks.opened.path)
-                        .and_then(|path| self.status.report(Self::open(&path)))
-                        .map(|screen| Transition::OpenFile(Box::new(screen)));
-                }
+                    .hint(texts().other_file_hint)
+                    .show(ui, &self.checks.opened.path);
+                let opened_other = other
+                    .and_then(|other| self.status.report(other))
+                    .and_then(|path| self.status.report(Self::open(&path)))
+                    .map(|screen| Transition::OpenFile(Box::new(screen)));
+                transition = transition.take().or(opened_other);
             });
         });
         if let Some(created) = created
@@ -507,20 +506,15 @@ impl FileScreen {
                             }
                         });
                     let directory = checks.opened.workspace.recipes_dir();
-                    if ui
+                    let opened = FileChoice::OpenRecipe
                         .button(texts().open_recipe)
-                        .on_hover_text(texts().open_recipe_hint)
-                        .clicked()
-                    {
-                        picked = FileChoice::OpenRecipe.pick(&directory);
-                    }
-                    if ui
+                        .hint(texts().open_recipe_hint)
+                        .show(ui, &directory);
+                    let created = FileChoice::SaveRecipe
                         .button(texts().new_recipe_as)
-                        .on_hover_text(texts().new_recipe_as_hint)
-                        .clicked()
-                    {
-                        picked = FileChoice::SaveRecipe.pick(&directory);
-                    }
+                        .hint(texts().new_recipe_as_hint)
+                        .show(ui, &directory);
+                    picked = opened.or(created);
                 });
                 ui.end_row();
                 if let Some(check) = checks.recipe() {
@@ -546,7 +540,7 @@ impl FileScreen {
                 }
             });
         checks.choose_recipe_option(index);
-        if let Some(path) = picked {
+        if let Some(path) = picked.and_then(|picked| self.status.report(picked)) {
             checks.choose_recipe(path);
         }
     }

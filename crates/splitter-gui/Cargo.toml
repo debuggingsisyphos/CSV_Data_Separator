@@ -16,6 +16,7 @@ splitter-core.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 eframe.workspace = true
+log.workspace = true
 rfd.workspace = true
 serde.workspace = true
 sys-locale.workspace = true

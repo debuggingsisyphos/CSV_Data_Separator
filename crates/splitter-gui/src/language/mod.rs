@@ -112,6 +112,9 @@ pub struct Texts {
     pub help_language: &'static str,
     pub unknown_language: &'static str,
     pub no_settings_folder: &'static str,
+    pub dialog_open: &'static str,
+    pub dialog_unavailable: &'static str,
+    pub dialog_unavailable_fix: &'static str,
 
     pub status_matched: &'static str,
     pub status_not_mentioned: &'static str,
