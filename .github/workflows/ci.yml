@@ -82,3 +82,21 @@ jobs:
       - name: The GUI builds with its minimum Rust
         run: cargo +1.95 check --locked -p splitter-gui
 
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          format=sha1
+          if [ "${#GITHUB_SHA}" -eq 64 ]; then format=sha256; fi
+          git init --quiet --object-format="$format" .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="$auth" fetch --quiet --depth=1 origin "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses

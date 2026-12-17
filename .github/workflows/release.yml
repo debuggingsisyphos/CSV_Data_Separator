@@ -35,6 +35,15 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match workspace.package.version $version"
             exit 1
           fi
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: Third-party licenses
+        run: cargo about generate --locked --fail about.hbs --output-file THIRD_PARTY_LICENSES
+      - uses: actions/upload-artifact@v4
+        with:
+          name: third-party-licenses
+          path: THIRD_PARTY_LICENSES
 
   build:
     needs: prepare
@@ -72,6 +81,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: third-party-licenses
       - name: Build
         run: cargo build --release --locked --package splitter-cli --package splitter-gui --target ${{ matrix.target }}
       - name: Package
@@ -84,7 +96,7 @@ jobs:
             if [ -f "$path.exe" ]; then path="$path.exe"; fi
             cp "$path" "$name/"
           done
-          cp README.md LICENSE "$name/"
+          cp README.md LICENSE THIRD_PARTY_LICENSES "$name/"
           if [ "${{ matrix.archive }}" = "zip" ]; then
             7z a -bso0 "$name.zip" "$name"
           else
