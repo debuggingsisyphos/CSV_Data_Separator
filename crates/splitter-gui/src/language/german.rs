@@ -96,7 +96,7 @@ Ein Projekt hält Rezepte, Goldstandard-Dateien, Entscheidungsprotokolle und Aus
     look_fine: "Sehen gut aus",
     looks_fine: "sieht gut aus",
     keep_all: "Alle so lassen",
-    keep_all_hint: "Diese Spalten haben ein oder zwei Teile pro Wert, etwa Zahlen, Codes oder Datumsangaben",
+    keep_all_hint: "Die Spaltenprüfung hat in diesen Spalten nichts zu ändern gefunden",
     in_progress: "in Arbeit",
     split_state: "aufgeteilt",
     kept: "belassen",

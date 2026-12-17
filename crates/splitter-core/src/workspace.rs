@@ -1,6 +1,6 @@
 use crate::apply::{ApplyJob, ApplyOptions, PlanReport};
 use crate::checklist::Checklist;
-use crate::csv_source::{ColumnParts, ColumnSample, CsvSource, DialectOverrides};
+use crate::csv_source::{ColumnSample, CsvSource, DialectOverrides};
 use crate::decision_log::DecisionLog;
 use crate::error::{Result, SplitterError};
 use crate::evaluation::{EvaluationReport, GoldStandard};
@@ -10,7 +10,6 @@ use crate::replacing_file::ReplacingFile;
 use crate::session::{ReviewSession, SessionInput};
 use crate::split::CompiledRecipe;
 use crate::suggestion::PreparedStep;
-use crate::text::Tokenizer;
 use std::path::{Path, PathBuf};
 
 pub struct Workspace {
@@ -203,18 +202,6 @@ impl Workspace {
             Ok(_) => ColumnProgress::Started,
             Err(_) => ColumnProgress::Open,
         }
-    }
-
-    /// The columns worth splitting, most parts per value first, without those whose own recipe
-    /// is finished.
-    pub fn columns_to_split(&self, source: &CsvSource) -> Result<Vec<String>> {
-        let columns = source.columns_by_parts(&Tokenizer::default())?;
-        Ok(columns
-            .into_iter()
-            .filter(ColumnParts::is_compound)
-            .map(|parts| parts.column)
-            .filter(|column| self.column_progress(source, column) != ColumnProgress::Finished)
-            .collect())
     }
 
     /// The verdicts for the columns of the project's files; without a project nothing is kept.

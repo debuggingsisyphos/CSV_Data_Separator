@@ -3,7 +3,6 @@ use crate::identity::ContentHash;
 use crate::problem::{Problem, ProblemKind};
 use crate::profile::ColumnProfile;
 use crate::recipe::InputSettings;
-use crate::text::Tokenizer;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -207,24 +206,7 @@ impl SourceProfile {
     }
 }
 
-/// How many parts the filled values of a column have on average.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ColumnParts {
-    pub column: String,
-    pub parts_per_value: f64,
-}
-
-impl ColumnParts {
-    const COMPOUND_PARTS: f64 = 3.0;
-
-    pub fn is_compound(&self) -> bool {
-        self.parts_per_value >= Self::COMPOUND_PARTS
-    }
-}
-
 impl CsvSource {
-    const RECORDS_INSPECTED_FOR_PARTS: usize = 1_000;
-
     pub fn open(path: &Path, preferred_delimiter: u8, overrides: DialectOverrides) -> Result<Self> {
         let bytes = std::fs::read(path).map_err(|error| SplitterError::io(path, error))?;
         let file_name = path
@@ -376,36 +358,6 @@ impl CsvSource {
             self.column_values(column)?,
             max_size,
         ))
-    }
-
-    /// Columns with the most parts per value first, judged from the first records only so that
-    /// large files are not read in full.
-    pub fn columns_by_parts(&self, tokenizer: &Tokenizer) -> Result<Vec<ColumnParts>> {
-        let mut parts = vec![0; self.headers.len()];
-        let mut filled = vec![0; self.headers.len()];
-        for record in self.records().take(Self::RECORDS_INSPECTED_FOR_PARTS) {
-            for (index, field) in record?.iter().enumerate() {
-                if !field.trim().is_empty() {
-                    filled[index] += 1;
-                    parts[index] += tokenizer.tokenize(field).len();
-                }
-            }
-        }
-        let mut columns: Vec<ColumnParts> = self
-            .headers
-            .iter()
-            .zip(parts.into_iter().zip(filled))
-            .map(|(column, (parts, filled))| ColumnParts {
-                column: column.clone(),
-                parts_per_value: if filled == 0 {
-                    0.0
-                } else {
-                    parts as f64 / filled as f64
-                },
-            })
-            .collect();
-        columns.sort_by(|left, right| right.parts_per_value.total_cmp(&left.parts_per_value));
-        Ok(columns)
     }
 
     pub fn profile(&self) -> Result<SourceProfile> {

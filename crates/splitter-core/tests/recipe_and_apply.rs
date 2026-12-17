@@ -376,31 +376,13 @@ const TWO_TEXT_COLUMNS: &str = "Nummer;Bezeichnung;Zubehör\n\
     2;AMD Ryzen 5, 6C/12T, 4,70GHz, tray;Netzteil 65W, weiß\n";
 
 #[test]
-fn the_column_with_the_most_parts_is_guessed_first() {
-    let directory = tempfile::tempdir().unwrap();
-    let workspace = Workspace::locate(directory.path());
-    let source = named_source("processors_de.csv", &demo_text("processors_de.csv"));
-    let columns = workspace.columns_to_split(&source).unwrap();
-    assert_eq!(columns, ["Bezeichnung"]);
-}
-
-#[test]
-fn only_the_first_records_are_read_for_the_guess() {
-    let short = "Kurz;Lang\n".to_string() + &"a;b\n".repeat(1_000);
-    let text = short + &"a b c d e f;b\n".repeat(5_000);
-    let source = named_source("long.csv", &text);
-    let columns = source.columns_by_parts(&Default::default()).unwrap();
-    assert!(columns.iter().all(|column| !column.is_compound()));
-}
-
-#[test]
-fn a_column_with_a_finished_recipe_is_no_longer_to_split() {
+fn a_recipe_is_finished_once_its_leftover_column_is_named() {
     let directory = tempfile::tempdir().unwrap();
     let workspace = Workspace::locate(directory.path());
     let source = named_source("artikel.csv", TWO_TEXT_COLUMNS);
     assert_eq!(
-        workspace.columns_to_split(&source).unwrap(),
-        ["Bezeichnung", "Zubehör"]
+        workspace.column_progress(&source, "Bezeichnung"),
+        ColumnProgress::Open
     );
     let path = workspace.own_recipe_path(&source, "Bezeichnung");
     let mut recipe = recipe_for("Bezeichnung", &source);
@@ -415,7 +397,6 @@ fn a_column_with_a_finished_recipe_is_no_longer_to_split() {
         workspace.column_progress(&source, "Bezeichnung"),
         ColumnProgress::Finished
     );
-    assert_eq!(workspace.columns_to_split(&source).unwrap(), ["Zubehör"]);
 }
 
 #[test]
