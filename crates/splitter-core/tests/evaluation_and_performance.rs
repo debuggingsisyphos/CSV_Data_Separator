@@ -1,9 +1,10 @@
 mod support;
 
 use splitter_core::{
-    ApplyJob, ApplyOptions, ColumnSample, CsvSource, DecisionLog, FlagExtraction, GoldStandard,
-    ProjectConfig, ReadingSettings, Recipe, ReviewSession, RuleDefinition, SessionInput, Step,
-    TypoTolerance, ValueRange,
+    ApplyJob, ApplyOptions, CharacterInventory, ColumnFingerprints, ColumnSample, CsvSource,
+    DecisionLog, FlagExtraction, GoldStandard, NormalizeOp, PreparationRule, Project,
+    ProjectConfig, ReadingChange, ReadingFinding, ReadingPreview, ReadingSettings, Recipe,
+    ReviewSession, RuleDefinition, SessionInput, Step, TypoTolerance, ValueRange, Workspace,
 };
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -110,8 +111,12 @@ impl GeneratedCatalog {
     const SYSTEMS: [&'static str; 3] = ["Win11 Pro", "Win11 Home", "ohne Betriebssystem"];
 
     fn csv() -> String {
+        Self::csv_of(Self::ROWS)
+    }
+
+    fn csv_of(rows: usize) -> String {
         let mut text = String::from("Artikelnummer;Bezeichnung\n");
-        for row in 0..Self::ROWS {
+        for row in 0..rows {
             let mut digits = row;
             let mut pick = |options: usize| {
                 let choice = digits % options;
@@ -246,4 +251,107 @@ fn profiling_a_hundred_thousand_rows_stays_within_the_time_budget() {
             &format!("the profile of {column}"),
         );
     }
+}
+
+#[test]
+#[ignore = "performance check: run with `cargo test --release -- --ignored`"]
+fn reading_two_hundred_thousand_rows_stays_within_the_time_budget() {
+    const ROWS: usize = 200_000;
+    const PREVIEW_LIMIT: Duration = Duration::from_secs(2);
+    const WHOLE_FILE_LIMIT: Duration = Duration::from_secs(3);
+    const RULE_COUNT_LIMIT: Duration = Duration::from_secs(1);
+
+    let bytes = GeneratedCatalog::csv_of(ROWS).into_bytes();
+    let reading = ReadingSettings::default()
+        .with_rule(PreparationRule::for_column(
+            NormalizeOp::CollapseSpaces,
+            SOURCE_COLUMN,
+        ))
+        .with_rule(PreparationRule::for_all_columns(NormalizeOp::Replace {
+            from: "GB".to_owned(),
+            to: " GB".to_owned(),
+            whole_cell: false,
+        }));
+
+    let started = Instant::now();
+    let preview = ReadingPreview::from_bytes("catalog.csv", bytes, SEMICOLON, &reading).unwrap();
+    assert_faster(
+        started.elapsed(),
+        PREVIEW_LIMIT,
+        "the rows of the reading with two rules",
+    );
+    let source = preview.source().unwrap();
+
+    let started = Instant::now();
+    let changes = source.changes().unwrap();
+    assert_eq!(changes.cells_changed_by(1).len(), ROWS);
+    ReadingFinding::all_in(source).unwrap();
+    CharacterInventory::of(source).unwrap();
+    assert_faster(
+        started.elapsed(),
+        WHOLE_FILE_LIMIT,
+        "the changes, findings and characters of the whole file",
+    );
+
+    let started = Instant::now();
+    ColumnFingerprints::of(source).unwrap();
+    assert_faster(
+        started.elapsed(),
+        RULE_COUNT_LIMIT,
+        "the fingerprints that tell which columns a rule changed",
+    );
+
+    let candidate = PreparationRule::for_column(
+        NormalizeOp::Replace {
+            from: "Win11".to_owned(),
+            to: "Windows 11".to_owned(),
+            whole_cell: false,
+        },
+        SOURCE_COLUMN,
+    );
+    let started = Instant::now();
+    let counts = source.cells_changed_by(&candidate).unwrap();
+    assert!(counts[SOURCE_COLUMN] > 0);
+    assert_faster(
+        started.elapsed(),
+        RULE_COUNT_LIMIT,
+        "the live count of a rule being written",
+    );
+}
+
+#[test]
+#[ignore = "performance check: run with `cargo test --release -- --ignored`"]
+fn adding_a_rule_to_two_hundred_thousand_rows_in_a_project_stays_within_the_time_budget() {
+    const ROWS: usize = 200_000;
+    const ADD_RULE_LIMIT: Duration = Duration::from_secs(2);
+
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = Workspace::of_project(Project::init(directory.path()).unwrap());
+    let path = directory.path().join("catalog.csv");
+    std::fs::write(&path, GeneratedCatalog::csv_of(ROWS)).unwrap();
+    let before = workspace
+        .open_csv(&path, &ReadingSettings::default())
+        .unwrap();
+    workspace.confirm_reading(&path, &before).unwrap();
+    let reading = before
+        .reading()
+        .clone()
+        .with_rule(PreparationRule::for_column(
+            NormalizeOp::CollapseSpaces,
+            SOURCE_COLUMN,
+        ));
+
+    let started = Instant::now();
+    let after = workspace.open_csv(&path, &reading).unwrap();
+    let change = ReadingChange::between(
+        &ColumnFingerprints::of(&before).unwrap(),
+        &ColumnFingerprints::of(&after).unwrap(),
+    );
+    workspace.confirm_reading(&path, &after).unwrap();
+    assert!(change.is_empty());
+    assert_faster(
+        started.elapsed(),
+        ADD_RULE_LIMIT,
+        "reading again and keeping the reading after a rule was added",
+    );
 }

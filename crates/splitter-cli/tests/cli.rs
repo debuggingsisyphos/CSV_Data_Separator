@@ -445,6 +445,25 @@ fn check_tells_which_files_of_a_folder_need_a_person() {
 }
 
 #[test]
+fn check_names_the_files_their_reading_does_not_fit() {
+    let project = folder_with_accepted_file(&[
+        (
+            "februar.csv",
+            "Bestandsliste Februar;;\n;;\nNummer;Preis;Lager\n1;2,50;A\n",
+        ),
+        ("maerz.csv", "Nummer;Preis\n1;2,50\n2;3;50\n"),
+    ]);
+    splitter()
+        .arg("check")
+        .arg(project.path())
+        .run()
+        .code(FAILURE)
+        .stdout_contains("cannot be read")
+        .stdout_contains("the reading does not fit")
+        .stdout_contains("more fields than the header");
+}
+
+#[test]
 fn apply_on_a_folder_writes_the_accepted_files_again() {
     let project = folder_with_accepted_file(&[("februar.csv", "Nummer\n1\n")]);
     splitter()

@@ -105,8 +105,9 @@ splitter apply ../delivery.csv --recipe recipes/supplier.toml --recipe recipes/s
 ```
 
 A folder that was worked through in `splitter-gui` (see *Working through a folder*) can be watched from
-the command line or a scheduled job. `check` lists every file: accepted, in progress, new with columns no
-accepted file has, or *ready to accept* when the recipes of an accepted file with the same columns (or of
+the command line or a scheduled job. `check` lists every file: accepted, in progress, *cannot be read*
+or *the reading does not fit* (with the findings) when the reading kept for it or its folder no longer
+reads it as a table, new with columns no accepted file has, or *ready to accept* when the recipes of an accepted file with the same columns (or of
 the file itself, if it changed) run over it without warnings; otherwise it names the columns to review. It
 exits with code 1 while any file is not accepted. `apply` on a folder writes the output of every accepted,
 unchanged file again, with the recipes of its checks (`--strict`, `--bom` and `--status-column` apply).
@@ -437,8 +438,10 @@ section for that version, whose text becomes the release notes. Each archive car
 next to `LICENSE`. CI also builds core and CLI with Rust 1.85 and the GUI with 1.95, and checks the
 dependencies' licences against `deny.toml` (`cargo deny check licenses`).
 
-The performance check generates 100 000 rows and asserts the time budget (first proposal < 3 s,
-recomputation after a decision < 0.5 s, `apply` with 10 steps < 3 s):
+The performance checks generate 100 000 rows for the review and `apply` (first proposal < 3 s,
+recomputation after a decision < 0.5 s, `apply` with 10 steps < 3 s) and 200 000 rows for reading the file
+in step 1 (the rows < 2 s, changes, findings and characters < 3 s, a rule's live count < 1 s, adding a rule
+in a project < 2 s):
 
 ```bash
 cargo test --release -p splitter-core --test evaluation_and_performance -- --ignored --nocapture

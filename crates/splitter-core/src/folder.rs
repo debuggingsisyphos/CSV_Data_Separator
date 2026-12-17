@@ -2,8 +2,10 @@ use crate::checklist::{AcceptedFile, Checklist, ColumnVerdict, FileChecklist};
 use crate::csv_source::CsvSource;
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
+use crate::problem::Problem;
 use crate::profile::{ShapeCount, ShapeTally};
 use crate::reading::ReadingSettings;
+use crate::reading_findings::ReadingFinding;
 use crate::recipe::Recipe;
 use crate::warning::Warning;
 use crate::workspace::Workspace;
@@ -150,6 +152,12 @@ impl FilePlan {
 pub enum FileCheck {
     Accepted,
     InProgress,
+    /// The reading kept for it does not read it as a table at all.
+    Unreadable(Problem),
+    /// Read as kept for it, it shows findings that break the reading.
+    ReadingDoesNotFit {
+        findings: Vec<ReadingFinding>,
+    },
     /// New, and no accepted file has the same columns.
     UnknownColumns,
     /// Its known recipes ran over it without warnings: it only needs to be accepted. Known from
@@ -171,8 +179,9 @@ impl FileCheck {
 }
 
 impl FolderFile {
-    /// Checks the file against what the checklist knows: a new file against an accepted file
-    /// with the same columns, a changed one against its own checks, both with a dry run.
+    /// Checks the file against what the checklist knows: first that its reading still reads it,
+    /// then a new file against an accepted file with the same columns and a changed one against
+    /// its own checks, both with a dry run.
     pub fn check(
         &self,
         workspace: &Workspace,
@@ -185,7 +194,17 @@ impl FolderFile {
             (FileState::Changed, Some(checked)) => Some((None, checked)),
             _ => None,
         };
-        let source = workspace.open_csv(&self.path, reading)?;
+        let source = match workspace.open_csv(&self.path, reading) {
+            Ok(source) => source,
+            Err(error) => return Ok(FileCheck::Unreadable(error.problem())),
+        };
+        let findings: Vec<ReadingFinding> = ReadingFinding::all_in(&source)?
+            .into_iter()
+            .filter(|finding| finding.kind.needs_a_look())
+            .collect();
+        if !findings.is_empty() {
+            return Ok(FileCheck::ReadingDoesNotFit { findings });
+        }
         let known = known.or_else(|| {
             checklist
                 .accepted_with_columns(source.headers())

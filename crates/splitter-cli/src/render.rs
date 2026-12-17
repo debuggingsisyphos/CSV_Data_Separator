@@ -459,6 +459,21 @@ impl FolderCheckView<'_> {
         match check {
             FileCheck::Accepted => style(messages::CHECK_ACCEPTED).green().to_string(),
             FileCheck::InProgress => messages::CHECK_IN_PROGRESS.to_string(),
+            FileCheck::Unreadable(problem) => format!(
+                "{}: {}",
+                style(messages::CHECK_UNREADABLE).red(),
+                problem.summary
+            ),
+            FileCheck::ReadingDoesNotFit { findings } => {
+                let reasons: String = findings
+                    .iter()
+                    .map(|finding| format!("\n      {}", style(finding).dim()))
+                    .collect();
+                format!(
+                    "{}{reasons}",
+                    style(messages::CHECK_READING_DOES_NOT_FIT).yellow()
+                )
+            }
             FileCheck::UnknownColumns => {
                 style(messages::CHECK_UNKNOWN_COLUMNS).yellow().to_string()
             }

@@ -61,6 +61,9 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
   it warns and the window offers **Add for this column**. Outside a project, `splitter apply --recipe`
   reads files as the recipe remembers. A later file of a folder names the characters the folder's
   accepted files did not have, with a link to step 1.
+- `splitter check` names the files of a folder that the folder's reading no longer reads as a table:
+  *cannot be read* with the reason (such as a title above the table), or *the reading does not fit* with
+  the findings, instead of stopping at the first such file.
 - The decision log gains `reading_confirmed` (schema 5) with the cells each rule changed and the
   columns to check again. Reports (version 3) gain `reading` with the rules and their counts, and
   count their rows without a recipe.

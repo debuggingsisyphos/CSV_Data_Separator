@@ -735,6 +735,7 @@ Decisions made while implementing, where the code deviates from or refines the s
 
 - Each sample token is analysed once per session (case-folded text, generic and anchored shape, anchor spelling); proposers only read these. The literal statistics are collected once per proposal round and shared by the literal and category proposers. Row sets are sorted vectors filled in row order, and candidates are measured in parallel.
 - Measured with the `#[ignore]` check on 100 000 generated rows (release build, 4 cores): first proposal 0.46 s, recomputation after a decision 0.17 s, `apply` with 10 steps 0.82 s.
+- Layer 1, measured with `#[ignore]` checks on 200 000 generated rows (release build, 4 cores): the rows of a reading with two rules 0.09 s, the changes, findings and characters of the whole file 0.47 s, the column fingerprints 0.19 s, the live count of a rule being written 0.21 s, and reading again and keeping the reading after **Add for this column** in a project 0.41 s. The page reads the file again on its own thread after every rule change, so typing stays responsive; adding a rule from layers 2 and 3 waits for the read, which stays under half a second at this size.
 - Memory, measured the same way (peak resident size, 8.6 MB of CSV): about 35 MB after reading the file and drawing the 20 000-row sample, 380 MB at the first proposal, and no growth over a dozen further decisions. The analysed sample (about 130 MB: every token with its folded text, shapes and anchor) and the first round's match tables (about 150 MB, one per candidate) make up most of it; both are bounded by the sample size, not by the file. `ProposalEngine` keeps only the current round's match tables, so tables of candidates that are no longer proposed are dropped (later rounds settle around 350 MB).
 - What is held in memory: `CsvSource` keeps the whole decoded text; a UTF-8 file is decoded in place, so the raw bytes are not kept beside it (loading an 86 MB file peaks at 89 MB instead of 172 MB); other encodings hold both only while decoding. `apply` reads records from that text and writes each output row at once, so the output is not held; with a key column it also keeps the set of key values to count duplicates. The GUI's file screen reads every column into memory once (`FileColumns`) to profile them.
 
@@ -783,6 +784,13 @@ Decisions made while implementing, where the code deviates from or refines the s
 - `clean_spaces` reads a cell as its whitespace-separated words joined by one space (`str::split_whitespace`), so tabs and no-break spaces are cleaned as well as plain spaces, and the ends are trimmed. It is written to a recipe only when true, so recipes without it stay byte-identical.
 - `splitter profile` prints the same views and suggestions as the GUI with English names (rule names as stored, e.g. `same_as_other_column`); the shapes column is as wide as the longest shape shown.
 - Rules, views and their order come from the core (`ColumnProfile::views`, `Suggestions::for_column`); the GUI and CLI only word them, so both show the same findings for the same column.
+
+**Reading and preparing the file (layer 1)**
+
+- Built in five phases as planned in section 20; what was decided differently is listed there under "Built in phase 1" to "Built in phase 5".
+- One reading path: `ReadingSettings` (with its `prepare` rules) is the only way a file is read, by `CsvSource` for profiles, reviews, the dry run and `apply`, and by `ReadingPreview` for the page. Layer 1's rules and a recipe's `normalize` are the same `NormalizeOp`.
+- Where a reading comes from: in a project the confirmed reading of the file or its folder (`checks.toml`), outside one the reading confirmed in the window for the session, or for `apply --recipe` the recipe's `[input.reading]`; the CLI's flags win for one run.
+- What is kept for later files: a recipe's `prepared_with` (the rules its column was read with) and an accepted file's `characters`. Neither stops a file; they lead to the offer **Add for this column** and to the note on new characters.
 
 **CI and release**
 
@@ -1184,7 +1192,7 @@ Back is in the bar and in the rail on purpose. The bar is the sequence (back, on
 
 ## 20. Plan: reading and preparing the file (layer 1)
 
-Status: phases 1 to 4 built (see "Built in phase 1" to "Built in phase 4" below); phase 5 planned.
+Status: phases 1 to 5 built (see "Built in phase 1" to "Built in phase 5" below).
 
 ### The idea
 
@@ -1399,6 +1407,14 @@ The output is the file as read and prepared: header row and data rows, without t
 - New characters: `AcceptedFile::of` records the file's unusual characters (`characters`), and `Workspace::new_characters` names those of a file that no accepted file of its folder had (none while no accepted file of the folder recorded them). The window looks for them on a thread when a file opens in a project and shows "n characters not seen in this folder before · Look at reading" in layer 2's header, the characters on hover; the link opens step 1.
 - The CLI's `profile` proposes the preparation rule for extra spaces.
 - Checked in Xvfb at 1,360 × 900, in English and German: the rule from layer 2 (the column then looked fine), a replace rule from layer 3 with its live count and the review restarted on the prepared values with its accepted step, the recipe's `prepared_with`, and in the folder's next file the take-over naming the missing rules, **Add for this column** keeping the column with its recipe, the new-character note and its link.
+
+**Built in phase 5.**
+
+- `splitter check` reads each new or changed file with its kept reading first: `FileCheck::Unreadable` carries the problem when the reading does not read the file (a title above the table), `FileCheck::ReadingDoesNotFit` the findings that break it (`FindingKind::needs_a_look`, as for the window's stop). A folder without a confirmed reading is not flagged, as the CLI never confirms one; before, the first unreadable file stopped the whole check.
+- Performance on 200 000 rows: `#[ignore]` checks in `evaluation_and_performance.rs` for the rows of a reading with rules, the whole file's changes, findings and characters, the fingerprints, a rule's live count and adding a rule in a project; the timings are in section 14.
+- The practice stays a review of layer 3 without a lesson on layer 1, and does not offer **Prepare this column…**.
+- Checked in Xvfb at 1,360 × 900 and 960 × 640 in English and German: the reading page of a file with a title, non-breaking spaces and double spaces, its ready-made rules, the file screen's **Clean up with a rule**, the review and **Prepare this column…**. Fixed on the way: the findings panel kept the height of its first frame (one line while the title stopped the reading), so later findings were cut off; it now keeps its own height. German says *Schritt 3* like the rail, not *Ebene 3*.
+- The preview's cells have one width, so long values end in … until a cell is chosen; left as it is.
 
 ### Decisions
 

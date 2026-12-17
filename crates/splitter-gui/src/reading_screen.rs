@@ -292,6 +292,7 @@ impl ReadingScreen {
             .default_size(Self::FINDINGS_HEIGHT)
             .show(ui, |ui| {
                 ScrollArea::vertical()
+                    .auto_shrink(false)
                     .show(ui, |ui| self.findings_list(ui))
                     .inner
             })
