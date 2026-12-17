@@ -231,10 +231,9 @@ impl Workspace {
 
     /// How a path is written in project files: relative to the project, with forward slashes.
     pub fn project_path(&self, path: &Path) -> String {
-        let absolute = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        let path = absolute(path);
+        let path = Self::absolute(path);
         let relative = path
-            .strip_prefix(absolute(self.base_dir()))
+            .strip_prefix(Self::absolute(self.base_dir()))
             .unwrap_or(&path)
             .to_path_buf();
         relative
@@ -242,6 +241,20 @@ impl Workspace {
             .map(|component| component.as_os_str().to_string_lossy())
             .collect::<Vec<_>>()
             .join("/")
+    }
+
+    /// The path with links resolved; a file not written yet is placed in its resolved folder, so
+    /// that it compares with the project's root also where temporary folders are links.
+    fn absolute(path: &Path) -> PathBuf {
+        if let Ok(resolved) = path.canonicalize() {
+            return resolved;
+        }
+        match (path.parent(), path.file_name()) {
+            (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => {
+                Self::absolute(parent).join(name)
+            }
+            _ => path.to_path_buf(),
+        }
     }
 
     /// The path a project file names, as written by `project_path`.
