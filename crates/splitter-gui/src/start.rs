@@ -7,9 +7,9 @@ use crate::language::{self, Language, texts};
 use crate::notices::{InlineError, StatusLine};
 use crate::settings::Settings;
 use crate::tutorial::Practice;
-use crate::widgets::{entered, primary_button};
+use crate::widgets::{StepBar, StepMove, entered};
 use eframe::egui::{
-    Align, CentralPanel, ComboBox, Frame, Key, Layout, RichText, ScrollArea, TextEdit, Ui,
+    Align, CentralPanel, ComboBox, Frame, Layout, RichText, ScrollArea, TextEdit, Ui,
 };
 use std::path::{Path, PathBuf};
 
@@ -62,7 +62,14 @@ impl StartScreen {
     const CARD_MARGIN: f32 = 24.0;
     const CARD_TOP_MARGIN: f32 = 32.0;
     const LANGUAGE_PICKER: &str = "language picker";
-    const OPEN_KEY: Key = Key::Enter;
+
+    /// The start card with the path that was open, so a file next to it is a small edit away.
+    pub fn at(path: &Path) -> Self {
+        Self {
+            path: path.display().to_string(),
+            ..Self::default()
+        }
+    }
 
     pub fn with_message(message: impl Into<String>) -> Self {
         let mut screen = Self::default();
@@ -111,7 +118,9 @@ impl StartScreen {
         if let Some(path) = dropped {
             self.path = path.display().to_string();
         }
-        CentralPanel::default()
+        let chosen = self.step_bar().show(ui);
+        let opened = chosen.and_then(|target| self.open_target(target));
+        let transition = CentralPanel::default()
             .show(ui, |ui| {
                 ScrollArea::vertical()
                     .auto_shrink(false)
@@ -133,7 +142,20 @@ impl StartScreen {
                     })
                     .inner
             })
-            .inner
+            .inner;
+        opened.or(transition)
+    }
+
+    /// Opens what the path names; there is no step to go back to from here.
+    fn step_bar(&self) -> StepBar<StartTarget> {
+        let target = StartTarget::of(&self.path);
+        let note = target.description();
+        let openable = target.can_open();
+        StepBar::new(note).primary(
+            StepMove::new(texts().open_path, target)
+                .recommended(openable)
+                .enabled(openable),
+        )
     }
 
     fn contents(&mut self, ui: &mut Ui) -> Option<Transition> {
@@ -173,25 +195,15 @@ impl StartScreen {
         opened
     }
 
-    /// The path to start with, typed, pasted, dropped or chosen in a dialog; Open starts with it.
+    /// The path to start with, typed, pasted, dropped or chosen in a dialog; Enter in the field
+    /// or the step bar's Open starts with it.
     fn target_choice(&mut self, ui: &mut Ui) -> Option<Transition> {
-        let openable = StartTarget::of(&self.path).can_open();
-        let (entered, clicked) = ui
-            .horizontal(|ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let open =
-                        primary_button(ui, texts().open_path).shortcut_text(Self::OPEN_KEY.name());
-                    let clicked = ui.add_enabled(openable, open).clicked();
-                    let field = ui.add(
-                        TextEdit::singleline(&mut self.path)
-                            .hint_text(texts().path_placeholder)
-                            .desired_width(f32::INFINITY),
-                    );
-                    (entered(&field, ui), clicked)
-                })
-                .inner
-            })
-            .inner;
+        let field = ui.add(
+            TextEdit::singleline(&mut self.path)
+                .hint_text(texts().path_placeholder)
+                .desired_width(f32::INFINITY),
+        );
+        let entered = entered(&field, ui);
         let picked = ui
             .horizontal(|ui| {
                 let start = Path::new(self.path.trim());
@@ -210,13 +222,10 @@ impl StartScreen {
             self.path = path.display().to_string();
         }
         let target = StartTarget::of(&self.path);
-        match target {
-            StartTarget::Missing => InlineError(Some(texts().path_missing)).show(ui),
-            _ => {
-                ui.weak(target.description());
-            }
+        if let StartTarget::Missing = target {
+            InlineError(Some(texts().path_missing)).show(ui);
         }
-        if (clicked || entered) && target.can_open() {
+        if entered && target.can_open() {
             return self.open_target(target);
         }
         None

@@ -149,7 +149,7 @@ impl SplitterApp {
             }
             Transition::CloseFolder => {
                 self.folder = None;
-                Screen::Start(Box::default())
+                Screen::Start(Box::new(self.start_at_open_path()))
             }
             Transition::OpenFile(file) => {
                 if let Screen::Folder(folder) = self.take_screen() {
@@ -169,7 +169,7 @@ impl SplitterApp {
                     folder.refresh();
                     Screen::Folder(folder)
                 }
-                None => Screen::Start(Box::default()),
+                None => Screen::Start(Box::new(self.start_at_open_path())),
             },
             Transition::NextFile => self.next_file(),
             Transition::StartReview(review) => Screen::Review(review),
@@ -192,6 +192,14 @@ impl SplitterApp {
 }
 
 impl SplitterApp {
+    fn start_at_open_path(&self) -> StartScreen {
+        match &self.screen {
+            Screen::Folder(folder) => StartScreen::at(&folder.folder().directory),
+            Screen::File(file) => StartScreen::at(file.path()),
+            Screen::Start(_) | Screen::Review(_) => StartScreen::default(),
+        }
+    }
+
     /// Opens the folder's next file to accept, or shows the folder when none is left.
     fn next_file(&mut self) -> Screen {
         let current = self.take_screen();

@@ -1,13 +1,10 @@
 use crate::app::Transition;
-use crate::file_dialog::FileChoice;
 use crate::file_screen::FileScreen;
 use crate::graphics::{Mark, ShareBar};
 use crate::language::{Layer, texts};
 use crate::notices::StatusLine;
-use crate::widgets::{LayerRail, file_name, path_label, primary_button};
-use eframe::egui::{
-    Align, Button, CentralPanel, Grid, Key, Layout, Modifiers, Panel, RichText, ScrollArea, Ui,
-};
+use crate::widgets::{LayerRail, StepBar, StepMove, file_name, path_label};
+use eframe::egui::{CentralPanel, Grid, Panel, RichText, ScrollArea, Ui};
 use splitter_core::project::Project;
 use splitter_core::{CsvFolder, FileState, FolderFile, Workspace};
 use std::path::{Path, PathBuf};
@@ -16,6 +13,16 @@ enum FolderAction {
     Select(PathBuf),
     Open(PathBuf),
     CreateProject,
+    Back,
+}
+
+/// How far the folder is, and so what the step bar offers.
+enum FolderStage<'a> {
+    NeedsProject,
+    Empty,
+    Choosing,
+    Selected(&'a FolderFile),
+    AllAccepted,
 }
 
 fn state_label(state: FileState) -> &'static str {
@@ -28,10 +35,10 @@ fn state_label(state: FileState) -> &'static str {
 }
 
 fn open_label(state: FileState) -> &'static str {
-    match state {
-        FileState::New => texts().open_file,
-        FileState::InProgress => texts().continue_file,
-        FileState::Accepted | FileState::Changed => texts().check_file_again,
+    if state.is_open() {
+        texts().go_to_columns
+    } else {
+        texts().look_again_file
     }
 }
 
@@ -48,7 +55,6 @@ impl FolderScreen {
     const LIST_WIDTH: f32 = 340.0;
     const SECTION_SPACING: f32 = 12.0;
     const FORM_SPACING: [f32; 2] = [16.0, 6.0];
-    const OPEN_KEY: Key = Key::Enter;
 
     pub fn open(directory: &Path) -> anyhow::Result<Self> {
         let directory = directory
@@ -107,10 +113,23 @@ impl FolderScreen {
         self.folder.files.iter().find(|file| file.path == path)
     }
 
+    fn stage(&self) -> FolderStage<'_> {
+        if self.workspace.project().is_none() {
+            return FolderStage::NeedsProject;
+        }
+        if self.folder.files.is_empty() {
+            return FolderStage::Empty;
+        }
+        match self.selected.as_deref().and_then(|path| self.file(path)) {
+            Some(file) => FolderStage::Selected(file),
+            None if self.folder.is_done() => FolderStage::AllAccepted,
+            None => FolderStage::Choosing,
+        }
+    }
+
     pub fn show(&mut self, ui: &mut Ui) -> Option<Transition> {
-        let mut transition = Panel::top("folder_header")
-            .show(ui, |ui| self.header(ui))
-            .inner;
+        Panel::top("folder_header").show(ui, |ui| self.header(ui));
+        let mut action = self.step_bar().show(ui);
         let file = self
             .selected
             .as_deref()
@@ -118,7 +137,7 @@ impl FolderScreen {
         LayerRail::at(Layer::File)
             .detail(Layer::File, file)
             .show(ui);
-        let mut action = Panel::left("folder_files")
+        let chosen = Panel::left("folder_files")
             .resizable(true)
             .default_size(Self::LIST_WIDTH)
             .show(ui, |ui| {
@@ -127,14 +146,38 @@ impl FolderScreen {
                     .inner
             })
             .inner;
-        action = action.or(CentralPanel::default()
-            .show(ui, |ui| self.details(ui))
-            .inner);
-        action = action.or(self.shortcut(ui));
-        if let Some(action) = action {
-            transition = transition.or(self.act(action));
-        }
-        transition
+        action = action.or(chosen);
+        CentralPanel::default().show(ui, |ui| self.details(ui));
+        action.and_then(|action| self.act(action))
+    }
+
+    /// Back to the start on the left; on the right the way on from where the folder stands:
+    /// create its project, or open the selected file.
+    fn step_bar(&self) -> StepBar<FolderAction> {
+        let bar = match self.stage() {
+            FolderStage::NeedsProject => StepBar::new(texts().folder_needs_project).primary(
+                StepMove::new(texts().create_project_here, FolderAction::CreateProject)
+                    .hint(texts().folder_needs_project_hint)
+                    .recommended(true),
+            ),
+            FolderStage::Empty => StepBar::new(texts().no_csv_files),
+            FolderStage::Choosing => StepBar::new(texts().choose_file_left),
+            FolderStage::AllAccepted => StepBar::new(texts().all_files_accepted),
+            FolderStage::Selected(file) => {
+                let note = format!("{}: {}", file.name(), state_label(file.state));
+                StepBar::new(note).primary(
+                    StepMove::new(
+                        open_label(file.state),
+                        FolderAction::Open(file.path.clone()),
+                    )
+                    .recommended(file.state.is_open()),
+                )
+            }
+        };
+        bar.back(
+            StepMove::new(texts().other_file_or_folder, FolderAction::Back)
+                .hint(texts().other_file_or_folder_hint),
+        )
     }
 
     fn act(&mut self, action: FolderAction) -> Option<Transition> {
@@ -155,11 +198,11 @@ impl FolderScreen {
                 }
                 None
             }
+            FolderAction::Back => Some(Transition::CloseFolder),
         }
     }
 
-    fn header(&mut self, ui: &mut Ui) -> Option<Transition> {
-        let mut transition = None;
+    fn header(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.heading(self.folder.name())
                 .on_hover_text(self.folder.directory.display().to_string());
@@ -174,22 +217,8 @@ impl FolderScreen {
                     ui.weak(texts().checks_not_saved);
                 }
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(texts().close_file).clicked() {
-                    transition = Some(Transition::CloseFolder);
-                }
-                let picked = FileChoice::Folder
-                    .button(texts().other_folder)
-                    .show(ui, &self.folder.directory);
-                let opened_other = picked
-                    .and_then(|picked| self.status.report(picked))
-                    .and_then(|path| self.status.report(Self::open(&path)))
-                    .map(|screen| Transition::OpenFolder(Box::new(screen)));
-                transition = transition.take().or(opened_other);
-            });
         });
         self.status.show(ui);
-        transition
     }
 
     fn file_list(&self, ui: &mut Ui) -> Option<FolderAction> {
@@ -242,19 +271,29 @@ impl FolderScreen {
         .inner
     }
 
-    fn details(&self, ui: &mut Ui) -> Option<FolderAction> {
+    fn details(&self, ui: &mut Ui) {
         ui.add_space(Self::SECTION_SPACING);
-        if self.workspace.project().is_none() {
-            return Self::project_offer(ui);
-        }
-        if self.folder.files.is_empty() {
-            ui.weak(texts().no_csv_files);
-            return None;
-        }
+        let file = match self.stage() {
+            FolderStage::NeedsProject => {
+                ui.heading(texts().folder_needs_project);
+                ui.label(texts().folder_needs_project_hint);
+                return;
+            }
+            FolderStage::Empty => {
+                ui.weak(texts().no_csv_files);
+                return;
+            }
+            FolderStage::Choosing => return,
+            FolderStage::AllAccepted => {
+                self.summary(ui);
+                return;
+            }
+            FolderStage::Selected(file) => file,
+        };
         if self.folder.is_done() {
             self.summary(ui);
+            ui.add_space(Self::SECTION_SPACING);
         }
-        let file = self.selected.as_deref().and_then(|path| self.file(path))?;
         ui.add_space(Self::SECTION_SPACING);
         ui.horizontal(|ui| {
             ui.heading(RichText::new(file.name()).strong());
@@ -283,26 +322,6 @@ impl FolderScreen {
         if file.state == FileState::Changed {
             ui.colored_label(ui.visuals().warn_fg_color, texts().file_changed_hint);
         }
-        ui.add_space(Self::SECTION_SPACING);
-        let label = open_label(file.state);
-        let button = if file.state.is_open() {
-            primary_button(ui, label)
-        } else {
-            Button::new(label)
-        };
-        ui.add(button.shortcut_text(Self::OPEN_KEY.name()))
-            .clicked()
-            .then(|| FolderAction::Open(file.path.clone()))
-    }
-
-    fn project_offer(ui: &mut Ui) -> Option<FolderAction> {
-        ui.heading(texts().folder_needs_project);
-        ui.label(texts().folder_needs_project_hint);
-        ui.add_space(Self::SECTION_SPACING);
-        let create = primary_button(ui, texts().create_project_here);
-        ui.add(create)
-            .clicked()
-            .then_some(FolderAction::CreateProject)
     }
 
     fn summary(&self, ui: &mut Ui) {
@@ -325,13 +344,62 @@ impl FolderScreen {
                 }
             });
     }
+}
 
-    fn shortcut(&self, ui: &mut Ui) -> Option<FolderAction> {
-        if ui.ctx().egui_wants_keyboard_input() || self.workspace.project().is_none() {
-            return None;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::file_checks::FileChecks;
+    use crate::opened_csv::OpenedCsv;
+
+    const DEMO: &[u8] = include_bytes!("../../../examples/demo/notebooks_de.csv");
+    const FIRST_FILE: &str = "januar.csv";
+    const SECOND_FILE: &str = "februar.csv";
+    const DEMO_COLUMNS: [&str; 2] = ["Artikelnummer", "Bezeichnung"];
+
+    fn accept_as_it_is(path: &Path) {
+        let mut checks = FileChecks::new(OpenedCsv::open(path).unwrap()).unwrap();
+        for column in DEMO_COLUMNS {
+            checks.keep(column).unwrap();
         }
-        let selected = self.selected.clone()?;
-        ui.input_mut(|input| input.consume_key(Modifiers::NONE, Self::OPEN_KEY))
-            .then_some(FolderAction::Open(selected))
+        checks.accept().unwrap();
+    }
+
+    fn stage_name(screen: &FolderScreen) -> String {
+        match screen.stage() {
+            FolderStage::NeedsProject => "needs project".into(),
+            FolderStage::Empty => "empty".into(),
+            FolderStage::Choosing => "choosing".into(),
+            FolderStage::Selected(file) => format!("selected {}", file.name()),
+            FolderStage::AllAccepted => "all accepted".into(),
+        }
+    }
+
+    #[test]
+    fn the_stage_follows_the_project_and_the_accepted_files() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in [FIRST_FILE, SECOND_FILE] {
+            std::fs::write(folder.path().join(name), DEMO).unwrap();
+        }
+        let mut screen = FolderScreen::open(folder.path()).unwrap();
+        assert_eq!(stage_name(&screen), "needs project");
+        screen.act(FolderAction::CreateProject);
+        assert_eq!(stage_name(&screen), format!("selected {SECOND_FILE}"));
+        let first = screen.folder.directory.join(FIRST_FILE);
+        screen.act(FolderAction::Select(first));
+        assert_eq!(stage_name(&screen), format!("selected {FIRST_FILE}"));
+        for name in [FIRST_FILE, SECOND_FILE] {
+            accept_as_it_is(&screen.folder.directory.join(name));
+        }
+        screen.refresh();
+        assert_eq!(stage_name(&screen), "all accepted");
+    }
+
+    #[test]
+    fn a_folder_without_csv_files_has_nothing_to_open() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut screen = FolderScreen::open(folder.path()).unwrap();
+        screen.act(FolderAction::CreateProject);
+        assert_eq!(stage_name(&screen), "empty");
     }
 }
