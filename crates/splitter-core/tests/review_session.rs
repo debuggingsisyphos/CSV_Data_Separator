@@ -753,3 +753,21 @@ fn rows_a_column_check_pinned_are_shown_once_but_not_counted() {
     let preview = session.preview(10, PreviewRows::Spread).unwrap();
     assert!(preview.rows.iter().any(|row| row.original == "16GB"));
 }
+
+#[test]
+fn a_pattern_that_takes_the_text_of_an_accepted_column_says_so() {
+    let mut session = session_over(&["16GB", "ohne", "8 GB", "32GB"]);
+    session
+        .add_manual(StepKind::ExtractValue, "RAM", r"(\d+)\s?GB")
+        .unwrap();
+    let stats = session
+        .evaluate_pattern(StepKind::ExtractValue, r"(\d+\s?GB)")
+        .unwrap();
+    assert_eq!(stats.shared_claims.len(), 1);
+    assert_eq!(stats.shared_claims[0].column, "RAM");
+    assert_eq!(stats.shared_claims[0].rows, 3);
+    let separate = session
+        .evaluate_pattern(StepKind::ExtractValue, "ohne")
+        .unwrap();
+    assert!(separate.shared_claims.is_empty());
+}

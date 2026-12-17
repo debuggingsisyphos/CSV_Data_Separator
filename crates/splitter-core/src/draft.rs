@@ -261,6 +261,12 @@ impl ProposalDraft {
             .ok_or_else(|| SplitterError::decision("only category proposals have a vocabulary"))
     }
 
+    /// The draft with its statistics measured on the sample as the recipe stands now.
+    pub(crate) fn measured(mut self, sample: &WorkingSample) -> Result<Self> {
+        self.revise(sample, |_| Ok(()))?;
+        Ok(self)
+    }
+
     fn revise(
         &mut self,
         sample: &WorkingSample,

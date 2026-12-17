@@ -409,6 +409,9 @@ pub struct Texts {
     pub warning_duplicate_keys: Template,
     pub warning_dialect: Template,
     pub warning_extra_fields: Template,
+    pub warning_overlapping_claims: Template,
+    pub shared_claim: Template,
+    pub shared_claim_hint: &'static str,
     pub check_every_column_first: &'static str,
     pub accept_file: &'static str,
     pub accept_and_next: &'static str,
@@ -617,6 +620,17 @@ impl Texts {
             Warning::ExtraFields { rows, examples } => self
                 .warning_extra_fields
                 .fill(&[&self.number(*rows), &examples.join(", ")]),
+            Warning::OverlappingClaims {
+                first_column,
+                second_column,
+                rows,
+                examples,
+            } => self.warning_overlapping_claims.fill(&[
+                first_column,
+                second_column,
+                &self.number(*rows),
+                &examples.join(", "),
+            ]),
         }
     }
 

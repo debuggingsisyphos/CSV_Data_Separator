@@ -1,4 +1,4 @@
-use crate::csv_source::{CsvSource, RaggedRows, TextEncoding};
+use crate::csv_source::{CsvSource, ExampleRows, RaggedRows, TextEncoding};
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
 use crate::normalize::FileFingerprint;
@@ -340,6 +340,7 @@ struct ApplyStatistics {
     seen_keys: BTreeSet<String>,
     duplicate_keys: usize,
     ragged: RaggedRows,
+    shared_claims: BTreeMap<(usize, usize), ExampleRows>,
 }
 
 impl ApplyStatistics {
@@ -364,6 +365,7 @@ impl ApplyStatistics {
             seen_keys: BTreeSet::new(),
             duplicate_keys: 0,
             ragged: RaggedRows::default(),
+            shared_claims: BTreeMap::new(),
         }
     }
 
@@ -378,6 +380,10 @@ impl ApplyStatistics {
             if field.status.is_worth_a_look() && tally.examples.len() < EXAMPLES_PER_STATUS {
                 tally.examples.push(row_label.to_string());
             }
+        }
+        for &pair in &split.shared_claims.0 {
+            let rows = self.shared_claims.entry(pair).or_default();
+            rows.add(|| row_label.to_string());
         }
         if !split.residual.is_empty() {
             self.residual_rows += 1;
@@ -438,6 +444,14 @@ impl ApplyStatistics {
         if self.duplicate_keys > 0 && recipe.input.key_column.is_some() {
             warnings.push(Warning::DuplicateKeys {
                 rows: self.duplicate_keys,
+            });
+        }
+        for ((first, second), rows) in &self.shared_claims {
+            warnings.push(Warning::OverlappingClaims {
+                first_column: self.columns[*first].clone(),
+                second_column: self.columns[*second].clone(),
+                rows: rows.rows,
+                examples: rows.examples.clone(),
             });
         }
         if self.ragged.has_extra_fields() {

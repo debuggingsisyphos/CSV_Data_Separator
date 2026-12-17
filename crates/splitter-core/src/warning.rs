@@ -35,6 +35,13 @@ pub enum Warning {
         rows: usize,
         examples: Vec<String>,
     },
+    /// Rows where two columns' steps took some of the same text, so both write it.
+    OverlappingClaims {
+        first_column: String,
+        second_column: String,
+        rows: usize,
+        examples: Vec<String>,
+    },
 }
 
 impl Warning {
@@ -78,6 +85,16 @@ impl fmt::Display for Warning {
             Self::ExtraFields { rows, examples } => write!(
                 formatter,
                 "{rows} rows have more fields than the header; the extra fields are not written ({})",
+                examples.join(", ")
+            ),
+            Self::OverlappingClaims {
+                first_column,
+                second_column,
+                rows,
+                examples,
+            } => write!(
+                formatter,
+                "{first_column} and {second_column} take the same text in {rows} rows ({})",
                 examples.join(", ")
             ),
         }

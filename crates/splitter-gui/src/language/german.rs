@@ -332,6 +332,11 @@ Ihre Dateien werden nicht angefasst",
     warning_extra_fields: Template(
         "{} Zeilen haben mehr Felder als die Kopfzeile; die überzähligen Felder werden nicht geschrieben ({})",
     ),
+    warning_overlapping_claims: Template(
+        "{} und {} nehmen in {} Zeilen denselben Text, beide schreiben ihn ({})",
+    ),
+    shared_claim: Template("Nimmt denselben Text wie Spalte {} in {} Zeilen"),
+    shared_claim_hint: "Beide Spalten enthielten dann diesen Text. Grenzen Sie eine der beiden Regeln ein, wenn das nicht gewollt ist.",
     check_every_column_first: "Prüfen Sie jede Spalte, bevor Sie die Datei annehmen.",
     accept_file: "Datei annehmen",
     accept_and_next: "Annehmen und die nächste Datei öffnen",

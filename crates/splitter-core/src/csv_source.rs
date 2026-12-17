@@ -504,7 +504,7 @@ pub struct ExampleRows {
 impl ExampleRows {
     pub const MAX_EXAMPLES: usize = 5;
 
-    fn add(&mut self, label: impl FnOnce() -> String) {
+    pub(crate) fn add(&mut self, label: impl FnOnce() -> String) {
         self.rows += 1;
         if self.examples.len() < Self::MAX_EXAMPLES {
             self.examples.push(label());

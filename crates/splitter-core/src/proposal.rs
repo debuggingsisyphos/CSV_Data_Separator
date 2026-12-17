@@ -271,6 +271,15 @@ pub struct PatternStats {
     pub examples: Vec<Example>,
     pub non_matching: Vec<String>,
     pub signatures: Vec<String>,
+    /// The recipe's columns that take some of the same text, as the step would at `apply`.
+    pub shared_claims: Vec<SharedClaim>,
+}
+
+/// A column of the recipe whose step takes some of the same text as another step, in so many rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedClaim {
+    pub column: String,
+    pub rows: usize,
 }
 
 impl PatternStats {
@@ -390,6 +399,15 @@ impl MatchTable {
             .map(|count| count.value)
             .collect();
         (stats, spans)
+    }
+
+    /// All the text the step takes in a row, also where earlier steps took it already.
+    pub(crate) fn spans_in(&self, row: usize) -> Vec<Span> {
+        self.rows[row]
+            .matches
+            .iter()
+            .map(|found| found.span.clone())
+            .collect()
     }
 
     /// How often each misspelling was taken for which value, most frequent first.

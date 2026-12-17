@@ -203,6 +203,16 @@ impl CompiledRecipe {
             .collect()
     }
 
+    /// The text each output column's step takes from a cell already read with the recipe's
+    /// input settings, in the order of the output columns.
+    pub fn claims(&self, cell: &str) -> Vec<Vec<Span>> {
+        self.steps
+            .iter()
+            .filter(|step| step.output_column().is_some())
+            .map(|step| step.extract(cell).covered().collect())
+            .collect()
+    }
+
     pub fn split(&self, cell: &str) -> SplitRow {
         let cell = &*self.input.read_cell(cell);
         let extractions: Vec<StepExtraction> =
@@ -213,6 +223,13 @@ impl CompiledRecipe {
             .collect();
         let residual = Residual::of(cell, &covered, &self.tokenizer);
         let residual_signature = TextSignature::of(residual.text());
+        let claims: Vec<Vec<Span>> = self
+            .steps
+            .iter()
+            .zip(&extractions)
+            .filter(|(step, _)| step.output_column().is_some())
+            .map(|(_, extraction)| extraction.covered().collect())
+            .collect();
         let fields = self
             .steps
             .iter()
@@ -233,7 +250,35 @@ impl CompiledRecipe {
                 Some(step.refine_with_residual(field, &residual_signature))
             })
             .collect();
-        SplitRow { fields, residual }
+        SplitRow {
+            fields,
+            residual,
+            shared_claims: SharedClaims::among(&claims),
+        }
+    }
+}
+
+/// Pairs of output columns (by their place) whose steps took some of the same text in a row.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SharedClaims(pub Vec<(usize, usize)>);
+
+impl SharedClaims {
+    fn among(claims: &[Vec<Span>]) -> Self {
+        let mut pairs = Vec::new();
+        for (first, first_spans) in claims.iter().enumerate() {
+            for (second, second_spans) in claims.iter().enumerate().skip(first + 1) {
+                if Self::overlap(first_spans, second_spans) {
+                    pairs.push((first, second));
+                }
+            }
+        }
+        Self(pairs)
+    }
+
+    pub fn overlap(first: &[Span], second: &[Span]) -> bool {
+        first
+            .iter()
+            .any(|span| second.iter().any(|other| span.overlaps(other)))
     }
 }
 
@@ -399,6 +444,7 @@ impl CompiledFlagExtraction {
 pub struct SplitRow {
     pub fields: Vec<FieldOutcome>,
     pub residual: Residual,
+    pub shared_claims: SharedClaims,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

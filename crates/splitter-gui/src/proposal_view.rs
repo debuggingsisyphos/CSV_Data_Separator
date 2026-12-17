@@ -29,10 +29,17 @@ impl PatternCheck {
             self.checked = current;
         }
         match &self.outcome {
-            Some(Ok(stats)) => ui.label(stats_summary(stats)),
-            Some(Err(error)) => ui.colored_label(ui.visuals().error_fg_color, error),
-            None => ui.weak(texts().enter_regex),
-        };
+            Some(Ok(stats)) => {
+                ui.label(stats_summary(stats));
+                shared_claims(ui, stats);
+            }
+            Some(Err(error)) => {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+            None => {
+                ui.weak(texts().enter_regex);
+            }
+        }
     }
 
     pub fn is_valid(&self) -> bool {
@@ -114,6 +121,7 @@ impl ProposalSummary<'_> {
                     .on_hover_text(stats.non_matching.join("\n"));
             }
         });
+        shared_claims(ui, stats);
     }
 
     fn problem_count(ui: &mut Ui, rows: usize, status: FieldStatus, hint: &str) {
@@ -126,6 +134,16 @@ impl ProposalSummary<'_> {
             format!("{rows} {}", texts().field_status(status)),
         )
         .on_hover_text(hint);
+    }
+}
+
+fn shared_claims(ui: &mut Ui, stats: &PatternStats) {
+    for claim in &stats.shared_claims {
+        let note = texts()
+            .shared_claim
+            .fill(&[&claim.column, &texts().number(claim.rows)]);
+        ui.colored_label(ui.visuals().warn_fg_color, note)
+            .on_hover_text(texts().shared_claim_hint);
     }
 }
 

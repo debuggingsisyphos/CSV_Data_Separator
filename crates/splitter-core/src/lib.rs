@@ -57,7 +57,7 @@ pub use project::{
 };
 pub use proposal::{
     AnalyzedSample, Candidate, Correction, Example, PatternStats, Proposal, ProposalEngine, Ranker,
-    ValueCount,
+    SharedClaim, ValueCount,
 };
 pub use proposers::{ProposalContext, Proposer};
 pub use recipe::{DeclinedProposal, InputSettings, OutputSettings, Placement, Recipe};
@@ -65,7 +65,7 @@ pub use replacing_file::ReplacingFile;
 pub use rule::{RuleDefinition, RuleMatch};
 pub use session::{ReviewSession, SessionDecline, SessionInput, SplitProgress};
 pub use spelling::{Speller, TypoTolerance};
-pub use split::{CompiledRecipe, FieldOutcome, FieldStatus, Residual, SplitRow};
+pub use split::{CompiledRecipe, FieldOutcome, FieldStatus, Residual, SharedClaims, SplitRow};
 pub use step::{
     CreationStats, FlagExtraction, NoiseRemoval, OnMultiple, Origin, ProposalKind, Provenance,
     Step, StepKind, ValueExtraction, ValueRange,

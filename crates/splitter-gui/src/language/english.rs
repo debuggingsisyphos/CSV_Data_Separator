@@ -330,6 +330,11 @@ none of your files are touched",
     warning_extra_fields: Template(
         "{} rows have more fields than the header; their extra fields are not written ({})",
     ),
+    warning_overlapping_claims: Template(
+        "{} and {} take the same text in {} rows, so both write it ({})",
+    ),
+    shared_claim: Template("Takes the same text as column {} in {} rows"),
+    shared_claim_hint: "Both columns would then contain that text. Narrow one of the two rules if that is not wanted.",
     check_every_column_first: "Check every column before accepting the file.",
     accept_file: "Accept file",
     accept_and_next: "Accept and open the next file",

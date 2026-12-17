@@ -1,11 +1,11 @@
 use crate::error::Result;
 use crate::identity::ProposalId;
 use crate::proposal::{
-    AnalyzedSample, Correction, PatternStats, Proposal, ProposalEngine, RowSpans, RowTally,
-    ValueCount,
+    AnalyzedSample, Correction, MatchTable, PatternStats, Proposal, ProposalEngine, RowSpans,
+    RowTally, SharedClaim, ValueCount,
 };
 use crate::recipe::Recipe;
-use crate::split::{CompiledRecipe, CompiledStep, Residual, StepExtraction};
+use crate::split::{CompiledRecipe, CompiledStep, Residual, SharedClaims, StepExtraction};
 use crate::step::Step;
 use crate::text::Span;
 use std::collections::{BTreeMap, BTreeSet};
@@ -100,7 +100,39 @@ impl WorkingSample {
 
     pub(crate) fn measure(&self, step: &Step) -> Result<(PatternStats, RowSpans)> {
         let table = self.engine.match_table(step, self.cells())?;
-        Ok(table.measure(self.cells(), &self.covered, self.analyzed.counted_rows()))
+        let (mut stats, spans) =
+            table.measure(self.cells(), &self.covered, self.analyzed.counted_rows());
+        if step.output_column().is_some() {
+            stats.shared_claims = self.shared_claims(&table);
+        }
+        Ok((stats, spans))
+    }
+
+    /// The recipe's columns whose steps take some of the text this table's step takes.
+    fn shared_claims(&self, table: &MatchTable) -> Vec<SharedClaim> {
+        let columns = self.compiled.output_columns();
+        let mut rows = vec![0; columns.len()];
+        let counted = &self.cells()[..self.analyzed.counted_rows()];
+        for (row, cell) in counted.iter().enumerate() {
+            let taken = table.spans_in(row);
+            if taken.is_empty() {
+                continue;
+            }
+            for (column, claimed) in self.compiled.claims(cell).iter().enumerate() {
+                if SharedClaims::overlap(&taken, claimed) {
+                    rows[column] += 1;
+                }
+            }
+        }
+        columns
+            .into_iter()
+            .zip(rows)
+            .filter(|&(_, rows)| rows > 0)
+            .map(|(column, rows)| SharedClaim {
+                column: column.to_string(),
+                rows,
+            })
+            .collect()
     }
 
     pub(crate) fn corrections(&self, step: &Step) -> Result<Vec<Correction>> {

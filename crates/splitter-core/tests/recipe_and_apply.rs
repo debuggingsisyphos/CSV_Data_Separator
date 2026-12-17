@@ -782,3 +782,40 @@ fn a_file_dropped_before_it_is_complete_leaves_the_target_as_it_was() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
     assert!(partial_files_in(directory.path()).is_empty());
 }
+
+#[test]
+fn columns_that_take_the_same_text_are_a_warning() {
+    let input = source("Bezeichnung\n16GB\nohne\n8 GB\n");
+    let mut recipe = single_step_recipe(Step::ExtractValue(value_step("RAM", r"(\d+)\s?GB")));
+    recipe.add_step(Step::ExtractValue(value_step("Speicher", r"(\d+\s?GB)")));
+    let (_, report) = run(&recipe, &input);
+    let overlapping: Vec<&Warning> = report
+        .warnings
+        .iter()
+        .filter(|warning| matches!(warning, Warning::OverlappingClaims { .. }))
+        .collect();
+    assert_eq!(
+        overlapping,
+        [&Warning::OverlappingClaims {
+            first_column: "RAM".to_string(),
+            second_column: "Speicher".to_string(),
+            rows: 2,
+            examples: vec!["row 1".to_string(), "row 3".to_string()],
+        }]
+    );
+    assert!(overlapping[0].needs_review());
+}
+
+#[test]
+fn columns_that_take_different_text_raise_no_overlap_warning() {
+    let input = source("Bezeichnung\n16GB RAM 512GB SSD\n");
+    let mut recipe = single_step_recipe(Step::ExtractValue(value_step("RAM", r"(\d+)\s?GB\s?RAM")));
+    recipe.add_step(Step::ExtractValue(value_step("SSD", r"(\d+)\s?GB\s?SSD")));
+    let (_, report) = run(&recipe, &input);
+    assert!(
+        !report
+            .warnings
+            .iter()
+            .any(|warning| matches!(warning, Warning::OverlappingClaims { .. }))
+    );
+}

@@ -83,6 +83,17 @@ impl fmt::Display for StatsLine<'_> {
         for (rows, status) in optional_counts.into_iter().filter(|(rows, _)| *rows > 0) {
             write!(formatter, "{VALUE_SEPARATOR}{rows} {}", status.label())?;
         }
+        for claim in &stats.shared_claims {
+            let note = format!(
+                "{} {} {} {} {}",
+                messages::SHARED_CLAIM,
+                claim.column,
+                messages::IN,
+                claim.rows,
+                messages::ROWS
+            );
+            write!(formatter, "\n  {}", style(note).yellow())?;
+        }
         Ok(())
     }
 }

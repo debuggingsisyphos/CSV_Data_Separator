@@ -553,7 +553,10 @@ impl ReviewSession {
     }
 
     fn show_front(&mut self) -> Result<()> {
-        self.draft = self.fresh_draft();
+        self.draft = self
+            .fresh_draft()
+            .map(|draft| draft.measured(&self.sample))
+            .transpose()?;
         match &self.draft {
             Some(draft) => self.log.proposal_shown(draft),
             None => Ok(()),
