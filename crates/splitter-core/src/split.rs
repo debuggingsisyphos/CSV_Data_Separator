@@ -62,6 +62,26 @@ struct FoundValue {
     corrected: bool,
 }
 
+impl FoundValue {
+    /// One entry per value, in the order first found; a repeat passes its flags on to it.
+    fn distinct(found: Vec<Self>) -> Vec<Self> {
+        let mut distinct: Vec<Self> = Vec::with_capacity(found.len());
+        for value in found {
+            match distinct
+                .iter_mut()
+                .find(|known| known.value.text == value.value.text)
+            {
+                Some(known) => {
+                    known.corrected |= value.corrected;
+                    known.value.unmapped |= value.value.unmapped;
+                }
+                None => distinct.push(value),
+            }
+        }
+        distinct
+    }
+}
+
 impl FieldOutcome {
     fn found(found: FoundValue) -> Self {
         let status = if found.value.unmapped {
@@ -316,14 +336,23 @@ impl CompiledValueExtraction {
         }
     }
 
-    fn resolve(&self, mut values: Vec<FoundValue>, any_rejected: bool) -> FieldOutcome {
+    /// The field from the values found: only several different values are ambiguous.
+    fn resolve(&self, found: Vec<FoundValue>, any_rejected: bool) -> FieldOutcome {
+        let last_found = found.last().map(|last| last.value.text.clone());
+        let mut values = FoundValue::distinct(found);
         match (values.len(), self.on_multiple) {
             (0, _) if any_rejected => {
                 FieldOutcome::missing(&self.missing_value, FieldStatus::OutOfRange)
             }
             (0, _) => FieldOutcome::missing(&self.missing_value, FieldStatus::NotMentioned),
             (1, _) | (_, OnMultiple::First) => FieldOutcome::found(values.swap_remove(0)),
-            (_, OnMultiple::Last) => FieldOutcome::found(values.pop().expect("several values")),
+            (_, OnMultiple::Last) => {
+                let last = values
+                    .iter()
+                    .position(|value| Some(&value.value.text) == last_found.as_ref())
+                    .expect("the last value found is among the distinct ones");
+                FieldOutcome::found(values.swap_remove(last))
+            }
             (_, OnMultiple::Join) => FieldOutcome::found(FoundValue {
                 corrected: values.iter().any(|found| found.corrected),
                 value: NormalizedValue {

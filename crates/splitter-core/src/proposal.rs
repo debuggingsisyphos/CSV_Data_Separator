@@ -335,7 +335,8 @@ impl MatchTable {
             if open.iter().any(|found| found.corrected) {
                 stats.corrected_rows += 1;
             }
-            if open.len() > 1 {
+            let distinct: BTreeSet<&str> = open.iter().map(|found| found.value.as_str()).collect();
+            if distinct.len() > 1 {
                 stats.ambiguous_rows += 1;
             }
             values.count_row(open.iter().map(|found| found.value.as_str()));

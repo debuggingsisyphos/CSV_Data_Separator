@@ -172,7 +172,7 @@ Input is incomplete in arbitrary combinations: any field can be missing from any
 - **Field status per row and step**, computed by `apply`, the session preview and `test`:
   - `matched`
   - `not_mentioned`: no match, and nothing suspicious in the residual
-  - `ambiguous`: several valid matches with `on_multiple = "none"`
+  - `ambiguous`: several different valid values with `on_multiple = "none"`; the same value found twice (`16GB / 16GB`) is one value
   - `out_of_range`
   - `unrecognized?`: no match, but the residual contains a token with one of the generic shapes the step matched when it was created (stored in `stats.shapes`, at most 5). This separates "the field really is missing" from "a rule is missing" (`16 GB DDR5`, `16G`). Steps without stored shapes (manual rules) never report it.
 
@@ -673,6 +673,7 @@ Decisions made while implementing, where the code deviates from or refines the s
 
 **Field statuses**
 
+- Values are deduplicated after normalization and the range check, in the order first found (a repeat passes its `corrected`/`unmapped` flags on): only several *different* values are ambiguous, `join` joins different values only, and `last` takes the value found last. The review's statistics (`ambiguous_rows`, uniqueness) count the same way, so the review and `apply` agree. **Output change for existing recipes:** rows such as `16GB / 16GB` or `Intel Core i7 (Intel vPro)`, which were `ambiguous` and empty, now get their value, and `join` no longer repeats a value.
 - A value rejected by `range` whose text another step claims (e.g. `512GB` rejected by RAM, taken by SSD) counts as `not_mentioned`, not `out_of_range`.
 - `range` parses a decimal comma (`15,6`) as well as a decimal point.
 - `unmapped` is an extra status for `map` lookups without a match when `default = "error"`.

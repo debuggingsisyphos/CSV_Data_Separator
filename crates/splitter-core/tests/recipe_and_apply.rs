@@ -191,6 +191,24 @@ fn on_multiple_options_choose_first_last_or_join() {
 }
 
 #[test]
+fn the_same_value_found_twice_is_not_ambiguous() {
+    let recipe = single_step_recipe(Step::ExtractValue(value_step("RAM", r"(\d+)\s?GB")));
+    let field = &split_one(&recipe, "16GB / 16GB").fields[0];
+    assert_eq!(
+        (field.value.as_str(), field.status),
+        ("16", FieldStatus::Matched)
+    );
+    let mut joining = value_step("RAM", r"(\d+)\s?GB");
+    joining.on_multiple = OnMultiple::Join;
+    let recipe = single_step_recipe(Step::ExtractValue(joining));
+    assert_eq!(split_one(&recipe, "8GB, 16GB, 8GB").fields[0].value, "8|16");
+    let mut last = value_step("RAM", r"(\d+)\s?GB");
+    last.on_multiple = OnMultiple::Last;
+    let recipe = single_step_recipe(Step::ExtractValue(last));
+    assert_eq!(split_one(&recipe, "8GB, 16GB, 8GB").fields[0].value, "8");
+}
+
+#[test]
 fn range_resolves_ambiguity_and_reports_out_of_range() {
     let mut step = value_step("RAM", r"(\d+)\s?GB");
     step.range = Some(ValueRange {

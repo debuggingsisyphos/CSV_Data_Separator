@@ -645,3 +645,37 @@ fn a_decision_whose_log_entry_fails_leaves_the_session_as_it_was() {
     session.undo().unwrap();
     assert!(session.recipe().steps.is_empty());
 }
+
+#[test]
+fn the_review_counts_only_different_values_in_a_row_as_ambiguous() {
+    let source = CsvSource::from_bytes(
+        "ram.csv",
+        "Artikelnummer;Bezeichnung\n1;16GB / 16GB\n2;8GB\n3;16GB, 512GB\n".as_bytes(),
+        SEMICOLON,
+        DialectOverrides::default(),
+    )
+    .unwrap();
+    let values = source.column_values(SOURCE_COLUMN).unwrap();
+    let sample = ColumnSample::evenly_spaced(SOURCE_COLUMN, values, 10);
+    let recipe = Recipe::new(
+        "ram",
+        InputSettings::new(SOURCE_COLUMN, None, source.dialect()),
+    );
+    let config = ProjectConfig::named("demo");
+    let log = DecisionLog::discarding(&config.log, &recipe.id);
+    let session = ReviewSession::start(
+        &sample,
+        SessionInput::describe(&source, 3),
+        recipe,
+        &config,
+        Path::new("."),
+        log,
+        &[],
+    )
+    .unwrap();
+    let stats = session
+        .evaluate_pattern(StepKind::ExtractValue, r"(\d+)\s?GB")
+        .unwrap();
+    assert_eq!(stats.matched_rows, 3);
+    assert_eq!(stats.ambiguous_rows, 1);
+}

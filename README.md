@@ -258,7 +258,8 @@ normalization operations (`trim`, `lowercase`, `uppercase`, `replace`, `regex_re
 Each field gets a status: `matched`, `not_mentioned`, `ambiguous`, `out_of_range`, `unrecognized?`
 (the field is empty but text of its shape remains in the residual), `unmapped` or `corrected`. `apply`
 counts them in the report, and `--status-column` adds a column listing the problems and corrections per
-row, so you can filter the rows that need attention in a spreadsheet.
+row, so you can filter the rows that need attention in a spreadsheet. A field is `ambiguous` only when the
+text names several *different* values; the same value twice (`16GB / 16GB`) is simply that value.
 
 **Typos.** Category steps proposed by splitter also take misspellings of their values (`typos = "auto"`):
 `Lenvo` becomes `Lenovo`, `Kuehler` becomes `Kühler`. Short words (under 5 letters) and words with digits
