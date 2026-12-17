@@ -75,12 +75,33 @@ impl RecipeShelf {
     }
 }
 
+/// What a recipe file name holds for the column looking for its own recipe.
+enum RecipeSlot {
+    Free,
+    Own,
+    Taken,
+}
+
+impl RecipeSlot {
+    fn at(path: &Path, column: &str) -> Self {
+        if !path.exists() {
+            return Self::Free;
+        }
+        match Recipe::load(path) {
+            Ok(recipe) if recipe.input.column == column => Self::Own,
+            _ => Self::Taken,
+        }
+    }
+}
+
 impl Workspace {
     const OUT_DIR: &'static str = "out";
     const CSV_EXTENSION: &'static str = "csv";
     const REPORT_EXTENSION: &'static str = "report.json";
     const NAME_SEPARATOR: char = '_';
     const PLAN_SUFFIX: &'static str = "_split";
+    const NAMED_CANDIDATES: usize = 2;
+    const FIRST_NUMBER: usize = 2;
 
     pub fn locate(directory: &Path) -> Self {
         Self {
@@ -135,9 +156,26 @@ impl Workspace {
         RecipeShelf::read(&self.recipes_dir())
     }
 
-    /// The recipe for splitting this column of this file: named after the file, or after the file
-    /// and the column when the file's name is already taken by a recipe for another column.
+    /// The recipe for splitting this column of this file: named after the file, else after the
+    /// file and the column, else numbered; never a name that holds a recipe for another column.
     pub fn own_recipe_path(&self, source: &CsvSource, column: &str) -> PathBuf {
+        let mut first_free = None;
+        for (place, path) in self.recipe_candidates(source, column).enumerate() {
+            match RecipeSlot::at(&path, column) {
+                RecipeSlot::Own => return path,
+                RecipeSlot::Free if place + 1 >= Self::NAMED_CANDIDATES => {
+                    return first_free.unwrap_or(path);
+                }
+                RecipeSlot::Free => {
+                    first_free.get_or_insert(path);
+                }
+                RecipeSlot::Taken => {}
+            }
+        }
+        unreachable!("the numbered recipe names never run out")
+    }
+
+    fn recipe_candidates(&self, source: &CsvSource, column: &str) -> impl Iterator<Item = PathBuf> {
         let stem = source.file_stem();
         let column_name: String = column
             .chars()
@@ -149,15 +187,14 @@ impl Workspace {
                 }
             })
             .collect();
-        let candidates = [
-            self.recipe_path(&stem),
-            self.recipe_path(&format!("{stem}{}{column_name}", Self::NAME_SEPARATOR)),
-        ];
-        let for_column = candidates
-            .iter()
-            .find(|path| Recipe::load(path).is_ok_and(|recipe| recipe.input.column == column));
-        let unused = || candidates.iter().find(|path| !path.exists());
-        for_column.or_else(unused).unwrap_or(&candidates[1]).clone()
+        let with_column = format!("{stem}{}{column_name}", Self::NAME_SEPARATOR);
+        let numbered_base = with_column.clone();
+        let numbered = (Self::FIRST_NUMBER..)
+            .map(move |number| format!("{numbered_base}{}{number}", Self::NAME_SEPARATOR));
+        [stem, with_column]
+            .into_iter()
+            .chain(numbered)
+            .map(|name| self.recipe_path(&name))
     }
 
     /// How far the own recipe for this column of this file has come.

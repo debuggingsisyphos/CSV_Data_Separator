@@ -369,6 +369,30 @@ fn a_recipe_is_named_after_the_file_and_then_after_the_column() {
 }
 
 #[test]
+fn columns_whose_names_look_alike_never_share_a_recipe_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = Workspace::locate(directory.path());
+    let source = named_source("artikel.csv", "Id;A B;A_B;A-B;A.B\n1;x;y;z;w\n");
+    for column in ["A B", "A_B"] {
+        let path = workspace.own_recipe_path(&source, column);
+        recipe_for(column, &source).save(&path).unwrap();
+    }
+    std::fs::write(directory.path().join("artikel_A_B_2.toml"), "not a recipe").unwrap();
+    let third = workspace.own_recipe_path(&source, "A-B");
+    assert_eq!(third, directory.path().join("artikel_A_B_3.toml"));
+    recipe_for("A-B", &source).save(&third).unwrap();
+    assert_eq!(
+        workspace.own_recipe_path(&source, "A.B"),
+        directory.path().join("artikel_A_B_4.toml")
+    );
+    assert_eq!(
+        workspace.own_recipe_path(&source, "A_B"),
+        directory.path().join("artikel_A_B.toml")
+    );
+    assert_eq!(workspace.own_recipe_path(&source, "A-B"), third);
+}
+
+#[test]
 fn the_recipe_shelf_lists_the_recipes_for_a_column() {
     let directory = tempfile::tempdir().unwrap();
     let workspace = Workspace::locate(directory.path());
