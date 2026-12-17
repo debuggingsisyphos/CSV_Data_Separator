@@ -768,6 +768,8 @@ Decisions made while implementing, where the code deviates from or refines the s
 
 - The repository uses SHA-256 object ids, which `actions/checkout` cannot fetch. The workflows check out with plain git in the object format of the triggering commit (64 hex characters → `sha256`).
 - Releases are built by a plain matrix workflow (`.github/workflows/release.yml`) instead of cargo-dist: Linux x86_64, Windows x86_64, macOS arm64 and x86_64, each archive with `splitter`, `splitter-gui`, README and LICENSE, plus `SHA256SUMS.txt`.
+- The release's first job stops when the tag without its `v` differs from `workspace.package.version`.
+- CI checks the minimum Rust versions (`cargo +1.85 check` for core and CLI, `cargo +1.95 check` for the GUI, both `--locked`).
 
 ## 15. Plan: working through a folder
 

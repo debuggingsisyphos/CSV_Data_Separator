@@ -310,8 +310,9 @@ needs Rust 1.95 or newer). The design and the decisions taken while implementing
 cargo test --workspace
 ```
 
-Pushing a tag `vX.Y.Z` (matching the version in `Cargo.toml`) builds the binaries and publishes them as
-a GitHub release.
+Pushing a tag `vX.Y.Z` builds the binaries and publishes them as a GitHub release; the release stops
+early when the tag does not match the version in `Cargo.toml`. CI also builds core and CLI with Rust 1.85
+and the GUI with 1.95.
 
 The performance check generates 100 000 rows and asserts the time budget (first proposal < 3 s,
 recomputation after a decision < 0.5 s, `apply` with 10 steps < 3 s):
