@@ -51,13 +51,23 @@ impl ProfileReport<'_> {
         match view {
             ProfileView::Shapes => {
                 let shapes = profile.shapes();
-                for count in shapes.counts().iter().take(SHAPES_SHOWN) {
+                let shown: Vec<_> = shapes
+                    .counts()
+                    .iter()
+                    .take(SHAPES_SHOWN)
+                    .map(|count| (count, count.shape.compact_display()))
+                    .collect();
+                let width = shown
+                    .iter()
+                    .map(|(_, shape)| shape.chars().count())
+                    .max()
+                    .unwrap_or_default();
+                for (count, shape) in shown {
                     let is_rare = shapes.rare().any(|rare| rare.shape == count.shape);
                     writeln!(
                         formatter,
-                        "  {}{:<30} {:>7}  {}",
+                        "  {}{shape:<width$} {:>7}  {}",
                         if is_rare { FINDING_MARK } else { QUIET_MARK },
-                        count.shape.compact_display(),
                         count.row_count(),
                         percent(shapes.share(count))
                     )?;

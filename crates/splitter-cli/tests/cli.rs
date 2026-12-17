@@ -97,6 +97,30 @@ fn inspect_reports_unknown_column_as_error() {
 }
 
 #[test]
+fn profile_lines_up_the_shape_counts_and_names_the_rule_of_each_suggestion() {
+    let finished = splitter()
+        .arg("profile")
+        .arg(demo("notebooks_de.csv"))
+        .args(["--column", "Bezeichnung"])
+        .run()
+        .success()
+        .stdout_contains("rule: packed_parts");
+    let stdout = String::from_utf8_lossy(&finished.0.stdout);
+    let count_columns: Vec<usize> = stdout
+        .lines()
+        .skip_while(|line| !line.ends_with("Shapes"))
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .map(|line| line.rfind("  ").expect("a gap before the share"))
+        .collect();
+    assert!(!count_columns.is_empty(), "no shapes listed:\n{stdout}");
+    assert!(
+        count_columns.windows(2).all(|pair| pair[0] == pair[1]),
+        "the counts do not line up:\n{stdout}"
+    );
+}
+
+#[test]
 fn apply_writes_output_and_report_and_strict_mode_signals_warnings() {
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("notebooks.csv");
