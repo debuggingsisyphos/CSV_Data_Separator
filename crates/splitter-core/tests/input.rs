@@ -328,3 +328,18 @@ fn ordinary_german_text_is_not_taken_for_garbled() {
     );
     assert!(!TextEncoding::looks_converted_twice("plain ascii"));
 }
+
+#[test]
+fn data_rows_know_their_line_whatever_ends_the_lines() {
+    const EXPECTED_LINES: [u64; 2] = [2, 3];
+    let line_feed = source(b"a;b\nx;y\nz;w\n", SEMICOLON);
+    let carriage_return_line_feed = source(b"a;b\r\nx;y\r\nz;w\r\n", SEMICOLON);
+    let with_byte_order_mark = source(b"\xef\xbb\xbfa;b\r\nx;y\r\nz;w\r\n", SEMICOLON);
+    for read in [line_feed, carriage_return_line_feed, with_byte_order_mark] {
+        let lines: Vec<u64> = read
+            .records_as_read()
+            .map(|record| record.unwrap().line)
+            .collect();
+        assert_eq!(lines, EXPECTED_LINES);
+    }
+}

@@ -461,6 +461,14 @@ impl CsvSource {
             .into_records()
     }
 
+    /// The line of the file a record starts on. After a CR LF line end the csv reader starts
+    /// the next record at the line feed, before it has counted that line.
+    fn line_of(&self, start: &csv::Position) -> u64 {
+        let byte = usize::try_from(start.byte()).unwrap_or(usize::MAX);
+        let starts_at_line_feed = self.text.as_bytes().get(byte) == Some(&b'\n');
+        start.line() + u64::from(starts_at_line_feed)
+    }
+
     /// The row of the file that starts at this byte of the text.
     pub(crate) fn record_at(&self, start: usize) -> Result<csv::StringRecord> {
         let rest = self.text.as_bytes().get(start..).unwrap_or_default();
@@ -594,7 +602,7 @@ impl CsvSource {
         data_rows.map(move |record| {
             let record = record?;
             Ok(SourceRecord {
-                line: record.position().map_or(0, csv::Position::line),
+                line: record.position().map_or(0, |start| self.line_of(start)),
                 width: RecordWidth::of(record.len(), self.header.width),
                 fields: self.header.fields(&record),
             })
