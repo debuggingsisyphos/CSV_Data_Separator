@@ -2,6 +2,7 @@ use crate::language::texts;
 use crate::settings::Settings;
 use crate::widgets::primary_button;
 use eframe::egui::{CentralPanel, CollapsingHeader, RichText, ScrollArea, Ui, ViewportCommand};
+use splitter_core::ReplacingFile;
 use std::any::Any;
 use std::backtrace::Backtrace;
 use std::cell::RefCell;
@@ -83,7 +84,7 @@ impl Crash {
         // A report that cannot be written leaves the window and Copy details.
         let path = Settings::folder()?.join(Self::REPORT_FILE);
         std::fs::create_dir_all(path.parent()?).ok()?;
-        std::fs::write(&path, self.details()).ok()?;
+        ReplacingFile::write_all_to(&path, self.details().as_bytes()).ok()?;
         Some(path)
     }
 

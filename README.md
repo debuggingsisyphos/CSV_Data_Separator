@@ -267,6 +267,9 @@ to two values is left alone. Corrected fields get the status `corrected`. In the
 proposal** lists the corrections; untick one that is no typo (it goes to `not_typo`), the ticked ones
 are kept as `aliases`. Recipes made before keep `typos` off, so their output does not change.
 
+Files are written next to their place and moved there only when complete: a crash or a failed run keeps
+the previous recipe, checklist or split file and leaves no half-written file.
+
 **Exit codes:** 0 = OK, 1 = error, 2 = finished with warnings (only with `--strict`).
 
 Errors say what happened, where, and what to do, the way the Rust compiler does:

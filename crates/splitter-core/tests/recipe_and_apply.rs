@@ -667,3 +667,43 @@ fn short_rows_alone_raise_no_warning() {
             .any(|warning| warning.contains("fields"))
     );
 }
+
+fn partial_files_in(directory: &Path) -> Vec<String> {
+    std::fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".partial"))
+        .collect()
+}
+
+#[test]
+fn a_failed_apply_keeps_the_previous_output_and_leaves_no_partial_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = Workspace::locate(directory.path());
+    let input = source(RAGGED);
+    let recipe = ram_recipe_for_bez(&input, None);
+    let output = directory.path().join("split.csv");
+    std::fs::write(&output, "previous output").unwrap();
+    std::fs::create_dir(Workspace::report_path(&output)).unwrap();
+    let applied = workspace.apply(&[recipe], &input, &output, &workspace.apply_options());
+    assert!(applied.is_err());
+    assert_eq!(std::fs::read_to_string(&output).unwrap(), "previous output");
+    assert!(partial_files_in(directory.path()).is_empty());
+}
+
+#[test]
+fn a_file_dropped_before_it_is_complete_leaves_the_target_as_it_was() {
+    use std::io::Write as _;
+    let directory = tempfile::tempdir().unwrap();
+    let target = directory.path().join("recipe.toml");
+    std::fs::write(&target, "old").unwrap();
+    let mut abandoned = splitter_core::ReplacingFile::create(&target).unwrap();
+    abandoned.write_all(b"half of the new").unwrap();
+    drop(abandoned);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "old");
+    assert!(partial_files_in(directory.path()).is_empty());
+
+    splitter_core::ReplacingFile::write_all_to(&target, b"new").unwrap();
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
+    assert!(partial_files_in(directory.path()).is_empty());
+}

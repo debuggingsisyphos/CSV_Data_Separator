@@ -279,5 +279,5 @@ impl Project {
 }
 
 fn write_file(path: &Path, content: &str) -> Result<()> {
-    std::fs::write(path, content).map_err(|error| SplitterError::io(path, error))
+    crate::replacing_file::ReplacingFile::write_all_to(path, content.as_bytes())
 }

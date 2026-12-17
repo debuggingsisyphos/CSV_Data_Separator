@@ -118,7 +118,7 @@ impl Checklist {
 
     pub fn save(&self, path: &Path) -> Result<()> {
         let text = toml_edit::ser::to_string_pretty(self).expect("a checklist always serializes");
-        std::fs::write(path, text).map_err(|error| SplitterError::io(path, error))
+        crate::replacing_file::ReplacingFile::write_all_to(path, text.as_bytes())
     }
 
     pub fn file(&self, file: &str) -> Option<&FileChecklist> {

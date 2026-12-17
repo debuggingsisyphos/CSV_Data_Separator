@@ -14,6 +14,7 @@ pub mod project;
 pub mod proposal;
 pub mod proposers;
 pub mod recipe;
+pub mod replacing_file;
 pub mod rule;
 pub mod session;
 pub mod shape;
@@ -57,6 +58,7 @@ pub use proposal::{
 };
 pub use proposers::{ProposalContext, Proposer};
 pub use recipe::{DeclinedProposal, InputSettings, OutputSettings, Placement, Recipe};
+pub use replacing_file::ReplacingFile;
 pub use rule::{RuleDefinition, RuleMatch};
 pub use session::{ReviewSession, SessionDecline, SessionInput, SplitProgress};
 pub use spelling::{Speller, TypoTolerance};

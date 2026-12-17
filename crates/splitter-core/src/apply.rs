@@ -4,6 +4,7 @@ use crate::identity::ContentHash;
 use crate::normalize::FileFingerprint;
 use crate::proposal::{RowTally, ValueCount};
 use crate::recipe::{ENGINE_VERSION, Placement, Recipe};
+use crate::replacing_file::ReplacingFile;
 use crate::split::{CompiledRecipe, FieldStatus, SplitRow};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -260,7 +261,7 @@ impl PlanReport {
             return only.save(path);
         }
         let json = serde_json::to_string_pretty(self).expect("reports always serialize to JSON");
-        std::fs::write(path, json).map_err(|error| SplitterError::io(path, error))
+        ReplacingFile::write_all_to(path, json.as_bytes())
     }
 }
 
@@ -307,7 +308,7 @@ impl ApplyReport {
 
     pub fn save(&self, path: &Path) -> Result<()> {
         let json = serde_json::to_string_pretty(self).expect("reports always serialize to JSON");
-        std::fs::write(path, json).map_err(|error| SplitterError::io(path, error))
+        ReplacingFile::write_all_to(path, json.as_bytes())
     }
 }
 

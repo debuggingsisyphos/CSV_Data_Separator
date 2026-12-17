@@ -4,6 +4,7 @@ use crate::language::texts;
 use crate::opened_csv::OpenedCsv;
 use crate::review::ReviewScreen;
 use eframe::egui::{Align, Label, Layout, RichText, Ui};
+use splitter_core::ReplacingFile;
 use std::path::{Path, PathBuf};
 
 /// Something the person did in the practice review that a lesson may be waiting for.
@@ -165,7 +166,7 @@ impl Practice {
 
     fn write(folder: &Path, name: &str, content: &[u8]) -> anyhow::Result<PathBuf> {
         let path = folder.join(name);
-        std::fs::write(&path, content)?;
+        ReplacingFile::write_all_to(&path, content)?;
         Ok(path)
     }
 }

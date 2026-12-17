@@ -149,7 +149,7 @@ impl Recipe {
             std::fs::create_dir_all(directory)
                 .map_err(|error| SplitterError::io(directory, error))?;
         }
-        std::fs::write(path, self.to_toml()).map_err(|error| SplitterError::io(path, error))
+        crate::replacing_file::ReplacingFile::write_all_to(path, self.to_toml().as_bytes())
     }
 
     pub fn to_toml(&self) -> String {

@@ -6,12 +6,11 @@ use crate::error::{Result, SplitterError};
 use crate::evaluation::{EvaluationReport, GoldStandard};
 use crate::project::{Project, ProjectConfig};
 use crate::recipe::Recipe;
+use crate::replacing_file::ReplacingFile;
 use crate::session::{ReviewSession, SessionInput};
 use crate::split::CompiledRecipe;
 use crate::suggestion::PreparedStep;
 use crate::text::Tokenizer;
-use std::fs::File;
-use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
 pub struct Workspace {
@@ -366,9 +365,10 @@ impl Workspace {
             std::fs::create_dir_all(directory)
                 .map_err(|error| SplitterError::io(directory, error))?;
         }
-        let file = File::create(output).map_err(|error| SplitterError::io(output, error))?;
-        let report = job.run(BufWriter::new(file), options)?;
+        let mut split_file = ReplacingFile::create(output)?;
+        let report = job.run(&mut split_file, options)?;
         report.save(&Self::report_path(output))?;
+        split_file.replace()?;
         Ok(report)
     }
 

@@ -1,6 +1,7 @@
 use crate::language::{Language, texts};
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
+use splitter_core::ReplacingFile;
 use std::path::PathBuf;
 
 /// What the person chose in the interface, kept between runs in their settings folder.
@@ -37,7 +38,7 @@ impl Settings {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        std::fs::write(&path, toml_edit::ser::to_string_pretty(self)?)?;
+        ReplacingFile::write_all_to(&path, toml_edit::ser::to_string_pretty(self)?.as_bytes())?;
         Ok(())
     }
 

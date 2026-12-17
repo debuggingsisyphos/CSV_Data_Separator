@@ -696,6 +696,7 @@ Decisions made while implementing, where the code deviates from or refines the s
 **Project**
 
 - The default locale is `de-DE`.
+- Every file the program writes (recipes, `checks.toml`, reports, `project.toml`, `.gitignore`, the split file, and the GUI's settings, practice files and crash report) goes through `ReplacingFile`: it is written to `.<name>.<process id>.partial` next to the target, synced to the disk and renamed over the target (`rename` replaces the target on Windows too); dropped before `replace`, the partial file is removed. `apply` puts the report in place before the split file, so a run that fails keeps the previous output and leaves no partial file. The decision log stays append-only, one write per record.
 
 **CLI**
 
