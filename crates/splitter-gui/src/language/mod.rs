@@ -150,6 +150,7 @@ pub struct Texts {
     pub delimiter: &'static str,
     pub rows: Counted,
     pub left_out_columns: Counted,
+    pub rows_above_header: Counted,
     pub project: &'static str,
     pub no_project_hint: &'static str,
     pub create_project: &'static str,

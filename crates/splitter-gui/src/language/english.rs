@@ -47,6 +47,10 @@ Untick a word that is no misspelling; the ticked ones are kept in the recipe as 
         one: "empty column without a name left out",
         many: "empty columns without a name left out",
     },
+    rows_above_header: Counted {
+        one: "row above the header left out",
+        many: "rows above the header left out",
+    },
     project: "Project",
     no_project_hint: "The recipe is saved as a single file next to the CSV and no decision log is written. \
 A project keeps recipes, gold files, decision logs and output together.",

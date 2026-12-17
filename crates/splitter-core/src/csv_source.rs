@@ -187,21 +187,54 @@ pub struct CsvSource {
     header: HeaderRow,
 }
 
-/// The first row's names and where the columns read sit in the file. A column without a name
+/// The header row's names and where the columns read sit in the file. A column without a name
 /// that is empty in every row is left out: spreadsheets leave such columns behind when cells
-/// beyond the data were once touched.
+/// beyond the data were once touched. When the first row cannot be the header, as with a title
+/// above the table, the header is the first row that names every column with values and is
+/// clearly fuller than each row above it.
 #[derive(Debug, Clone, Default)]
 struct HeaderRow {
+    row: usize,
     names: Vec<String>,
     positions: Vec<usize>,
     width: usize,
 }
 
 impl HeaderRow {
+    const ROWS_SEARCHED: usize = 20;
+    const MOST_FILLED_SHARE_ABOVE: f64 = 0.5;
+
     fn read(source: &CsvSource) -> Result<Self> {
-        let names: Vec<String> = source
-            .reader()
-            .headers()?
+        let first_row = Self::at(source, 0);
+        let first_row_is_no_header = matches!(
+            first_row,
+            Err(SplitterError::UnnamedColumns(_) | SplitterError::MissingHeader)
+        );
+        if !first_row_is_no_header {
+            return first_row;
+        }
+        let mut most_filled_above = 0;
+        for (row, record) in source.all_records().take(Self::ROWS_SEARCHED).enumerate() {
+            let filled = filled_fields(&record?);
+            let fuller_than_above =
+                crate::share(most_filled_above, filled) < Self::MOST_FILLED_SHARE_ABOVE;
+            if row > 0 && fuller_than_above {
+                if let Ok(header) = Self::at(source, row) {
+                    return Ok(header);
+                }
+            }
+            most_filled_above = most_filled_above.max(filled);
+        }
+        first_row
+    }
+
+    fn at(source: &CsvSource, row: usize) -> Result<Self> {
+        let record = source
+            .all_records()
+            .nth(row)
+            .transpose()?
+            .ok_or(SplitterError::MissingHeader)?;
+        let names: Vec<String> = record
             .iter()
             .map(|header| header.trim().to_string())
             .collect();
@@ -211,7 +244,7 @@ impl HeaderRow {
         let unnamed: Vec<usize> = (0..names.len())
             .filter(|&position| names[position].is_empty())
             .collect();
-        let unnamed_with_values = source.positions_with_values(&unnamed)?;
+        let unnamed_with_values = source.positions_with_values(&unnamed, row)?;
         if unnamed_with_values.len() > 1 {
             let numbers = unnamed_with_values.iter().map(|position| position + 1);
             return Err(SplitterError::UnnamedColumns(numbers.collect()));
@@ -228,6 +261,7 @@ impl HeaderRow {
             }
         }
         Ok(Self {
+            row,
             names: positions
                 .iter()
                 .map(|&position| names[position].clone())
@@ -247,6 +281,13 @@ impl HeaderRow {
     fn left_out(&self) -> usize {
         self.width - self.positions.len()
     }
+}
+
+fn filled_fields(record: &csv::StringRecord) -> usize {
+    record
+        .iter()
+        .filter(|field| !field.trim().is_empty())
+        .count()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -320,10 +361,10 @@ impl CsvSource {
         })
     }
 
-    /// Which of the given positions hold a value in some row.
-    fn positions_with_values(&self, positions: &[usize]) -> Result<Vec<usize>> {
+    /// Which of the given positions hold a value in some row below the header row.
+    fn positions_with_values(&self, positions: &[usize], header_row: usize) -> Result<Vec<usize>> {
         let mut empty: Vec<usize> = positions.to_vec();
-        for record in self.reader().into_records() {
+        for record in self.all_records().skip(header_row + 1) {
             if empty.is_empty() {
                 break;
             }
@@ -337,12 +378,14 @@ impl CsvSource {
             .collect())
     }
 
-    fn reader(&self) -> csv::Reader<&[u8]> {
+    /// Every row of the file, the header row and any rows above it included.
+    fn all_records(&self) -> impl Iterator<Item = csv::Result<csv::StringRecord>> + '_ {
         csv::ReaderBuilder::new()
-            .has_headers(true)
+            .has_headers(false)
             .flexible(true)
             .delimiter(self.dialect.delimiter)
             .from_reader(self.text.as_bytes())
+            .into_records()
     }
 
     pub fn file_name(&self) -> &str {
@@ -368,6 +411,11 @@ impl CsvSource {
         &self.header.names
     }
 
+    /// How many rows above the header row, such as a title, were left out.
+    pub fn rows_above_header(&self) -> usize {
+        self.header.row
+    }
+
     /// How many columns without a name and without values were left out.
     pub fn left_out_columns(&self) -> usize {
         self.header.left_out()
@@ -389,7 +437,8 @@ impl CsvSource {
     }
 
     pub fn source_records(&self) -> impl Iterator<Item = Result<SourceRecord>> + '_ {
-        self.reader().into_records().map(move |record| {
+        let data_rows = self.all_records().skip(self.header.row + 1);
+        data_rows.map(move |record| {
             let record = record?;
             Ok(SourceRecord {
                 line: record.position().map_or(0, csv::Position::line),

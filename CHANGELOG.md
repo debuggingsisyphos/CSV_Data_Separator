@@ -26,6 +26,10 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
   are empty in every row are now left out, also from the split file, and the file header says how
   many. Several columns without
   a name that do hold values give an error that names their positions.
+- A title above the table (`Artikelexport Dezember;;;;`, an export date, an empty row) made the first
+  row look like a header with many unnamed columns. When the first row cannot be the header, splitter
+  now takes the first of the next rows that names every column with values and is clearly fuller than
+  the rows above; those rows are left out, also from the split file, and the file header says how many.
 - **Ignore as noise** on a category proposal (`Notebook | Ultrabook | …`) failed with "the recipe is not
   valid"; the category is now removed from the leftover text, only with the values kept in **Refine**.
 

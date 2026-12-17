@@ -26,6 +26,8 @@ pub const LABEL_SHORT_ROWS: &str = "Short rows";
 pub const LABEL_LEFT_OUT: &str = "Left out";
 pub const EMPTY_UNNAMED_COLUMN: &str = "empty column without a name";
 pub const EMPTY_UNNAMED_COLUMNS: &str = "empty columns without a name";
+pub const ROW_ABOVE_HEADER: &str = "row above the header";
+pub const ROWS_ABOVE_HEADER: &str = "rows above the header";
 pub const LABEL_COLUMNS: &str = "Columns (filled rows)";
 pub const LABEL_SAMPLE_VALUES: &str = "Sample values of";
 

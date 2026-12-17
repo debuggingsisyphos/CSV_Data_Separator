@@ -47,6 +47,10 @@ Ein Wort abwählen, das kein Tippfehler ist; die ausgewählten bleiben im Rezept
         one: "leere Spalte ohne Namen ausgelassen",
         many: "leere Spalten ohne Namen ausgelassen",
     },
+    rows_above_header: Counted {
+        one: "Zeile über der Kopfzeile ausgelassen",
+        many: "Zeilen über der Kopfzeile ausgelassen",
+    },
     project: "Projekt",
     no_project_hint: "Das Rezept wird als einzelne Datei neben der CSV gespeichert, und es wird kein Entscheidungsprotokoll geschrieben. \
 Ein Projekt hält Rezepte, Goldstandard-Dateien, Entscheidungsprotokolle und Ausgaben zusammen.",

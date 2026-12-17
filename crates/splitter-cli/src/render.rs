@@ -93,14 +93,23 @@ impl fmt::Display for InspectView<'_> {
         formatter.writeln_labeled(messages::LABEL_ENCODING, dialect.encoding.label())?;
         formatter.writeln_labeled(messages::LABEL_DELIMITER, dialect.delimiter_label())?;
         formatter.writeln_labeled(messages::LABEL_ROWS, self.profile.rows)?;
-        let left_out = self.source.left_out_columns();
-        if left_out > 0 {
-            let noun = if left_out == 1 {
-                messages::EMPTY_UNNAMED_COLUMN
-            } else {
-                messages::EMPTY_UNNAMED_COLUMNS
-            };
-            formatter.writeln_labeled(messages::LABEL_LEFT_OUT, format!("{left_out} {noun}"))?;
+        let left_out = [
+            (
+                self.source.rows_above_header(),
+                messages::ROW_ABOVE_HEADER,
+                messages::ROWS_ABOVE_HEADER,
+            ),
+            (
+                self.source.left_out_columns(),
+                messages::EMPTY_UNNAMED_COLUMN,
+                messages::EMPTY_UNNAMED_COLUMNS,
+            ),
+        ];
+        for (count, one, many) in left_out {
+            if count > 0 {
+                let noun = if count == 1 { one } else { many };
+                formatter.writeln_labeled(messages::LABEL_LEFT_OUT, format!("{count} {noun}"))?;
+            }
         }
         write!(formatter, "{}", RaggedLines(&self.profile.ragged))?;
         writeln!(formatter, "{}", style(messages::LABEL_COLUMNS).bold())?;

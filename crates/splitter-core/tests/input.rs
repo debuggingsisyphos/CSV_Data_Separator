@@ -136,6 +136,36 @@ fn one_column_without_a_name_but_with_values_is_read() {
 }
 
 #[test]
+fn title_rows_above_the_header_are_left_out() {
+    let source = source(
+        b"Artikelliste M\xc3\xa4rz;;;;\n;;;;\nID;Beschreibung;Preis;;\n1;\"Kabel, 2 m / \"\"Pro\"\"\";5;;\n2;Monitor 27\", 4K;199;;\n",
+        COMMA,
+    );
+    assert_eq!(source.headers(), ["ID", "Beschreibung", "Preis"]);
+    assert_eq!(source.rows_above_header(), 2);
+    assert_eq!(source.left_out_columns(), 2);
+    let records: Vec<Vec<String>> = source.records().map(Result::unwrap).collect();
+    assert_eq!(
+        records,
+        [
+            ["1", "Kabel, 2 m / \"Pro\"", "5"],
+            ["2", "Monitor 27\", 4K", "199"]
+        ]
+    );
+}
+
+#[test]
+fn a_header_with_gaps_is_not_skipped_for_a_fuller_data_row() {
+    let result = CsvSource::from_bytes(
+        "x.csv",
+        b"a;;;b\n1;x;y;2\n3;u;v;4\n",
+        SEMICOLON,
+        DialectOverrides::default(),
+    );
+    assert!(matches!(result, Err(SplitterError::UnnamedColumns(_))));
+}
+
+#[test]
 fn several_columns_without_a_name_but_with_values_are_rejected() {
     let result = CsvSource::from_bytes(
         "x.csv",
