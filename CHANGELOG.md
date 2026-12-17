@@ -8,6 +8,22 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
 
 ### Changes
 
+- **Delimiters are scored, not all-or-nothing.** A file with a few irregular rows is no longer read
+  as one `;` column: each candidate is judged by how many rows agree on its number of fields and how
+  many rows it splits, and it must split the header row. A delimiter that does not occur is never
+  taken. When the evidence is weak the window says **angenommen** (assumed) instead of **erkannt**,
+  and `inspect` says `(assumed …)`. A reading that gives one column while another delimiter would
+  split the file is a finding that stops the file, with **Read with , between the fields** as its
+  repair.
+- **The review promises what `apply` writes.** Coverage counts the rows that get a value, so rows
+  where several different values were found no longer count as covered, and the preview shows
+  *ambiguous* where `apply` leaves the field empty. The text of such rows stays in the residual.
+- `apply` refuses to write over the file it reads.
+- An Excel workbook saved under a `.csv` name, or a file that is not text, stops with a problem that
+  says so, and for a workbook how to save it as CSV.
+- Text converted twice through Latin-1 (`ß` as `Ã` and an invisible control character) is recognised
+  and repaired by **Read repaired** / `--encoding utf-8-twice`; its control characters are no longer
+  offered for removal.
 - **One place to move on.** A bar along the bottom of every screen holds the way back on the left
   (Alt+↑) and the way on at the right, filled and taking Enter when it is the recommended move, with a
   sentence on where things stand: **Open** on the start card; **Create project in this folder** and

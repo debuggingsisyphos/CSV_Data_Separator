@@ -1,11 +1,11 @@
 use crate::messages;
 use console::style;
-use splitter_core::CsvSource;
 use splitter_core::{
     AnalyzedSample, ApplyReport, ChangeIndex, CharacterInventory, ColumnSample, CsvFolder,
     EvaluationReport, ExampleRows, FieldStatus, FileCheck, FileState, HiddenCharacter, PlanReport,
     PreparationRule, ReadingFinding, ReadingReport, SourceProfile, ValueCount,
 };
+use splitter_core::{CsvSource, DelimiterOrigin};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -76,7 +76,17 @@ impl fmt::Display for InspectView<'_> {
         let dialect = self.source.dialect();
         formatter.writeln_labeled(messages::LABEL_FILE, self.source.file_name())?;
         formatter.writeln_labeled(messages::LABEL_ENCODING, dialect.encoding.label())?;
-        formatter.writeln_labeled(messages::LABEL_DELIMITER, dialect.delimiter_label())?;
+        let delimiter = match self.source.delimiter_origin() {
+            DelimiterOrigin::Assumed => {
+                format!(
+                    "{} ({})",
+                    dialect.delimiter_label(),
+                    messages::DELIMITER_ASSUMED
+                )
+            }
+            DelimiterOrigin::Detected | DelimiterOrigin::Chosen => dialect.delimiter_label(),
+        };
+        formatter.writeln_labeled(messages::LABEL_DELIMITER, delimiter)?;
         formatter.writeln_labeled(messages::LABEL_ROWS, self.profile.rows)?;
         let left_out = [
             (

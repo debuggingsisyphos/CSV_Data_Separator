@@ -10,6 +10,7 @@ pub struct ReadingTexts {
     pub encoding: &'static str,
     pub delimiter: &'static str,
     pub detected: Template,
+    pub assumed: Template,
     pub tab: &'static str,
     pub quotes_mark_fields: &'static str,
     pub quotes_mark_fields_hint: &'static str,
@@ -73,6 +74,7 @@ pub struct ReadingTexts {
     pub show: &'static str,
     pub show_hint: &'static str,
     pub read_as: Template,
+    pub read_with_delimiter: Template,
     pub read_names_from: Template,
     pub read_quotes_as_text: &'static str,
     pub add_ready_made_rule: &'static str,
@@ -87,6 +89,7 @@ pub struct ReadingTexts {
     pub quote_not_closed: Counted,
     pub repeated_header: Counted,
     pub rule_for_missing_column: Template,
+    pub other_delimiter: Template,
     pub extra_fields_advice: &'static str,
     pub quote_not_closed_advice: &'static str,
     pub repeated_header_advice: &'static str,
@@ -201,6 +204,13 @@ impl ReadingTexts {
         }
     }
 
+    pub fn delimiter_name(&self, byte: u8) -> String {
+        match byte {
+            b'\t' => self.tab.to_string(),
+            other => char::from(other).to_string(),
+        }
+    }
+
     pub fn finding(&self, finding: &ReadingFinding) -> String {
         let count = finding.rows.rows;
         let counted = match &finding.kind {
@@ -219,6 +229,11 @@ impl ReadingTexts {
             FindingKind::RuleForMissingColumn(column) => {
                 return self.rule_for_missing_column.fill(&[column]);
             }
+            FindingKind::OtherDelimiter(delimiter) => {
+                return self
+                    .other_delimiter
+                    .fill(&[&self.delimiter_name(delimiter.byte())]);
+            }
         };
         counted.of(count)
     }
@@ -235,6 +250,9 @@ impl ReadingTexts {
 
     pub fn remedy(&self, remedy: &Remedy) -> String {
         match remedy {
+            Remedy::Delimiter(delimiter) => self
+                .read_with_delimiter
+                .fill(&[&self.delimiter_name(delimiter.byte())]),
             Remedy::Encoding(encoding) => self.read_as.fill(&[&encoding.label()]),
             Remedy::HeaderRow(row) => self.read_names_from.fill(&[row]),
             Remedy::QuotesAsText => self.read_quotes_as_text.to_string(),

@@ -2,8 +2,8 @@ use crate::messages;
 use crate::render::{LabeledWrite, TOP_TOKENS_SHOWN, VALUE_SEPARATOR, counts, percent};
 use console::{Alignment, style};
 use splitter_core::{
-    FieldStatus, PatternStats, Preview, ProposalDraft, Recipe, ReviewSession, Span, Step,
-    VocabularyEntry,
+    FieldOutcome, FieldStatus, PatternStats, Preview, ProposalDraft, Recipe, ReviewSession, Span,
+    Step, VocabularyEntry,
 };
 use std::collections::BTreeSet;
 use std::fmt;
@@ -322,8 +322,8 @@ impl fmt::Display for PreviewTable<'_> {
             .iter()
             .map(|row| {
                 let mut cells = vec![row.original.clone()];
-                cells.extend(row.values.iter().cloned());
-                cells.push(row.proposed.clone().unwrap_or_default());
+                cells.extend(row.values.iter().map(shown_field));
+                cells.push(row.proposed.as_ref().map(shown_field).unwrap_or_default());
                 cells.push(row.residual.clone());
                 cells
             })
@@ -360,5 +360,14 @@ impl fmt::Display for PreviewTable<'_> {
             writeln!(formatter, "{}", render(row))?;
         }
         Ok(())
+    }
+}
+
+/// A value as `apply` writes it, with the status named where several values left it empty.
+fn shown_field(field: &FieldOutcome) -> String {
+    if field.is_ambiguous() {
+        format!("[{}]", FieldStatus::Ambiguous.label())
+    } else {
+        field.value.clone()
     }
 }

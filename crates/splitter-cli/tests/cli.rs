@@ -163,6 +163,26 @@ fn apply_writes_output_and_report_and_strict_mode_signals_warnings() {
 }
 
 #[test]
+fn apply_refuses_to_write_over_its_input() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("notebooks.csv");
+    std::fs::copy(demo("notebooks_de.csv"), &input).unwrap();
+    let before = std::fs::read(&input).unwrap();
+    splitter()
+        .current_dir(directory.path())
+        .arg("apply")
+        .arg(&input)
+        .arg("--recipe")
+        .arg(demo("recipes/notebooks.toml"))
+        .arg("--out")
+        .arg(directory.path().join(".").join("notebooks.csv"))
+        .run()
+        .code(FAILURE)
+        .stderr_contains("output_is_input");
+    assert_eq!(std::fs::read(&input).unwrap(), before);
+}
+
+#[test]
 fn rows_with_extra_fields_make_strict_apply_signal_warnings() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("ragged.csv");

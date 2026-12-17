@@ -37,8 +37,8 @@ pub use apply::{
 };
 pub use checklist::{AcceptedFile, Checklist, ColumnVerdict, FileChecklist};
 pub use csv_source::{
-    ColumnFill, ColumnSample, CsvDialect, CsvSource, ExampleRows, RaggedRows, RecordWidth,
-    SourceProfile, SourceRecord, TextEncoding,
+    ColumnFill, ColumnSample, CsvDialect, CsvSource, DelimiterOrigin, ExampleRows, NotText,
+    RaggedRows, RecordWidth, SourceProfile, SourceRecord, TextEncoding,
 };
 pub use decision_log::{
     Decision, DecisionDetails, DecisionLog, DecisionSink, DiscardingSink, JsonLinesFile, LogEvent,

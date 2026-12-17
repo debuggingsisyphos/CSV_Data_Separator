@@ -8,9 +8,9 @@ use crate::rule_editor::{CharacterList, EditorOutcome, RuleEditor};
 use crate::widgets::{LayerRail, StepBar, StepMove, VALUE_SEPARATOR, file_name};
 use eframe::egui::{CentralPanel, ComboBox, Grid, Id, Modal, Panel, RichText, ScrollArea, Ui};
 use splitter_core::{
-    ChangeIndex, CharacterInventory, CsvDialect, CsvFolder, Delimiter, Fix, NormalizeOp,
-    PreparationRule, ReadingChange, ReadingDoubt, ReadingFinding, ReadingPreview, ReadingSettings,
-    Remedy, RowNumber, TextEncoding, Workspace,
+    ChangeIndex, CharacterInventory, CsvDialect, CsvFolder, Delimiter, DelimiterOrigin, Fix,
+    NormalizeOp, PreparationRule, ReadingChange, ReadingDoubt, ReadingFinding, ReadingPreview,
+    ReadingSettings, Remedy, RowNumber, TextEncoding, Workspace,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -483,7 +483,7 @@ impl ReadingScreen {
                 self.encoding_choice(ui, says, detected);
                 ui.end_row();
                 ui.label(says.delimiter);
-                self.delimiter_choice(ui, says, detected);
+                self.delimiter_choice(ui, says);
                 ui.end_row();
                 ui.label(says.header_row)
                     .on_hover_text(says.header_row_hint);
@@ -533,29 +533,31 @@ impl ReadingScreen {
             });
     }
 
-    fn delimiter_choice(&mut self, ui: &mut Ui, says: &ReadingTexts, detected: Option<CsvDialect>) {
-        let named = |byte: u8| match byte {
-            b'\t' => says.tab.to_string(),
-            other => format!("{}", other as char),
-        };
-        let detected_label = detected.map_or_else(String::new, |dialect| {
-            says.detected.fill(&[&named(dialect.delimiter)])
+    fn delimiter_choice(&mut self, ui: &mut Ui, says: &ReadingTexts) {
+        let found_label = self.preview.as_ref().map_or_else(String::new, |preview| {
+            let name = says.delimiter_name(preview.dialect().delimiter);
+            match preview.delimiter_origin() {
+                DelimiterOrigin::Assumed => says.assumed.fill(&[&name]),
+                DelimiterOrigin::Detected | DelimiterOrigin::Chosen => says.detected.fill(&[&name]),
+            }
         });
         let selected = self
             .settings
             .delimiter
-            .map_or(detected_label.clone(), |delimiter| named(delimiter.byte()));
+            .map_or(found_label.clone(), |delimiter| {
+                says.delimiter_name(delimiter.byte())
+            });
         ComboBox::from_id_salt("delimiter")
             .selected_text(selected)
             .width(Self::COMBO_WIDTH)
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.settings.delimiter, None, detected_label);
+                ui.selectable_value(&mut self.settings.delimiter, None, found_label);
                 for byte in CsvDialect::CANDIDATE_DELIMITERS {
                     if let Ok(delimiter) = Delimiter::try_from(byte) {
                         ui.selectable_value(
                             &mut self.settings.delimiter,
                             Some(delimiter),
-                            named(byte),
+                            says.delimiter_name(byte),
                         );
                     }
                 }

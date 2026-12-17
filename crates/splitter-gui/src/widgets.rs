@@ -5,7 +5,9 @@ use eframe::egui::{
     Modifiers, Panel, Response, RichText, ScrollArea, Sense, Stroke, TextFormat, TextStyle,
     TextWrapMode, Ui, Vec2,
 };
-use splitter_core::{FieldStatus, PatternStats, Preview, PreviewRow, Span, ValueCount};
+use splitter_core::{
+    FieldOutcome, FieldStatus, PatternStats, Preview, PreviewRow, Span, ValueCount,
+};
 use std::path::Path;
 
 const ELLIPSIS: char = '…';
@@ -190,14 +192,26 @@ impl PreviewTable<'_> {
             &row.recipe_spans,
         ));
         for value in &row.values {
-            Self::cell(ui, value, RichText::into);
+            Self::field(ui, value, RichText::into);
         }
         if self.proposed_column.is_some() {
-            let proposed = row.proposed.as_deref().unwrap_or_default();
-            Self::cell(ui, proposed, RichText::strong);
+            match &row.proposed {
+                Some(proposed) => Self::field(ui, proposed, RichText::strong),
+                None => Self::cell(ui, "", RichText::strong),
+            }
         }
         Self::cell(ui, &row.residual, RichText::weak);
         ui.end_row();
+    }
+
+    /// A value as `apply` writes it; where several values left it empty, the status in italics.
+    fn field(ui: &mut Ui, field: &FieldOutcome, emphasis: impl FnOnce(RichText) -> RichText) {
+        if field.is_ambiguous() {
+            let status = texts().field_status(FieldStatus::Ambiguous);
+            Self::cell(ui, status, |text| text.italics().weak());
+        } else {
+            Self::cell(ui, &field.value, emphasis);
+        }
     }
 
     fn cell(ui: &mut Ui, text: &str, emphasis: impl FnOnce(RichText) -> RichText) {

@@ -83,6 +83,11 @@ impl FoundValue {
 }
 
 impl FieldOutcome {
+    /// Several different values were found and none was written.
+    pub fn is_ambiguous(&self) -> bool {
+        self.status == FieldStatus::Ambiguous
+    }
+
     fn found(found: FoundValue) -> Self {
         let status = if found.value.unmapped {
             FieldStatus::Unmapped
@@ -121,8 +126,17 @@ impl StepExtraction {
         }
     }
 
+    /// The text the step takes from the cell: none when it writes no value for what it found,
+    /// so that the text stays in the residual.
     pub fn covered(&self) -> impl Iterator<Item = Span> + '_ {
-        self.matches.iter().map(|found| found.span.clone())
+        let writes_nothing = self
+            .field
+            .as_ref()
+            .is_some_and(|field| field.status == FieldStatus::Ambiguous);
+        self.matches
+            .iter()
+            .filter(move |_| !writes_nothing)
+            .map(|found| found.span.clone())
     }
 }
 
@@ -198,8 +212,7 @@ impl CompiledRecipe {
     pub fn covered_spans(&self, cell: &str) -> Vec<Span> {
         self.steps
             .iter()
-            .flat_map(|step| step.extract(cell).matches)
-            .map(|found| found.span)
+            .flat_map(|step| step.extract(cell).covered().collect::<Vec<_>>())
             .collect()
     }
 

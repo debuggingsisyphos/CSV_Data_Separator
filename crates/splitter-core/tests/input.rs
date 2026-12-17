@@ -1,8 +1,9 @@
 mod support;
 
 use splitter_core::{
-    CharacterIssue, ColumnSample, CsvSource, Delimiter, Fix, ProblemKind, ReadingSettings,
-    RowFilter, RowNumber, SplitterError, TextEncoding,
+    CharacterIssue, ColumnSample, CsvSource, Delimiter, DelimiterOrigin, FindingKind, Fix, NotText,
+    ProblemKind, ReadingFinding, ReadingSettings, RowFilter, RowNumber, SplitterError,
+    TextEncoding,
 };
 use support::{COMMA, SEMICOLON, demo_text, windows_1252};
 
@@ -342,4 +343,114 @@ fn data_rows_know_their_line_whatever_ends_the_lines() {
             .collect();
         assert_eq!(lines, EXPECTED_LINES);
     }
+}
+
+fn comma_rows_with_extra_fields(rows: usize, with_extra_field: usize) -> String {
+    let mut text = String::from("Name,Street,City\n");
+    for row in 0..rows {
+        let street = if row < with_extra_field {
+            "24, place Kléber"
+        } else {
+            "Obere Str. 57"
+        };
+        text.push_str(&format!("Customer {row},{street},Berlin\n"));
+    }
+    text
+}
+
+#[test]
+fn a_few_rows_with_extra_fields_do_not_hide_the_delimiter() {
+    let source = source(comma_rows_with_extra_fields(20, 2).as_bytes(), SEMICOLON);
+    assert_eq!(source.dialect().delimiter, COMMA);
+    assert_eq!(source.delimiter_origin(), DelimiterOrigin::Detected);
+}
+
+#[test]
+fn a_delimiter_many_rows_disagree_on_is_taken_but_only_assumed() {
+    let source = source(comma_rows_with_extra_fields(20, 8).as_bytes(), SEMICOLON);
+    assert_eq!(source.dialect().delimiter, COMMA);
+    assert_eq!(source.delimiter_origin(), DelimiterOrigin::Assumed);
+}
+
+#[test]
+fn without_any_candidate_the_preferred_delimiter_is_assumed() {
+    let source = source(b"Name\nAnna\nBernd\n", SEMICOLON);
+    assert_eq!(source.dialect().delimiter, SEMICOLON);
+    assert_eq!(source.delimiter_origin(), DelimiterOrigin::Assumed);
+}
+
+#[test]
+fn a_set_delimiter_is_chosen_not_detected() {
+    let reading = ReadingSettings::default().with_delimiter(Delimiter::try_from(COMMA).unwrap());
+    let source = CsvSource::from_bytes("x.csv", b"a,b\n1,2\n", SEMICOLON, &reading).unwrap();
+    assert_eq!(source.delimiter_origin(), DelimiterOrigin::Chosen);
+}
+
+#[test]
+fn a_one_column_reading_of_a_comma_file_names_the_comma_as_its_remedy() {
+    let semicolon = Delimiter::try_from(SEMICOLON).unwrap();
+    let comma = Delimiter::try_from(COMMA).unwrap();
+    let reading = ReadingSettings::default().with_delimiter(semicolon);
+    let text = comma_rows_with_extra_fields(20, 2);
+    let source = CsvSource::from_bytes("x.csv", text.as_bytes(), SEMICOLON, &reading).unwrap();
+    let findings = ReadingFinding::all_in(&source).unwrap();
+    let finding = findings
+        .iter()
+        .find(|finding| finding.kind == FindingKind::OtherDelimiter(comma))
+        .expect("the comma is named");
+    assert!(finding.kind.needs_a_look());
+    let remedy = finding.remedy.clone().expect("a remedy");
+    let repaired = CsvSource::from_bytes(
+        "x.csv",
+        text.as_bytes(),
+        SEMICOLON,
+        &remedy.applied_to(reading),
+    )
+    .unwrap();
+    assert_eq!(repaired.headers(), ["Name", "Street", "City"]);
+    assert!(
+        ReadingFinding::all_in(&repaired)
+            .unwrap()
+            .iter()
+            .all(|finding| !matches!(finding.kind, FindingKind::OtherDelimiter(_)))
+    );
+}
+
+#[test]
+fn text_converted_twice_through_latin_1_is_repaired_not_stripped_of_controls() {
+    let original = "Artikel;Bezeichnung\nA1;Größe M\n";
+    let through_latin_1: String = original.bytes().map(char::from).collect();
+    let garbled = source(through_latin_1.as_bytes(), SEMICOLON);
+    let kinds: Vec<FindingKind> = ReadingFinding::all_in(&garbled)
+        .unwrap()
+        .into_iter()
+        .map(|finding| finding.kind)
+        .collect();
+    assert_eq!(kinds, [FindingKind::ConvertedTwice]);
+
+    let repaired = CsvSource::from_bytes(
+        "repaired.csv",
+        through_latin_1.as_bytes(),
+        SEMICOLON,
+        &ReadingSettings::default().with_encoding(TextEncoding::Utf8Twice),
+    )
+    .unwrap();
+    assert_eq!(repaired.column_values("Bezeichnung").unwrap(), ["Größe M"]);
+}
+
+#[test]
+fn files_that_are_not_text_are_named_as_such() {
+    let reading = ReadingSettings::default();
+    let workbook = CsvSource::from_bytes("book.csv", b"PK\x03\x04rest", SEMICOLON, &reading);
+    assert!(matches!(
+        workbook,
+        Err(SplitterError::NotText(NotText::Workbook))
+    ));
+    let binary: Vec<u8> = (0..=255).cycle().take(2048).collect();
+    let binary = CsvSource::from_bytes("noise.csv", binary, SEMICOLON, &reading);
+    assert!(matches!(
+        binary,
+        Err(SplitterError::NotText(NotText::Binary))
+    ));
+    assert!(CsvSource::from_bytes("text.csv", b"a;b\n1;2\n", SEMICOLON, &reading).is_ok());
 }

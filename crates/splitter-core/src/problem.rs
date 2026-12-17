@@ -130,6 +130,9 @@ pub enum ProblemKind {
     NoProject,
     NotAllowed,
     GarbledText,
+    OutputIsInput,
+    Workbook,
+    NotText,
 }
 
 impl ProblemKind {
@@ -153,6 +156,9 @@ impl ProblemKind {
             Self::UnknownColumn => "unknown_column",
             Self::InvalidRegex => "invalid_regex",
             Self::InvalidRecipe => "invalid_recipe",
+            Self::OutputIsInput => "output_is_input",
+            Self::Workbook => "workbook",
+            Self::NotText => "not_text",
             Self::NewerFormat => "newer_format",
             Self::NoProject => "no_project",
             Self::NotAllowed => "not_allowed",
@@ -179,6 +185,9 @@ impl ProblemKind {
             Self::NoProject => &[Fix::CreateProject],
             Self::NotAllowed => &[],
             Self::GarbledText => &[Fix::ReadRepaired],
+            Self::OutputIsInput => &[Fix::ChooseOtherOutput],
+            Self::Workbook => &[Fix::SaveAsCsv, Fix::ChooseOtherFile],
+            Self::NotText => &[Fix::CheckPath, Fix::ChooseOtherFile],
         }
     }
 }
@@ -254,6 +263,8 @@ pub enum Fix {
     CreateProject,
     ReadRepaired,
     ReadFromHeaderRow(RowNumber),
+    ChooseOtherOutput,
+    SaveAsCsv,
 }
 
 /// The advice in words (English; the GUI words it in its language).
@@ -283,6 +294,8 @@ impl fmt::Display for Fix {
             Self::ReadRepaired => {
                 "read the file repaired (`--encoding utf-8-twice`), or save it again as UTF-8"
             }
+            Self::ChooseOtherOutput => "write the output to another file",
+            Self::SaveAsCsv => "open it in Excel and save it as \"CSV UTF-8\"",
             Self::ReadFromHeaderRow(row) => {
                 return write!(
                     formatter,

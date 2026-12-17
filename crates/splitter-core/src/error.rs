@@ -1,3 +1,4 @@
+use crate::csv_source::NotText;
 use crate::problem::{Fix, Location, Problem, ProblemKind, TextPosition};
 use crate::reading::RowNumber;
 use std::io::ErrorKind;
@@ -41,6 +42,10 @@ pub enum SplitterError {
     ProjectNotFound,
     #[error("{0}")]
     InvalidDecision(String),
+    #[error("the output {} is the input file", .0.display())]
+    OutputIsInput(PathBuf),
+    #[error("{0}")]
+    NotText(NotText),
 }
 
 impl SplitterError {
@@ -139,6 +144,18 @@ impl SplitterError {
             Self::InvalidDecision(message) => {
                 Problem::new(ProblemKind::NotAllowed, "this is not possible here").because(message)
             }
+            Self::NotText(NotText::Workbook) => {
+                Problem::new(ProblemKind::Workbook, self.to_string())
+            }
+            Self::NotText(NotText::Binary) => Problem::new(ProblemKind::NotText, self.to_string()),
+            Self::OutputIsInput(path) => Problem::new(
+                ProblemKind::OutputIsInput,
+                "the output would replace the input file",
+            )
+            .at(Location::File {
+                path: path.clone(),
+                position: None,
+            }),
         }
     }
 

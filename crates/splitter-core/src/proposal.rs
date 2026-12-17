@@ -8,7 +8,7 @@ use crate::proposers::{
 };
 use crate::rule::{RuleDefinition, RuleMatch};
 use crate::shape::{Anchors, Shape, UnitSuffixes};
-use crate::split::CompiledStep;
+use crate::split::{CompiledStep, FieldOutcome, FieldStatus};
 use crate::step::{CreationStats, ProposalKind, Step};
 use crate::suggestion::PreparedProposals;
 use crate::text::{Span, SpanRelations, TextSignature, Token, Tokenizer};
@@ -260,9 +260,14 @@ pub struct Correction {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PatternStats {
+    /// The share of rows that get a value, as `apply` writes it: rows where several different
+    /// values were found get none unless the step picks one.
     pub coverage: f64,
+    /// The share of rows with a match whose matches all give the same value.
     pub uniqueness: f64,
     pub matched_rows: usize,
+    /// The rows in which the step takes text that no accepted step takes.
+    pub new_text_rows: usize,
     pub ambiguous_rows: usize,
     pub out_of_range_rows: usize,
     pub corrected_rows: usize,
@@ -283,6 +288,12 @@ pub struct SharedClaim {
 }
 
 impl PatternStats {
+    /// The share of counted rows in which the step takes text no accepted step takes: how much
+    /// of what is left a proposal explains.
+    pub fn new_text_share(&self, counted_rows: usize) -> f64 {
+        crate::share(self.new_text_rows, counted_rows)
+    }
+
     pub fn creation_stats(&self) -> CreationStats {
         CreationStats {
             coverage: self.coverage,
@@ -297,10 +308,48 @@ pub type RowSpans = Vec<(usize, Span)>;
 #[derive(Debug, Clone, Default)]
 struct RowMatches {
     matches: Vec<RuleMatch>,
-    rejected_by_range: bool,
+    /// What `apply` writes for the row; none for a step that only removes text.
+    field: Option<FieldOutcome>,
 }
 
 impl RowMatches {
+    fn writes_value(&self) -> bool {
+        match &self.field {
+            Some(field) => field.status.has_value(),
+            None => !self.matches.is_empty(),
+        }
+    }
+
+    fn has_status(&self, status: FieldStatus) -> bool {
+        self.field
+            .as_ref()
+            .is_some_and(|field| field.status == status)
+    }
+
+    fn has_several_values(&self) -> bool {
+        let distinct: BTreeSet<&str> = self
+            .matches
+            .iter()
+            .map(|found| found.value.as_str())
+            .collect();
+        distinct.len() > 1
+    }
+
+    fn written_value(&self) -> String {
+        match &self.field {
+            Some(field) => field.value.clone(),
+            None => self
+                .matches
+                .first()
+                .map(|found| found.value.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    fn spans(&self) -> impl Iterator<Item = Span> + '_ {
+        self.matches.iter().map(|found| found.span.clone())
+    }
+
     fn open(&self, covered: &[Span]) -> Vec<&RuleMatch> {
         self.matches
             .iter()
@@ -321,15 +370,17 @@ impl MatchTable {
             .map(|cell| {
                 let extraction = step.extract(cell);
                 RowMatches {
-                    rejected_by_range: !extraction.rejected_by_range.is_empty(),
                     matches: extraction.matches,
+                    field: extraction.field,
                 }
             })
             .collect();
         Self { rows }
     }
 
-    /// The statistics over the counted rows, and the matched spans in every row.
+    /// The statistics over the counted rows as `apply` would write them, and the text taken in
+    /// every row that gets a value. Rows are told apart by the text the step takes that no
+    /// accepted step takes.
     pub fn measure(
         &self,
         cells: &[String],
@@ -343,38 +394,47 @@ impl MatchTable {
         let mut rows_with_new_values = Vec::new();
         let mut rows_with_repeated_values = Vec::new();
         let mut example_values = BTreeSet::new();
+        let mut rows_with_matches = 0;
         for (row, matches) in self.rows.iter().enumerate() {
-            let open = matches.open(&covered[row]);
+            let takes_new_text = !matches.open(&covered[row]).is_empty();
             if row >= counted_rows {
-                spans.extend(open.iter().map(|found| (row, found.span.clone())));
-                if !open.is_empty() {
+                if matches.writes_value() {
+                    spans.extend(matches.spans().map(|span| (row, span)));
                     rows_with_repeated_values.push(row);
                 }
                 continue;
             }
-            if open.is_empty() {
-                if matches.rejected_by_range {
-                    stats.out_of_range_rows += 1;
-                }
-                if stats.non_matching.len() < NON_MATCHING_EXAMPLES {
+            if takes_new_text {
+                stats.new_text_rows += 1;
+            }
+            if !matches.matches.is_empty() {
+                rows_with_matches += 1;
+            }
+            if matches.has_several_values() {
+                stats.ambiguous_rows += 1;
+            }
+            if matches.has_status(FieldStatus::OutOfRange) {
+                stats.out_of_range_rows += 1;
+            }
+            if !matches.writes_value() {
+                if matches.matches.is_empty() && stats.non_matching.len() < NON_MATCHING_EXAMPLES {
                     stats.non_matching.push(cells[row].clone());
                 }
                 continue;
             }
             stats.matched_rows += 1;
-            if open.iter().any(|found| found.corrected) {
+            if matches.matches.iter().any(|found| found.corrected) {
                 stats.corrected_rows += 1;
             }
-            let distinct: BTreeSet<&str> = open.iter().map(|found| found.value.as_str()).collect();
-            if distinct.len() > 1 {
-                stats.ambiguous_rows += 1;
-            }
-            values.count_row(open.iter().map(|found| found.value.as_str()));
-            for found in &open {
+            values.count_row(matches.matches.iter().map(|found| found.value.as_str()));
+            for found in &matches.matches {
                 signatures.count(TextSignature::of(&cells[row][found.span.clone()]).as_str());
                 spans.push((row, found.span.clone()));
             }
-            if example_values.insert(open[0].value.clone()) {
+            if !takes_new_text {
+                continue;
+            }
+            if example_values.insert(matches.written_value()) {
                 rows_with_new_values.push(row);
             } else {
                 rows_with_repeated_values.push(row);
@@ -384,13 +444,11 @@ impl MatchTable {
             .into_iter()
             .chain(rows_with_repeated_values)
             .take(EXAMPLES)
-            .map(|row| self.example(row, &cells[row], &covered[row]))
+            .map(|row| self.example(row, &cells[row]))
             .collect();
         stats.coverage = crate::share(stats.matched_rows, counted_rows);
-        stats.uniqueness = crate::share(
-            stats.matched_rows - stats.ambiguous_rows,
-            stats.matched_rows,
-        );
+        stats.uniqueness =
+            crate::share(rows_with_matches - stats.ambiguous_rows, rows_with_matches);
         stats.distinct_values = values.distinct();
         stats.top_values = values.top(TOP_VALUES);
         stats.signatures = signatures
@@ -401,13 +459,14 @@ impl MatchTable {
         (stats, spans)
     }
 
-    /// All the text the step takes in a row, also where earlier steps took it already.
+    /// All the text the step takes in a row, also where earlier steps took it already; none
+    /// where it writes no value, as `apply` takes none there.
     pub(crate) fn spans_in(&self, row: usize) -> Vec<Span> {
-        self.rows[row]
-            .matches
-            .iter()
-            .map(|found| found.span.clone())
-            .collect()
+        let matches = &self.rows[row];
+        if !matches.writes_value() {
+            return Vec::new();
+        }
+        matches.spans().collect()
     }
 
     /// How often each misspelling was taken for which value, most frequent first.
@@ -449,15 +508,12 @@ impl MatchTable {
         values.ranked()
     }
 
-    fn example(&self, row: usize, cell: &str, covered: &[Span]) -> Example {
-        let open = self.rows[row].open(covered);
+    fn example(&self, row: usize, cell: &str) -> Example {
+        let matches = &self.rows[row];
         Example {
             cell: cell.to_string(),
-            spans: open.iter().map(|found| found.span.clone()).collect(),
-            value: open
-                .first()
-                .map(|found| found.value.clone())
-                .unwrap_or_default(),
+            spans: matches.spans().collect(),
+            value: matches.written_value(),
         }
     }
 }
@@ -619,7 +675,7 @@ impl ProposalEngine {
             })
             .filter(|proposal| {
                 let is_wanted = pinned.contains(&proposal.id) && !proposal.spans.is_empty();
-                is_wanted || proposal.stats.coverage >= min_coverage
+                is_wanted || proposal.stats.new_text_share(sample.counted_rows()) >= min_coverage
             })
             .collect();
         proposals.sort_by(|first, second| {

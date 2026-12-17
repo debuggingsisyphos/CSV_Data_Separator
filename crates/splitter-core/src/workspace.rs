@@ -497,6 +497,9 @@ impl Workspace {
         output: &Path,
         options: &ApplyOptions,
     ) -> Result<PlanReport> {
+        if source.is_read_from(output) {
+            return Err(SplitterError::OutputIsInput(output.to_path_buf()));
+        }
         let compiled = self.compile(recipes)?;
         let job = ApplyJob::for_plan(recipes.iter().zip(&compiled).collect(), source)?;
         if let Some(directory) = output.parent() {

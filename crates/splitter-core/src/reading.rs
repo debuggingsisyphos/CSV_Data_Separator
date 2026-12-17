@@ -60,6 +60,13 @@ impl ReadingSettings {
         }
     }
 
+    pub fn with_delimiter(self, delimiter: Delimiter) -> Self {
+        Self {
+            delimiter: Some(delimiter),
+            ..self
+        }
+    }
+
     pub fn with_header_row(self, header_row: RowNumber) -> Self {
         Self { header_row, ..self }
     }
@@ -230,7 +237,7 @@ impl fmt::Display for RowNumber {
 
 /// The character between the fields of a row: a single ASCII character other than a quote or a
 /// line break, written as itself or, for the tab, as `\t`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Delimiter(u8);
 

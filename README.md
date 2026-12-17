@@ -193,7 +193,8 @@ list.
   column. The way back leads from the review to the columns, from a file to its folder, and from a
   folder or a single file to the start card, which keeps the path in its field. The header above only
   says what is open.
-- **Reading the file (step 1).** On the left: encoding and delimiter (detected unless chosen), whether
+- **Reading the file (step 1).** On the left: encoding and delimiter (detected unless chosen; a delimiter
+  the file does not clearly use reads *assumed*), whether
   quotes mark fields, the header row (◂ ▸, or a click on a row number in the preview) and the switches that
   leave out empty rows and empty columns without a name; below them the preparation rules, which can be
   switched off (their undo), edited, moved and removed. **+ Rule** opens an editor (text or a regular
@@ -298,11 +299,11 @@ list.
   the leftover column" appears as a task of its own.
 - The **Progress** bar shows how much of the text (letters and digits) is already in columns, and how
   much it would be after accepting the current suggestion.
-- At the top is the current suggestion with rings for its coverage and uniqueness, its most frequent
-  values and the decision bar; in the centre a preview of sample rows. In the original text the
+- At the top is the current suggestion with rings for its coverage (the rows that get a value as the
+  split file will have it) and uniqueness, its most frequent values and the decision bar; in the centre a preview of sample rows. In the original text the
   suggestion's match is highlighted and underlined, and what the recipe already takes is shaded and in
   italics. The preview can also show only rows **without a match** or rows **needing attention**
-  (several values, out of range).
+  (several values, out of range); where several values leave a field empty, it says *ambiguous*.
 - The column name is pre-filled where the suggestion gives one (a unit such as `GB`, a neighbouring word
   such as `RAM_GB`, or the word of a yes/no column); names already in use are flagged next to the field.
   Press Enter (or **Accept**), or choose **Ignore as noise**, **Skip**, **Not now** (soft decline) or

@@ -23,6 +23,7 @@ pub const ERROR: &str = "error";
 pub const LABEL_FILE: &str = "File";
 pub const LABEL_ENCODING: &str = "Encoding";
 pub const LABEL_DELIMITER: &str = "Delimiter";
+pub const DELIMITER_ASSUMED: &str = "assumed: no delimiter splits the first rows evenly";
 pub const LABEL_ROWS: &str = "Rows";
 pub const LABEL_SHORT_ROWS: &str = "Short rows";
 pub const LABEL_LEFT_OUT: &str = "Left out";

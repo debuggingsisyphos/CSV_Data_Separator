@@ -1,4 +1,4 @@
-use crate::csv_source::{CsvDialect, CsvSource};
+use crate::csv_source::{CsvDialect, CsvSource, DelimiterOrigin};
 use crate::error::{Result, SplitterError};
 use crate::problem::Problem;
 use crate::reading::ReadingSettings;
@@ -37,7 +37,9 @@ impl ReadingPreview {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        Self::from_bytes(file_name, bytes, preferred_delimiter, reading)
+        let mut preview = Self::from_bytes(file_name, bytes, preferred_delimiter, reading)?;
+        preview.source.set_path(path);
+        Ok(preview)
     }
 
     pub fn from_bytes(
@@ -98,6 +100,10 @@ impl ReadingPreview {
 
     pub fn dialect(&self) -> CsvDialect {
         self.source.dialect()
+    }
+
+    pub fn delimiter_origin(&self) -> DelimiterOrigin {
+        self.source.delimiter_origin()
     }
 
     pub fn reading(&self) -> &ReadingSettings {

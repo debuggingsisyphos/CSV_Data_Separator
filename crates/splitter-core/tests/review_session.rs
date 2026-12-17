@@ -1,9 +1,9 @@
 mod support;
 
 use splitter_core::{
-    ColumnSample, CsvSource, DecimalMark, DecisionLog, GoldStandard, InputSettings, OnMultiple,
-    PreviewRows, ProjectConfig, ProposalId, ReadingSettings, Recipe, ReviewSession, SessionInput,
-    Span, Step, StepKind, ValuePrivacy, ValueRange,
+    ColumnSample, CompiledRecipe, CsvSource, DecimalMark, DecisionLog, GoldStandard, InputSettings,
+    OnMultiple, PreviewRows, ProjectConfig, ProposalId, ReadingSettings, Recipe, ReviewSession,
+    SessionInput, Span, Step, StepKind, ValuePrivacy, ValueRange,
 };
 use std::path::Path;
 use support::{SEMICOLON, demo_path};
@@ -393,7 +393,7 @@ fn a_category_ignored_as_noise_removes_only_its_kept_values() {
 fn alternatives_can_replace_the_current_proposal() {
     let input = DemoInput::load(PROCESSORS);
     let mut session = input.review(input.new_recipe());
-    advance_to(&mut session, "[number] C");
+    advance_to(&mut session, "Core | Ryzen");
     let alternatives = session.alternatives().len();
     assert!(alternatives > 0);
     let first = current_id(&session);
@@ -511,7 +511,10 @@ fn preview_marks_what_the_recipe_and_the_proposal_take() {
         "the residual is shown as after accepting: {}",
         row.residual
     );
-    assert_eq!(row.proposed.as_deref(), Some("8"));
+    assert_eq!(
+        row.proposed.as_ref().map(|field| field.value.as_str()),
+        Some("8")
+    );
 }
 
 #[test]
@@ -704,8 +707,9 @@ fn the_review_counts_only_different_values_in_a_row_as_ambiguous() {
     let stats = session
         .evaluate_pattern(StepKind::ExtractValue, r"(\d+)\s?GB")
         .unwrap();
-    assert_eq!(stats.matched_rows, 3);
     assert_eq!(stats.ambiguous_rows, 1);
+    assert_eq!(stats.matched_rows, 2, "an ambiguous row gets no value");
+    assert_eq!(stats.coverage, 2.0 / 3.0);
 }
 
 #[test]
@@ -793,4 +797,44 @@ fn a_pattern_that_takes_the_text_of_an_accepted_column_says_so() {
         .evaluate_pattern(StepKind::ExtractValue, "ohne")
         .unwrap();
     assert!(separate.shared_claims.is_empty());
+}
+
+#[test]
+fn the_review_measures_a_step_as_apply_writes_it() {
+    let cells = [
+        "24 - 12 oz bottles",
+        "18 - 500 g pkgs.",
+        "1 kg pkg.",
+        "12 - 355 ml cans",
+        "10 boxes",
+    ];
+    let mut session = session_over(&cells);
+    session
+        .add_manual(StepKind::ExtractValue, "Unit", r"\d+\s?(oz|g|kg|ml)")
+        .unwrap();
+    let stats = session
+        .evaluate_pattern(StepKind::ExtractValue, r"(\d+)")
+        .unwrap();
+    session
+        .add_manual(StepKind::ExtractValue, "Quantity", r"(\d+)")
+        .unwrap();
+    let recipe = session.finish().unwrap();
+    let compiled = CompiledRecipe::new(&recipe, Path::new(".")).unwrap();
+    let quantity = recipe
+        .output_columns()
+        .iter()
+        .position(|name| *name == "Quantity")
+        .unwrap();
+    let rows = cells.map(|cell| compiled.split(cell));
+    let written = rows
+        .iter()
+        .filter(|row| row.fields[quantity].status.has_value())
+        .count();
+    assert_eq!(stats.matched_rows, written);
+    assert_eq!(stats.coverage, written as f64 / cells.len() as f64);
+    assert!(rows[0].fields[quantity].is_ambiguous());
+    assert!(
+        rows[0].residual.text().contains("24"),
+        "the text of an ambiguous match stays in the residual"
+    );
 }

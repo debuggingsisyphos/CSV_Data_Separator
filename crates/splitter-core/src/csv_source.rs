@@ -7,7 +7,8 @@ use crate::reading::{ReadingSettings, RowNumber};
 use crate::recipe::InputSettings;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::fmt;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +28,7 @@ pub enum TextEncoding {
 }
 
 impl TextEncoding {
+    const LATIN_1_CONTROLS: std::ops::RangeInclusive<u8> = 0x80..=0x9F;
     pub const ALL: [Self; 5] = [
         Self::Utf8,
         Self::Windows1252,
@@ -66,7 +68,7 @@ impl TextEncoding {
                 .into_owned(),
             Self::Utf8Twice => {
                 let once = Self::Utf8.decode(bytes);
-                let (original, _, _) = encoding_rs::WINDOWS_1252.encode(&once);
+                let (original, _) = Self::bytes_before_second_conversion(&once);
                 String::from_utf8_lossy(&original).into_owned()
             }
             Self::Utf16Le => encoding_rs::UTF_16LE
@@ -80,14 +82,42 @@ impl TextEncoding {
         }
     }
 
-    /// True when UTF-8 text was converted a second time: written back as windows-1252, every
-    /// special character turns into valid UTF-8 again.
+    /// True when UTF-8 text was converted a second time: written back as windows-1252 or
+    /// Latin-1, every special character turns into valid UTF-8 again.
     pub fn looks_converted_twice(text: &str) -> bool {
         if text.is_ascii() {
             return false;
         }
-        let (bytes, _, unmappable) = encoding_rs::WINDOWS_1252.encode(text);
-        !unmappable && std::str::from_utf8(&bytes).is_ok()
+        let (bytes, all_mapped) = Self::bytes_before_second_conversion(text);
+        all_mapped && std::str::from_utf8(&bytes).is_ok()
+    }
+
+    /// The bytes the text was read from when they were taken for windows-1252, or for Latin-1
+    /// where windows-1252 has no character: Latin-1 keeps the control characters U+0080 to
+    /// U+009F, which UTF-8 converted twice that way holds (`ß` as `Ã` and U+009F). A character
+    /// neither knows stays as it is, and the flag says that one did.
+    fn bytes_before_second_conversion(text: &str) -> (Vec<u8>, bool) {
+        let mut bytes = Vec::with_capacity(text.len());
+        let mut all_mapped = true;
+        let mut buffer = [0; 4];
+        for character in text.chars() {
+            match u8::try_from(u32::from(character)) {
+                Ok(byte) if byte.is_ascii() || Self::LATIN_1_CONTROLS.contains(&byte) => {
+                    bytes.push(byte)
+                }
+                _ => {
+                    let single = character.encode_utf8(&mut buffer);
+                    let (encoded, _, unmappable) = encoding_rs::WINDOWS_1252.encode(single);
+                    if unmappable {
+                        all_mapped = false;
+                        bytes.extend_from_slice(single.as_bytes());
+                    } else {
+                        bytes.extend_from_slice(&encoded);
+                    }
+                }
+            }
+        }
+        (bytes, all_mapped)
     }
 
     pub fn label(self) -> &'static str {
@@ -126,6 +156,45 @@ impl FromStr for TextEncoding {
     }
 }
 
+/// A file that is not text, by what its first bytes say it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotText {
+    /// An Excel workbook: a ZIP archive (`.xlsx`) or an OLE2 compound file (`.xls`).
+    Workbook,
+    /// Bytes with many control characters among them.
+    Binary,
+}
+
+impl NotText {
+    const ZIP_START: &'static [u8] = b"PK\x03\x04";
+    const OLE2_START: &'static [u8] = &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+    const BYTES_INSPECTED: usize = 4096;
+    const MAX_CONTROL_SHARE: f64 = 0.05;
+
+    /// What the bytes are when they are not text; text in UTF-16 holds zero bytes and is not
+    /// judged by its controls.
+    pub fn of(bytes: &[u8], encoding: TextEncoding) -> Option<Self> {
+        if bytes.starts_with(Self::ZIP_START) || bytes.starts_with(Self::OLE2_START) {
+            return Some(Self::Workbook);
+        }
+        let is_utf16 = matches!(encoding, TextEncoding::Utf16Le | TextEncoding::Utf16Be);
+        let inspected = &bytes[..bytes.len().min(Self::BYTES_INSPECTED)];
+        let is_control = |byte: &&u8| byte.is_ascii_control() && !b"\t\r\n".contains(byte);
+        let controls = inspected.iter().filter(is_control).count();
+        let many_controls = crate::share(controls, inspected.len()) > Self::MAX_CONTROL_SHARE;
+        (!is_utf16 && many_controls).then_some(Self::Binary)
+    }
+}
+
+impl fmt::Display for NotText {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Workbook => "the file is an Excel workbook, not a CSV file",
+            Self::Binary => "the file does not hold text",
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CsvDialect {
     pub delimiter: u8,
@@ -134,50 +203,26 @@ pub struct CsvDialect {
 
 impl CsvDialect {
     pub const CANDIDATE_DELIMITERS: [u8; 4] = *b";,\t|";
-    const RECORDS_INSPECTED: usize = 100;
 
-    pub fn detect_delimiter(text: &str, preferred: u8, quotes_mark_fields: bool) -> u8 {
-        let consistent_field_counts: Vec<(u8, usize)> = Self::CANDIDATE_DELIMITERS
-            .iter()
-            .filter_map(|&delimiter| {
-                Self::consistent_field_count(text, delimiter, quotes_mark_fields)
-                    .map(|count| (delimiter, count))
-            })
-            .collect();
-        let widest = consistent_field_counts
-            .iter()
-            .map(|&(_, count)| count)
-            .max();
-        let widest_delimiters: Vec<u8> = consistent_field_counts
-            .iter()
-            .filter(|&&(_, count)| Some(count) == widest)
-            .map(|&(delimiter, _)| delimiter)
-            .collect();
-        if widest_delimiters.contains(&preferred) || widest_delimiters.is_empty() {
-            preferred
-        } else {
-            widest_delimiters[0]
-        }
-    }
-
-    fn consistent_field_count(
+    /// The candidate that splits the header row and fits the first records best, or the
+    /// preferred delimiter when none does. A delimiter that does not occur in the file is never
+    /// chosen; one that leaves the header row whole is not either, so that decimal commas in a
+    /// file of one column do not split it.
+    pub fn detect_delimiter(
         text: &str,
-        delimiter: u8,
-        quotes_mark_fields: bool,
-    ) -> Option<usize> {
-        let mut reader = csv::ReaderBuilder::new()
-            .has_headers(false)
-            .flexible(true)
-            .delimiter(delimiter)
-            .quoting(quotes_mark_fields)
-            .from_reader(text.as_bytes());
-        let mut field_counts = reader
-            .records()
-            .take(Self::RECORDS_INSPECTED)
-            .map(|record| record.map(|fields| fields.len()));
-        let first = field_counts.next()?.ok()?;
-        let all_equal = field_counts.all(|count| count.ok() == Some(first));
-        (all_equal && first > 1).then_some(first)
+        preferred: u8,
+        reading: &ReadingSettings,
+    ) -> (u8, DelimiterOrigin) {
+        let best = Self::CANDIDATE_DELIMITERS
+            .iter()
+            .map(|&delimiter| DelimiterFit::measure(text, delimiter, reading))
+            .filter(DelimiterFit::splits_the_table)
+            .max_by(|one, other| one.ranks_against(other, preferred));
+        match best {
+            Some(fit) if fit.convinces() => (fit.delimiter, DelimiterOrigin::Detected),
+            Some(fit) => (fit.delimiter, DelimiterOrigin::Assumed),
+            None => (preferred, DelimiterOrigin::Assumed),
+        }
     }
 
     pub fn delimiter_label(&self) -> String {
@@ -188,11 +233,110 @@ impl CsvDialect {
     }
 }
 
+/// How the delimiter of a reading came about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DelimiterOrigin {
+    /// Set in the reading.
+    #[default]
+    Chosen,
+    /// Found in the file: most of its first records agree on the fields it gives.
+    Detected,
+    /// Taken for want of a convincing candidate: the best of weak ones, or the preferred
+    /// delimiter when no candidate occurs.
+    Assumed,
+}
+
+/// How well a candidate delimiter fits the first records of a file.
+#[derive(Debug, Clone, Copy)]
+struct DelimiterFit {
+    delimiter: u8,
+    /// The most frequent number of fields among the records it splits.
+    field_count: usize,
+    /// The share of records with that number of fields.
+    agreeing_share: f64,
+    /// The share of records it splits at all.
+    occurring_share: f64,
+    splits_header_row: bool,
+}
+
+impl DelimiterFit {
+    const RECORDS_INSPECTED: usize = 100;
+    const CONVINCING_AGREEMENT: f64 = 0.8;
+    const ON_MOST_LINES: f64 = 0.5;
+
+    fn measure(text: &str, delimiter: u8, reading: &ReadingSettings) -> Self {
+        let mut reader = csv::ReaderBuilder::new()
+            .has_headers(false)
+            .flexible(true)
+            .delimiter(delimiter)
+            .quoting(reading.quotes_mark_fields)
+            .from_reader(text.as_bytes());
+        let header_index = reading.header_row.index();
+        let mut records = 0;
+        let mut split_records = 0;
+        let mut splits_header_row = false;
+        let mut field_counts: BTreeMap<usize, usize> = BTreeMap::new();
+        let inspected = reader
+            .records()
+            .skip(header_index)
+            .take(Self::RECORDS_INSPECTED);
+        for (index, record) in inspected.enumerate() {
+            let Ok(record) = record else { break };
+            records += 1;
+            if index == 0 {
+                splits_header_row = record.len() > 1;
+            }
+            if record.len() > 1 {
+                split_records += 1;
+                *field_counts.entry(record.len()).or_default() += 1;
+            }
+        }
+        let (field_count, agreeing) = field_counts
+            .into_iter()
+            .max_by_key(|&(count, records)| (records, count))
+            .unwrap_or_default();
+        let share = |part: usize| part as f64 / records.max(1) as f64;
+        Self {
+            delimiter,
+            field_count,
+            agreeing_share: share(agreeing),
+            occurring_share: share(split_records),
+            splits_header_row,
+        }
+    }
+
+    /// Splits the header row and most rows below it.
+    fn splits_the_table(&self) -> bool {
+        self.splits_header_row && self.occurring_share > Self::ON_MOST_LINES
+    }
+
+    fn convinces(&self) -> bool {
+        self.splits_the_table() && self.agreeing_share >= Self::CONVINCING_AGREEMENT
+    }
+
+    fn score(&self) -> f64 {
+        self.agreeing_share + self.occurring_share
+    }
+
+    /// The better fit scores higher; between equal scores the one giving more fields, then the
+    /// preferred delimiter.
+    fn ranks_against(&self, other: &Self, preferred: u8) -> std::cmp::Ordering {
+        self.score()
+            .total_cmp(&other.score())
+            .then(self.field_count.cmp(&other.field_count))
+            .then((self.delimiter == preferred).cmp(&(other.delimiter == preferred)))
+    }
+}
+
 pub struct CsvSource {
     file_name: String,
+    /// Where the file was read from, when it was read from a file.
+    path: Option<PathBuf>,
+    not_text: Option<NotText>,
     text: String,
     reading: ReadingSettings,
     dialect: CsvDialect,
+    delimiter_origin: DelimiterOrigin,
     fingerprint: ContentHash,
     header: HeaderRow,
     preparation: Preparation,
@@ -343,7 +487,9 @@ impl CsvSource {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        Self::from_bytes(file_name, bytes, preferred_delimiter, reading)
+        let mut source = Self::from_bytes(file_name, bytes, preferred_delimiter, reading)?;
+        source.set_path(path);
+        Ok(source)
     }
 
     /// Takes the bytes over, so that a UTF-8 file is decoded in place and the raw bytes
@@ -372,19 +518,23 @@ impl CsvSource {
             .encoding
             .unwrap_or_else(|| TextEncoding::detect(&bytes));
         let fingerprint = ContentHash::of(&bytes);
+        let not_text = NotText::of(&bytes, encoding);
         let text = encoding.decode(bytes);
-        let delimiter = reading.delimiter.map_or_else(
-            || CsvDialect::detect_delimiter(&text, preferred_delimiter, reading.quotes_mark_fields),
-            |delimiter| delimiter.byte(),
+        let (delimiter, delimiter_origin) = reading.delimiter.map_or_else(
+            || CsvDialect::detect_delimiter(&text, preferred_delimiter, reading),
+            |delimiter| (delimiter.byte(), DelimiterOrigin::Chosen),
         );
         Self {
             file_name: file_name.into(),
+            path: None,
+            not_text,
             text,
             reading: reading.clone(),
             dialect: CsvDialect {
                 delimiter,
                 encoding,
             },
+            delimiter_origin,
             fingerprint,
             header: HeaderRow::default(),
             preparation: Preparation::default(),
@@ -395,6 +545,9 @@ impl CsvSource {
     /// Reads the header and compiles the preparation for its columns; on failure the source
     /// stays without a header.
     pub(crate) fn read_header(&mut self) -> Result<()> {
+        if let Some(not_text) = self.not_text {
+            return Err(SplitterError::NotText(not_text));
+        }
         let read = HeaderRow::read(self).and_then(|header| {
             let preparation = Preparation::for_columns(&self.reading.prepare, &header.names)?;
             Ok((header, preparation))
@@ -533,6 +686,42 @@ impl CsvSource {
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default()
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// Whether writing to this path would replace the file read.
+    pub fn is_read_from(&self, path: &Path) -> bool {
+        let same_file = |read: &Path| match (read.canonicalize(), path.canonicalize()) {
+            (Ok(read), Ok(written)) => read == written,
+            _ => read == path,
+        };
+        self.path.as_deref().is_some_and(same_file)
+    }
+
+    pub(crate) fn set_path(&mut self, path: &Path) {
+        self.path = Some(path.to_path_buf());
+    }
+
+    pub fn delimiter_origin(&self) -> DelimiterOrigin {
+        self.delimiter_origin
+    }
+
+    /// Another candidate delimiter that splits the header row and most rows of a file read as
+    /// one column: the delimiter the file probably uses.
+    pub fn probable_other_delimiter(&self) -> Option<u8> {
+        if self.headers().len() > 1 {
+            return None;
+        }
+        CsvDialect::CANDIDATE_DELIMITERS
+            .iter()
+            .filter(|&&delimiter| delimiter != self.dialect.delimiter)
+            .map(|&delimiter| DelimiterFit::measure(&self.text, delimiter, &self.reading))
+            .filter(DelimiterFit::splits_the_table)
+            .max_by(|one, other| one.ranks_against(other, self.dialect.delimiter))
+            .map(|fit| fit.delimiter)
     }
 
     pub fn dialect(&self) -> CsvDialect {

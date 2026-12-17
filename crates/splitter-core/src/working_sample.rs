@@ -5,7 +5,9 @@ use crate::proposal::{
     RowTally, SharedClaim, ValueCount,
 };
 use crate::recipe::Recipe;
-use crate::split::{CompiledRecipe, CompiledStep, Residual, SharedClaims, StepExtraction};
+use crate::split::{
+    CompiledRecipe, CompiledStep, FieldOutcome, Residual, SharedClaims, StepExtraction,
+};
 use crate::step::Step;
 use crate::text::Span;
 use std::collections::{BTreeMap, BTreeSet};
@@ -260,10 +262,8 @@ impl WorkingSample {
                     recipe_spans: self.covered[row].clone(),
                     residual: self.residual_after(row, &proposal_spans).text().to_string(),
                     proposal_spans,
-                    values: split.fields.into_iter().map(|field| field.value).collect(),
-                    proposed: extraction
-                        .and_then(|extraction| extraction.field)
-                        .map(|field| field.value),
+                    values: split.fields,
+                    proposed: extraction.and_then(|extraction| extraction.field),
                 }
             })
             .collect();
@@ -384,7 +384,9 @@ pub struct PreviewRow {
     pub original: String,
     pub recipe_spans: Vec<Span>,
     pub proposal_spans: Vec<Span>,
-    pub values: Vec<String>,
-    pub proposed: Option<String>,
+    /// What `apply` writes into the recipe's columns.
+    pub values: Vec<FieldOutcome>,
+    /// What `apply` would write into the proposed column.
+    pub proposed: Option<FieldOutcome>,
     pub residual: String,
 }

@@ -2,7 +2,7 @@ use crate::csv_source::{CsvSource, ExampleRows, RecordWidth, SourceRecord, TextE
 use crate::error::Result;
 use crate::normalize::{HiddenCharacter, NormalizeOp};
 use crate::preparation::PreparationRule;
-use crate::reading::{ReadingSettings, RowNumber};
+use crate::reading::{Delimiter, ReadingSettings, RowNumber};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -26,8 +26,20 @@ impl ReadingFinding {
             search.look_at(data_row, &record?);
         }
         let mut findings = search.into_findings()?;
+        findings.extend(Self::other_delimiter(source));
         findings.extend(Self::rules_for_missing_columns(source));
+        findings.sort_by(|one, other| one.kind.cmp(&other.kind));
         Ok(findings)
+    }
+
+    fn other_delimiter(source: &CsvSource) -> Option<Self> {
+        let delimiter = Delimiter::try_from(source.probable_other_delimiter()?).ok()?;
+        Some(Self {
+            kind: FindingKind::OtherDelimiter(delimiter),
+            rows: ExampleRows::default(),
+            data_rows: Vec::new(),
+            remedy: Some(Remedy::Delimiter(delimiter)),
+        })
     }
 
     fn rules_for_missing_columns(source: &CsvSource) -> Vec<Self> {
@@ -80,6 +92,10 @@ impl fmt::Display for ReadingFinding {
         };
         let hold = || counted("cell holds", "cells hold");
         match &self.kind {
+            FindingKind::OtherDelimiter(delimiter) => write!(
+                formatter,
+                "the file is read as one column but probably uses '{delimiter}' between its fields"
+            ),
             FindingKind::ConvertedTwice => write!(
                 formatter,
                 "{} converted twice (Ã¤ instead of ä)",
@@ -140,6 +156,8 @@ impl fmt::Display for ReadingFinding {
 /// before what only advice can fix.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FindingKind {
+    /// The reading gives one column, while another delimiter splits most lines.
+    OtherDelimiter(Delimiter),
     ConvertedTwice,
     UnreadableCharacters,
     QuoteNotClosed,
@@ -165,6 +183,7 @@ impl FindingKind {
 /// A change of the reading that repairs a finding.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Remedy {
+    Delimiter(Delimiter),
     Encoding(TextEncoding),
     /// Reading the column names from a row further down, below a title.
     HeaderRow(RowNumber),
@@ -176,6 +195,7 @@ pub enum Remedy {
 impl Remedy {
     pub fn applied_to(&self, reading: ReadingSettings) -> ReadingSettings {
         match self {
+            Self::Delimiter(delimiter) => reading.with_delimiter(*delimiter),
             Self::Encoding(encoding) => reading.with_encoding(*encoding),
             Self::HeaderRow(row) => reading.with_header_row(*row),
             Self::QuotesAsText => ReadingSettings {
@@ -194,6 +214,12 @@ impl Remedy {
 impl fmt::Display for Remedy {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Delimiter(delimiter) => {
+                write!(
+                    formatter,
+                    "read with '{delimiter}' (`--delimiter '{delimiter}'`)"
+                )
+            }
             Self::Encoding(encoding) => {
                 write!(formatter, "read as {} (`--encoding {0}`)", encoding.label())
             }
@@ -235,14 +261,16 @@ impl<'a> FindingSearch<'a> {
         let read_as_utf8 = self.source.dialect().encoding == TextEncoding::Utf8;
         for (column, cell) in self.source.headers().iter().zip(&record.fields) {
             let at = || format!("{} {line}, {column}", Self::LINE_LABEL);
-            if read_as_utf8 && TextEncoding::looks_converted_twice(cell) {
+            let converted_twice = read_as_utf8 && TextEncoding::looks_converted_twice(cell);
+            if converted_twice {
                 self.note(FindingKind::ConvertedTwice, at());
             }
             if cell.contains(char::REPLACEMENT_CHARACTER) {
                 self.note(FindingKind::UnreadableCharacters, at());
             }
             for hidden in HiddenCharacter::ALL {
-                if hidden.is_in(cell) {
+                let part_of_converted_text = converted_twice && hidden == HiddenCharacter::Control;
+                if hidden.is_in(cell) && !part_of_converted_text {
                     self.note(FindingKind::Hidden(hidden), at());
                 }
             }
@@ -325,6 +353,7 @@ impl<'a> FindingSearch<'a> {
             FindingKind::EmptyRowsKept => Some(Remedy::LeaveOutEmptyRows),
             FindingKind::QuoteNotClosed => Some(Remedy::QuotesAsText),
             FindingKind::ExtraFields => source.proposed_header_row()?.map(Remedy::HeaderRow),
+            FindingKind::OtherDelimiter(delimiter) => Some(Remedy::Delimiter(*delimiter)),
             FindingKind::RepeatedHeader | FindingKind::RuleForMissingColumn(_) => None,
         })
     }

@@ -1433,7 +1433,7 @@ Settled in discussion:
 
 ## 21. Plan: the findings of the test pass
 
-Status: planned. The findings, with their IDs, are in [TEST_REPORT.md](TEST_REPORT.md); this section records what the team decided to do about them, in four rounds, each one shippable.
+Status: round A built. The findings, with their IDs, are in [TEST_REPORT.md](TEST_REPORT.md); this section records what the team decided to do about them, in four rounds, each one shippable.
 
 ### Principles confirmed
 
@@ -1450,6 +1450,15 @@ Status: planned. The findings, with their IDs, are in [TEST_REPORT.md](TEST_REPO
 5. **The input is never the output (T-07).** `apply` refuses an output path that is the input file.
 6. **Only text is read (T-10).** A file starting like a ZIP archive (an `.xlsx`), an OLE2 file (an old `.xls`) or with many control characters stops with a problem that says what it is.
 7. **A safe remedy for double conversion (T-12).** UTF-8 converted twice through Latin-1 is recognised as well, and control characters that are part of such text are not offered for removal.
+
+**Built in round A.**
+
+- `DelimiterFit` measures a candidate over the first 100 records from the header row on: the most frequent number of fields among the records it splits, the share agreeing with it, the share it splits at all, and whether it splits the header row. A candidate counts only when it splits the header row and more than half of the records; the best scores by agreement plus share, then by fields, then by preference. It is *detected* from 80 % agreement, otherwise *assumed*; with no candidate the preferred delimiter is assumed. Requiring the header row keeps a column of decimal commas (`Preis` / `12,99`) whole, at the price of reading a table with a title above it with the preferred delimiter until its header row is set. `CsvSource::delimiter_origin` (`Chosen`, `Detected`, `Assumed`) gives the window its "angenommen" and `inspect` its `(assumed …)`. `FindingKind::OtherDelimiter` names a candidate that would split a one-column reading, with `Remedy::Delimiter`. Pollock: 2,285 of 2,288 delimiters right, 235 before.
+- `MatchTable` keeps what `apply` writes for each row (`FieldOutcome`) next to the matches. `PatternStats::coverage` and `matched_rows` count the rows that get a value; `ambiguous_rows` counts rows whose matches give different values, over the whole cell. Which text is new to the recipe (`new_text_rows`) still decides which proposals are listed, so that the residual drives discovery while the numbers promise what `apply` does. The preview carries `FieldOutcome`s and shows the status where several values left a field empty.
+- `StepExtraction::covered` is empty when the step writes no value, so ambiguous text stays in the residual and claims no text from other columns.
+- `Workspace::apply` refuses an output that `CsvSource::is_read_from` (canonical paths): `SplitterError::OutputIsInput`, kind `output_is_input`.
+- `NotText` looks at the first bytes: the ZIP and OLE2 starts are a `Workbook`, more than 5 % control bytes in the first 4 KiB (UTF-16 aside) is `Binary`; reading the header stops with kinds `workbook` and `not_text`.
+- `TextEncoding::bytes_before_second_conversion` maps U+0080 to U+009F back to their bytes as Latin-1 does and every other character as windows-1252 does; `looks_converted_twice` and `utf-8-twice` use it. A cell that looks converted twice gets no control-character finding.
 
 ### Round B: defaults and responsiveness
 

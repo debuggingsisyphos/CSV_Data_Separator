@@ -504,6 +504,9 @@ pub struct ProblemTexts {
     pub no_project: &'static str,
     pub not_allowed: &'static str,
     pub garbled_text: &'static str,
+    pub output_is_input: &'static str,
+    pub workbook: &'static str,
+    pub not_text: &'static str,
     pub check_path: &'static str,
     pub close_other_program: &'static str,
     pub retry: &'static str,
@@ -519,6 +522,8 @@ pub struct ProblemTexts {
     pub update_splitter: &'static str,
     pub create_project: &'static str,
     pub read_repaired: &'static str,
+    pub choose_other_output: &'static str,
+    pub save_as_csv: &'static str,
     pub read_from_header_row: Template,
 }
 
@@ -542,6 +547,9 @@ impl ProblemTexts {
             ProblemKind::NoProject => self.no_project,
             ProblemKind::NotAllowed => self.not_allowed,
             ProblemKind::GarbledText => self.garbled_text,
+            ProblemKind::OutputIsInput => self.output_is_input,
+            ProblemKind::Workbook => self.workbook,
+            ProblemKind::NotText => self.not_text,
         }
     }
 
@@ -562,6 +570,8 @@ impl ProblemTexts {
             Fix::UpdateSplitter => self.update_splitter,
             Fix::CreateProject => self.create_project,
             Fix::ReadRepaired => self.read_repaired,
+            Fix::ChooseOtherOutput => self.choose_other_output,
+            Fix::SaveAsCsv => self.save_as_csv,
             Fix::ReadFromHeaderRow(row) => return self.read_from_header_row.fill(&[&row]),
         };
         advice.to_string()
