@@ -13,7 +13,7 @@ use eframe::egui::{
     Button, CentralPanel, CollapsingHeader, ComboBox, Grid, KeyboardShortcut, Modifiers, Panel,
     RichText, ScrollArea, Ui,
 };
-use splitter_core::{CsvFolder, Fix, RaggedRows, TextEncoding};
+use splitter_core::{CsvFolder, Fix, RaggedRows, ReadingSettings, TextEncoding};
 use std::path::Path;
 use std::time::Duration;
 
@@ -84,7 +84,7 @@ impl FileScreen {
         Some(opened.and_then(Self::opened))
     }
 
-    fn opened(opened: OpenedCsv) -> anyhow::Result<Self> {
+    pub fn opened(opened: OpenedCsv) -> anyhow::Result<Self> {
         let touched: Vec<String> = opened.reading_change.touched().cloned().collect();
         let mut checks = FileChecks::new(opened)?;
         let taken_over = checks.take_over_known();
@@ -106,6 +106,20 @@ impl FileScreen {
 
     pub fn path(&self) -> &Path {
         &self.checks.opened.path
+    }
+
+    pub fn reading(&self) -> &ReadingSettings {
+        self.checks.opened.source.reading()
+    }
+
+    /// The columns something was decided about, which a new reading may undo.
+    pub fn decided_columns(&self) -> Vec<String> {
+        self.checks
+            .columns()
+            .iter()
+            .filter(|column| column.verdict.is_some())
+            .map(|column| column.name.clone())
+            .collect()
     }
 
     pub fn checks_mut(&mut self) -> &mut FileChecks {
@@ -156,7 +170,7 @@ impl FileScreen {
             .inner;
         let mut action = self.step_bar(in_folder).show(ui);
         if let Some(Layer::File) = self.layer_rail().show(ui) {
-            transition = transition.or(Some(Transition::CloseFile));
+            transition = transition.or(Some(Transition::RevisitReading));
         }
         action = action.or(Panel::left("columns")
             .resizable(true)

@@ -2,12 +2,13 @@ use crate::crash::{AfterCrash, Crash};
 use crate::file_screen::FileScreen;
 use crate::folder_screen::FolderScreen;
 use crate::language::{Language, texts};
+use crate::reading_screen::ReadingScreen;
 use crate::review::{FinishedReview, Leave, ReviewScreen};
 use crate::start::StartScreen;
 use clap::Parser;
 use eframe::egui;
 use splitter_core::Workspace;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What the command line asks for; naming a column or a recipe skips the start screen.
 #[derive(Parser, Default)]
@@ -44,6 +45,8 @@ impl LaunchOptions {
 pub enum Transition {
     OpenFolder(Box<FolderScreen>),
     CloseFolder,
+    ReadFile(Box<ReadingScreen>),
+    RevisitReading,
     OpenFile(Box<FileScreen>),
     CloseFile,
     NextFile,
@@ -55,6 +58,7 @@ pub enum Transition {
 enum Screen {
     Start(Box<StartScreen>),
     Folder(Box<FolderScreen>),
+    Reading(Box<ReadingScreen>),
     File(Box<FileScreen>),
     Review(Box<ReviewScreen>),
 }
@@ -106,7 +110,23 @@ impl SplitterApp {
         app
     }
 
+    /// The interface font lacks some arrows and triangles; the monospace font draws them.
+    fn fonts() -> egui::FontDefinitions {
+        let mut fonts = egui::FontDefinitions::default();
+        let monospace = fonts.families[&egui::FontFamily::Monospace]
+            .first()
+            .cloned();
+        if let (Some(monospace), Some(proportional)) = (
+            monospace,
+            fonts.families.get_mut(&egui::FontFamily::Proportional),
+        ) {
+            proportional.push(monospace);
+        }
+        fonts
+    }
+
     fn style(context: &egui::Context) {
+        context.set_fonts(Self::fonts());
         context.options_mut(|options| options.theme_preference = egui::ThemePreference::System);
         context.all_styles_mut(|style| {
             for (text_style, font) in style.text_styles.iter_mut() {
@@ -151,17 +171,16 @@ impl SplitterApp {
                 self.folder = None;
                 Screen::Start(Box::new(self.start_at_open_path()))
             }
+            Transition::ReadFile(reading) => {
+                self.keep_folder_of(reading.path());
+                Screen::Reading(reading)
+            }
+            Transition::RevisitReading => match self.take_screen() {
+                Screen::File(file) => Screen::Reading(Box::new(ReadingScreen::revisit(file))),
+                other => other,
+            },
             Transition::OpenFile(file) => {
-                if let Screen::Folder(folder) = self.take_screen() {
-                    self.folder = Some(folder);
-                }
-                if !self
-                    .folder
-                    .as_ref()
-                    .is_some_and(|folder| folder.folder().contains(file.path()))
-                {
-                    self.folder = None;
-                }
+                self.keep_folder_of(file.path());
                 Screen::File(file)
             }
             Transition::CloseFile => match self.folder.take() {
@@ -192,9 +211,24 @@ impl SplitterApp {
 }
 
 impl SplitterApp {
+    /// Keeps the folder shown, or kept, while one of its files is open; forgets it otherwise.
+    fn keep_folder_of(&mut self, path: &Path) {
+        if let Screen::Folder(folder) = self.take_screen() {
+            self.folder = Some(folder);
+        }
+        if !self
+            .folder
+            .as_ref()
+            .is_some_and(|folder| folder.folder().contains(path))
+        {
+            self.folder = None;
+        }
+    }
+
     fn start_at_open_path(&self) -> StartScreen {
         match &self.screen {
             Screen::Folder(folder) => StartScreen::at(&folder.folder().directory),
+            Screen::Reading(reading) => StartScreen::at(reading.path()),
             Screen::File(file) => StartScreen::at(file.path()),
             Screen::Start(_) | Screen::Review(_) => StartScreen::default(),
         }
@@ -207,8 +241,9 @@ impl SplitterApp {
             return current;
         };
         match folder.open_next(file.path()) {
-            Some(next) => Screen::File(Box::new(next)),
-            None => Screen::Folder(self.folder.take().expect("the folder was just used")),
+            Some(Transition::ReadFile(reading)) => Screen::Reading(reading),
+            Some(Transition::OpenFile(next)) => Screen::File(next),
+            _ => Screen::Folder(self.folder.take().expect("the folder was just used")),
         }
     }
 }
@@ -238,6 +273,9 @@ impl SplitterApp {
         let transition = match &mut self.screen {
             Screen::Start(start) => start.show(ui),
             Screen::Folder(folder) => folder.show(ui),
+            Screen::Reading(reading) => {
+                reading.show(ui, self.folder.as_deref().map(FolderScreen::folder))
+            }
             Screen::File(file) => file.show(ui, self.folder.as_deref().map(FolderScreen::folder)),
             Screen::Review(review) => review.show(ui),
         };

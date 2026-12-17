@@ -2,7 +2,7 @@ use crate::csv_source::{CsvSource, ExampleRows, RecordWidth, SourceRecord, TextE
 use crate::error::Result;
 use crate::normalize::{HiddenCharacter, NormalizeOp};
 use crate::preparation::PreparationRule;
-use crate::reading::ReadingSettings;
+use crate::reading::{ReadingSettings, RowNumber};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -13,6 +13,8 @@ pub struct ReadingFinding {
     pub kind: FindingKind,
     /// The cells or rows that show it, by their line in the file.
     pub rows: ExampleRows,
+    /// The data rows that show it, counted from 0 below the header.
+    pub data_rows: Vec<usize>,
     pub remedy: Option<Remedy>,
 }
 
@@ -20,10 +22,10 @@ impl ReadingFinding {
     /// What looks off in the file as it is read and prepared now.
     pub fn all_in(source: &CsvSource) -> Result<Vec<Self>> {
         let mut search = FindingSearch::new(source);
-        for record in source.source_records() {
-            search.look_at(&record?);
+        for (data_row, record) in source.source_records().enumerate() {
+            search.look_at(data_row, &record?);
         }
-        let mut findings = search.into_findings();
+        let mut findings = search.into_findings()?;
         findings.extend(Self::rules_for_missing_columns(source));
         Ok(findings)
     }
@@ -41,6 +43,7 @@ impl ReadingFinding {
             .map(|column| Self {
                 kind: FindingKind::RuleForMissingColumn(column.clone()),
                 rows: ExampleRows::default(),
+                data_rows: Vec::new(),
                 remedy: None,
             })
             .collect()
@@ -148,10 +151,23 @@ pub enum FindingKind {
     RuleForMissingColumn(String),
 }
 
+impl FindingKind {
+    /// Whether the finding stops a file of a folder whose reading is confirmed in layer 1: what
+    /// breaks the reading does; what a rule could tidy, and layer 2 shows anyway, does not.
+    pub fn needs_a_look(&self) -> bool {
+        !matches!(
+            self,
+            Self::EmptyRowsKept | Self::Hidden(_) | Self::ExtraSpaces
+        )
+    }
+}
+
 /// A change of the reading that repairs a finding.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Remedy {
     Encoding(TextEncoding),
+    /// Reading the column names from a row further down, below a title.
+    HeaderRow(RowNumber),
     QuotesAsText,
     LeaveOutEmptyRows,
     Rule(NormalizeOp),
@@ -161,6 +177,7 @@ impl Remedy {
     pub fn applied_to(&self, reading: ReadingSettings) -> ReadingSettings {
         match self {
             Self::Encoding(encoding) => reading.with_encoding(*encoding),
+            Self::HeaderRow(row) => reading.with_header_row(*row),
             Self::QuotesAsText => ReadingSettings {
                 quotes_mark_fields: false,
                 ..reading
@@ -180,6 +197,12 @@ impl fmt::Display for Remedy {
             Self::Encoding(encoding) => {
                 write!(formatter, "read as {} (`--encoding {0}`)", encoding.label())
             }
+            Self::HeaderRow(row) => {
+                write!(
+                    formatter,
+                    "read the column names from row {row} (`--header-row {row}`)"
+                )
+            }
             Self::QuotesAsText => formatter.write_str("read quotes as text (`--no-quotes`)"),
             Self::LeaveOutEmptyRows => formatter.write_str("leave out empty rows"),
             Self::Rule(op) => write!(formatter, "{op} (`--prepare {}`)", op.flag_name()),
@@ -190,7 +213,8 @@ impl fmt::Display for Remedy {
 /// One pass over the records that notes each finding where it shows.
 struct FindingSearch<'a> {
     source: &'a CsvSource,
-    found: BTreeMap<FindingKind, ExampleRows>,
+    found: BTreeMap<FindingKind, (ExampleRows, Vec<usize>)>,
+    data_row: usize,
 }
 
 impl<'a> FindingSearch<'a> {
@@ -201,10 +225,12 @@ impl<'a> FindingSearch<'a> {
         Self {
             source,
             found: BTreeMap::new(),
+            data_row: 0,
         }
     }
 
-    fn look_at(&mut self, record: &SourceRecord) {
+    fn look_at(&mut self, data_row: usize, record: &SourceRecord) {
+        self.data_row = data_row;
         let line = record.line;
         let read_as_utf8 = self.source.dialect().encoding == TextEncoding::Utf8;
         for (column, cell) in self.source.headers().iter().zip(&record.fields) {
@@ -264,23 +290,31 @@ impl<'a> FindingSearch<'a> {
     }
 
     fn note(&mut self, kind: FindingKind, label: String) {
-        self.found.entry(kind).or_default().add(|| label);
+        let (examples, data_rows) = self.found.entry(kind).or_default();
+        examples.add(|| label);
+        if data_rows.last() != Some(&self.data_row) {
+            data_rows.push(self.data_row);
+        }
     }
 
-    fn into_findings(self) -> Vec<ReadingFinding> {
-        let read_as_utf8 = self.source.dialect().encoding == TextEncoding::Utf8;
+    fn into_findings(self) -> Result<Vec<ReadingFinding>> {
+        let source = self.source;
         self.found
             .into_iter()
-            .map(|(kind, rows)| ReadingFinding {
-                remedy: Self::remedy_for(&kind, read_as_utf8),
-                kind,
-                rows,
+            .map(|(kind, (rows, data_rows))| {
+                Ok(ReadingFinding {
+                    remedy: Self::remedy_for(&kind, source)?,
+                    kind,
+                    rows,
+                    data_rows,
+                })
             })
             .collect()
     }
 
-    fn remedy_for(kind: &FindingKind, read_as_utf8: bool) -> Option<Remedy> {
-        match kind {
+    fn remedy_for(kind: &FindingKind, source: &CsvSource) -> Result<Option<Remedy>> {
+        let read_as_utf8 = source.dialect().encoding == TextEncoding::Utf8;
+        Ok(match kind {
             FindingKind::ConvertedTwice => Some(Remedy::Encoding(TextEncoding::Utf8Twice)),
             FindingKind::UnreadableCharacters if read_as_utf8 => {
                 Some(Remedy::Encoding(TextEncoding::Windows1252))
@@ -290,10 +324,9 @@ impl<'a> FindingSearch<'a> {
             FindingKind::ExtraSpaces => Some(Remedy::Rule(NormalizeOp::CollapseSpaces)),
             FindingKind::EmptyRowsKept => Some(Remedy::LeaveOutEmptyRows),
             FindingKind::QuoteNotClosed => Some(Remedy::QuotesAsText),
-            FindingKind::ExtraFields
-            | FindingKind::RepeatedHeader
-            | FindingKind::RuleForMissingColumn(_) => None,
-        }
+            FindingKind::ExtraFields => source.proposed_header_row()?.map(Remedy::HeaderRow),
+            FindingKind::RepeatedHeader | FindingKind::RuleForMissingColumn(_) => None,
+        })
     }
 }
 

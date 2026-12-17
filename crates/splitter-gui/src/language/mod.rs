@@ -1,8 +1,10 @@
 mod column_check;
 mod english;
 mod german;
+mod reading;
 
 pub use column_check::{ColumnCheckTexts, Layer, Template};
+pub use reading::{ReadingTexts, columns_listed, is_unseen, visible};
 
 use splitter_core::{
     FieldStatus, Fix, Location, OnMultiple, Problem, ProblemKind, ProposalKind, StepKind, Warning,
@@ -465,6 +467,7 @@ pub struct Texts {
     pub quit: &'static str,
     pub back_to_start: &'static str,
     pub problems: ProblemTexts,
+    pub reading: ReadingTexts,
     pub column_check: ColumnCheckTexts,
 }
 

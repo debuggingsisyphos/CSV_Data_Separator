@@ -5,6 +5,7 @@ use crate::folder_screen::FolderScreen;
 use crate::graphics::StepBadge;
 use crate::language::{self, Language, texts};
 use crate::notices::{InlineError, Remedy, StatusLine};
+use crate::reading_screen::ReadingScreen;
 use crate::settings::Settings;
 use crate::tutorial::Practice;
 use crate::widgets::{StepBar, StepMove, entered};
@@ -88,6 +89,9 @@ impl StartScreen {
             }
             return self.open_folder(csv);
         }
+        if !options.names_the_review() {
+            return self.open_file(csv);
+        }
         let mut screen = self.open(csv)?;
         let checks = screen.checks_mut();
         if let Some(column) = &options.column {
@@ -97,9 +101,6 @@ impl StartScreen {
         }
         if let Some(recipe) = options.recipe_path(&checks.opened.workspace) {
             checks.choose_recipe(recipe);
-        }
-        if !options.names_the_review() {
-            return Some(Transition::OpenFile(Box::new(screen)));
         }
         Some(match Box::new(screen).split() {
             Ok(review) => Transition::StartReview(Box::new(review)),
@@ -270,8 +271,8 @@ impl StartScreen {
     }
 
     fn open_file(&mut self, path: &Path) -> Option<Transition> {
-        self.open(path)
-            .map(|screen| Transition::OpenFile(Box::new(screen)))
+        self.path = path.display().to_string();
+        self.status.report(ReadingScreen::open(path))
     }
 
     fn open_folder(&mut self, directory: &Path) -> Option<Transition> {

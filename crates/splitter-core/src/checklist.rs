@@ -181,6 +181,49 @@ impl Checklist {
         self.forget_if_empty(file);
     }
 
+    /// Whether the file's reading was confirmed, for the file or for its folder.
+    pub fn has_confirmed_reading(&self, file: &str) -> bool {
+        let own = self
+            .files
+            .get(file)
+            .is_some_and(|checked| checked.reading.is_some());
+        own || self.folders.contains_key(Self::folder_of(file))
+    }
+
+    /// Keeps a reading confirmed in layer 1: the first one confirmed in a folder becomes the
+    /// folder's, for its next files; after that a file keeps its own where it differs. Files of
+    /// the folder that were worked on before keep the reading they had.
+    pub fn confirm_reading(&mut self, file: &str, reading: ReadingSettings) {
+        let folder = Self::folder_of(file).to_string();
+        if self.folders.contains_key(&folder) {
+            self.set_reading(file, reading);
+            return;
+        }
+        let before = self.reading_for(file);
+        let earlier_reading = ReadingSettings::default();
+        if reading != earlier_reading {
+            for (other, checked) in &mut self.files {
+                let in_folder = Self::folder_of(other) == folder && other != file;
+                if in_folder && checked.reading.is_none() {
+                    checked.reading = Some(earlier_reading.clone());
+                }
+            }
+        }
+        self.folders.insert(
+            folder,
+            FolderChecklist {
+                reading: reading.clone(),
+            },
+        );
+        if let Some(checked) = self.files.get_mut(file) {
+            checked.reading = None;
+            if before != reading {
+                checked.accepted = None;
+            }
+        }
+        self.forget_if_empty(file);
+    }
+
     fn folder_of(file: &str) -> &str {
         file.rsplit_once(Self::FOLDER_SEPARATOR)
             .map_or(Self::PROJECT_FOLDER, |(folder, _)| folder)
@@ -212,6 +255,12 @@ impl Checklist {
         self.files.entry(file.to_string()).or_default().accepted = Some(accepted);
     }
 
+    pub fn has_accepted_files(&self) -> bool {
+        self.files
+            .values()
+            .any(|checked| checked.accepted.is_some())
+    }
+
     /// The last accepted file, in name order, with exactly these columns: its verdicts can be
     /// taken over by a file of the same shape.
     pub fn accepted_with_columns(&self, headers: &[String]) -> Option<(&str, &FileChecklist)> {
@@ -220,6 +269,35 @@ impl Checklist {
             .rev()
             .find(|(_, checked)| checked.accepted.is_some() && checked.covers_columns(headers))
             .map(|(file, checked)| (file.as_str(), checked))
+    }
+}
+
+#[cfg(test)]
+mod confirming {
+    use super::*;
+    use crate::reading::RowNumber;
+
+    #[test]
+    fn the_first_confirmed_reading_of_a_folder_becomes_the_folders() {
+        let from_row_two = ReadingSettings::default().with_header_row(RowNumber::at_index(1));
+        let mut checklist = Checklist::default();
+        checklist.set_verdict("exporte/alt.csv", "A", Some(ColumnVerdict::keep()));
+        assert!(!checklist.has_confirmed_reading("exporte/neu.csv"));
+
+        checklist.confirm_reading("exporte/neu.csv", from_row_two.clone());
+        assert!(checklist.has_confirmed_reading("exporte/naechste.csv"));
+        assert_eq!(checklist.reading_for("exporte/naechste.csv"), from_row_two);
+        assert_eq!(
+            checklist.reading_for("exporte/alt.csv"),
+            ReadingSettings::default()
+        );
+        assert!(checklist.file("exporte/neu.csv").is_none());
+
+        checklist.confirm_reading("exporte/anders.csv", ReadingSettings::default());
+        assert_eq!(
+            checklist.file("exporte/anders.csv").unwrap().reading,
+            Some(ReadingSettings::default())
+        );
     }
 }
 

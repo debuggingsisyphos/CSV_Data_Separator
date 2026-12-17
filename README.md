@@ -173,7 +173,8 @@ scripted.
 ## The graphical interface
 
 `splitter-gui` does the same review in a window. Start it, choose a CSV file and press **Open** (or
-Enter); its columns then appear as a to-do list.
+Enter); the file opens as read (step 1), and once the reading is confirmed its columns appear as a to-do
+list.
 
 - New to it? **Practise with example data** on the start screen opens a short guided review of the bundled
   processor list in a temporary folder. A strip at the top gives one task at a time (accept, rename,
@@ -191,6 +192,25 @@ Enter); its columns then appear as a to-do list.
   column. The way back leads from the review to the columns, from a file to its folder, and from a
   folder or a single file to the start card, which keeps the path in its field. The header above only
   says what is open.
+- **Reading the file (step 1).** On the left: encoding and delimiter (detected unless chosen), whether
+  quotes mark fields, the header row (◂ ▸, or a click on a row number in the preview) and the switches that
+  leave out empty rows and empty columns without a name; below them the preparation rules, which can be
+  switched off (their undo), edited, moved and removed. **+ Rule** opens an editor (text or a regular
+  expression, replaced by text or nothing, *Only whole cells*, all columns with exceptions or only some)
+  whose counts per column follow every keystroke while the preview marks what it would change;
+  **+ Ready-made** adds a repair; **Characters…** lists every unusual character with its code point and
+  where it occurs, with **Replace…**.
+  - In the centre is the whole file as read, rows above the header and left out greyed, changed cells
+    tinted and marked beside the scroll bar. **Change n of m** with ‹ › (F3, Shift+F3) jumps from change
+    to change, **Only rows with changes** filters, the strip below shows the chosen cell before → after,
+    and **Original** (F4) shows the cells without the rules.
+  - **What looks off** lists the findings with **Show** (only those rows) and the setting or rule that
+    repairs them, or advice. **Read like this, continue to 2** (Enter) keeps the reading; outside a
+    project it is kept while the window is open.
+  - In a folder, the first confirmed reading becomes the folder's. A later file passes straight to its
+    columns unless something breaks its reading (or its header does not read) or no accepted file has its
+    columns. **1 File** in the rail opens the page again; when a new reading would change the values of
+    decided columns, a dialog names them first.
 - **The column check (step 2).** When a file opens, each column is read over all its rows in the
   background; the list shows "…" until a column is ready. A column with suggestions is listed under
   **To check** with their number; the others are folded under **Looks fine** and kept together with
@@ -354,9 +374,8 @@ error[title_above_header]: rows 1–3 look like a title above the table; the hea
 `--header-row N` reads the column names from row N and leaves the rows above out; `--no-quotes` reads `"` as a
 plain character, for files whose values hold inches (`27"`) without quoting their fields. Empty rows are left
 out and counted. In a project, how a file is read is kept in `checks.toml` (`[files."<file>".reading]`, or
-`[folders."<folder>".reading]` for all files of a folder): the window keeps it when you choose **Read from
-row 4** or **Read repaired** on the error card, and every command reads the file that way; flags given on the
-command line win for that run.
+`[folders."<folder>".reading]` for all files of a folder): the window keeps it when you confirm the reading
+in step 1, and every command reads the file that way; flags given on the command line win for that run.
 
 A reading can also prepare the cells before anything else sees them, with rules written like a recipe's
 `normalize` operations and run in their order:

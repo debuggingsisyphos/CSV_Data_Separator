@@ -16,6 +16,7 @@ pub mod proposal;
 pub mod proposers;
 pub mod reading;
 pub mod reading_findings;
+pub mod reading_preview;
 pub mod recipe;
 pub mod replacing_file;
 pub mod rule;
@@ -71,6 +72,7 @@ pub use reading::{ColumnFingerprints, Delimiter, ReadingChange, ReadingSettings,
 pub use reading_findings::{
     CharacterCount, CharacterInventory, FindingKind, ReadingFinding, Remedy,
 };
+pub use reading_preview::{PreviewCell, ReadingPreview, RowRole};
 pub use recipe::{DeclinedProposal, InputSettings, OutputSettings, Placement, Recipe};
 pub use replacing_file::ReplacingFile;
 pub use rule::{RuleDefinition, RuleMatch};
@@ -90,7 +92,7 @@ pub use warning::Warning;
 pub use working_sample::{
     Preview, PreviewRow, PreviewRows, ResidualHint, ResidualSummary, WorkingSample,
 };
-pub use workspace::{ColumnProgress, RecipeShelf, StoredRecipe, Workspace};
+pub use workspace::{ColumnProgress, ReadingDoubt, RecipeShelf, StoredRecipe, Workspace};
 
 pub(crate) fn share(part: usize, total: usize) -> f64 {
     if total == 0 {

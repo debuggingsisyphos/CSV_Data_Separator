@@ -3,6 +3,7 @@ use crate::file_screen::FileScreen;
 use crate::graphics::{Mark, ShareBar};
 use crate::language::{Layer, texts};
 use crate::notices::{Remedy, StatusLine};
+use crate::reading_screen::ReadingScreen;
 use crate::widgets::{LayerRail, StepBar, StepMove, file_name, path_label};
 use eframe::egui::{CentralPanel, Grid, Panel, RichText, ScrollArea, Ui};
 use splitter_core::project::Project;
@@ -88,11 +89,11 @@ impl FolderScreen {
     }
 
     /// Opens the next file still to accept after the given one, if there is one.
-    pub fn open_next(&mut self, after: &Path) -> Option<FileScreen> {
+    pub fn open_next(&mut self, after: &Path) -> Option<Transition> {
         self.refresh();
         let next = self.folder.next_open(after)?.path.clone();
         self.selected = Some(next.clone());
-        self.status.report(FileScreen::open(&next))
+        self.status.report(ReadingScreen::open(&next))
     }
 
     fn select_next_open(&mut self) {
@@ -192,9 +193,7 @@ impl FolderScreen {
             }
             FolderAction::Open(path) => {
                 self.selected = Some(path.clone());
-                self.status
-                    .report(FileScreen::open(&path))
-                    .map(|screen| Transition::OpenFile(Box::new(screen)))
+                self.status.report(ReadingScreen::open(&path))
             }
             FolderAction::Reopen(fix) => {
                 let reopened = FileScreen::reopen(self.selected.as_deref()?, fix)?;

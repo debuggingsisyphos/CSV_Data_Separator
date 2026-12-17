@@ -6,6 +6,7 @@ use crate::error::{Result, SplitterError};
 use crate::evaluation::{EvaluationReport, GoldStandard};
 use crate::project::{Project, ProjectConfig};
 use crate::reading::{ColumnFingerprints, ReadingChange, ReadingSettings};
+use crate::reading_findings::ReadingFinding;
 use crate::recipe::Recipe;
 use crate::replacing_file::ReplacingFile;
 use crate::session::{ReviewSession, SessionInput};
@@ -263,42 +264,60 @@ impl Workspace {
     /// nothing is kept. Columns whose values the new reading changes, or that it no longer reads,
     /// lose what was decided about them and are to be checked again.
     pub fn remember_reading(&self, path: &Path, source: &CsvSource) -> Result<ReadingChange> {
+        self.keep_reading(path, source, Keeping::ForTheFile)
+    }
+
+    /// Keeps the reading confirmed in layer 1: the first in a folder becomes the folder's.
+    pub fn confirm_reading(&self, path: &Path, source: &CsvSource) -> Result<ReadingChange> {
+        self.keep_reading(path, source, Keeping::Confirmed)
+    }
+
+    /// Whether the project has a confirmed reading for the file or its folder.
+    pub fn has_confirmed_reading(&self, path: &Path) -> Result<bool> {
+        if self.project.is_none() {
+            return Ok(false);
+        }
+        Ok(self
+            .checklist()?
+            .has_confirmed_reading(&self.project_path(path)))
+    }
+
+    /// Why layer 1 is shown for a file opened with the project's reading; `None` when the file
+    /// passes it: its reading is confirmed, nothing breaks it and its columns are those of an
+    /// accepted file, or no file is accepted yet.
+    pub fn reading_doubt(&self, path: &Path, source: &CsvSource) -> Result<Option<ReadingDoubt>> {
+        if !self.has_confirmed_reading(path)? {
+            return Ok(Some(ReadingDoubt::NotConfirmed));
+        }
+        let findings = ReadingFinding::all_in(source)?;
+        if findings.iter().any(|finding| finding.kind.needs_a_look()) {
+            return Ok(Some(ReadingDoubt::DoesNotFit));
+        }
+        let checklist = self.checklist()?;
+        if checklist.has_accepted_files()
+            && checklist.accepted_with_columns(source.headers()).is_none()
+        {
+            return Ok(Some(ReadingDoubt::OtherColumns));
+        }
+        Ok(None)
+    }
+
+    /// The decided columns a new reading would send back to be checked again, changing nothing.
+    pub fn reading_change(&self, path: &Path, source: &CsvSource) -> Result<ReadingChange> {
         if self.project.is_none() {
             return Ok(ReadingChange::default());
         }
         let file = self.project_path(path);
-        let mut checklist = self.checklist()?;
+        let checklist = self.checklist()?;
         let kept = checklist.reading_for(&file);
-        if kept == *source.reading() {
-            return Ok(ReadingChange::default());
-        }
         let decided: Vec<String> = checklist
             .file(&file)
             .map(|checked| checked.columns.keys().cloned().collect())
             .unwrap_or_default();
-        let change = if decided.is_empty() {
-            ReadingChange::default()
-        } else {
-            self.reading_change(path, &kept, source, decided)?
-        };
-        checklist.set_reading(&file, source.reading().clone());
-        for column in change.touched() {
-            checklist.set_verdict(&file, column, None);
+        if decided.is_empty() || kept == *source.reading() {
+            return Ok(ReadingChange::default());
         }
-        self.save_checklist(&checklist)?;
-        self.checks_log()?
-            .reading_confirmed(source, &source.changes()?, &change)?;
-        Ok(change)
-    }
-
-    fn reading_change(
-        &self,
-        path: &Path,
-        kept: &ReadingSettings,
-        source: &CsvSource,
-        decided: Vec<String>,
-    ) -> Result<ReadingChange> {
-        let Ok(before) = self.open_csv(path, kept) else {
+        let Ok(before) = self.open_csv(path, &kept) else {
             return Ok(ReadingChange::of_all(decided));
         };
         let change = ReadingChange::between(
@@ -306,6 +325,40 @@ impl Workspace {
             &ColumnFingerprints::of(source)?,
         );
         Ok(change.among(&decided))
+    }
+
+    fn keep_reading(
+        &self,
+        path: &Path,
+        source: &CsvSource,
+        keeping: Keeping,
+    ) -> Result<ReadingChange> {
+        if self.project.is_none() {
+            return Ok(ReadingChange::default());
+        }
+        let file = self.project_path(path);
+        let mut checklist = self.checklist()?;
+        let unchanged = checklist.reading_for(&file) == *source.reading();
+        let already_kept = match keeping {
+            Keeping::ForTheFile => unchanged,
+            Keeping::Confirmed => unchanged && checklist.has_confirmed_reading(&file),
+        };
+        if already_kept {
+            return Ok(ReadingChange::default());
+        }
+        let change = self.reading_change(path, source)?;
+        let reading = source.reading().clone();
+        match keeping {
+            Keeping::ForTheFile => checklist.set_reading(&file, reading),
+            Keeping::Confirmed => checklist.confirm_reading(&file, reading),
+        }
+        for column in change.touched() {
+            checklist.set_verdict(&file, column, None);
+        }
+        self.save_checklist(&checklist)?;
+        self.checks_log()?
+            .reading_confirmed(source, &source.changes()?, &change)?;
+        Ok(change)
     }
 
     pub fn sample(&self, source: &CsvSource, column: &str) -> Result<(ColumnSample, usize)> {
@@ -434,4 +487,23 @@ impl Workspace {
         let gold = GoldStandard::read(gold, recipe)?;
         Ok(gold.evaluate(recipe, &compiled))
     }
+}
+
+/// How a reading is kept: for the file alone, or as confirmed in layer 1, where the first
+/// reading of a folder becomes the folder's.
+/// Why layer 1 stops at a file instead of passing it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadingDoubt {
+    /// Neither the file nor its folder has a reading confirmed in layer 1.
+    NotConfirmed,
+    /// Something breaks the reading in this file: see what looks off.
+    DoesNotFit,
+    /// No accepted file has these columns.
+    OtherColumns,
+}
+
+#[derive(Clone, Copy)]
+enum Keeping {
+    ForTheFile,
+    Confirmed,
 }

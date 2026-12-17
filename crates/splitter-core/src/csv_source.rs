@@ -1,12 +1,12 @@
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
-use crate::preparation::{CellPosition, ChangeIndex, Preparation};
+use crate::preparation::{CellPosition, ChangeIndex, Preparation, PreparationRule};
 use crate::problem::{Problem, ProblemKind};
 use crate::profile::ColumnProfile;
 use crate::reading::{ReadingSettings, RowNumber};
 use crate::recipe::InputSettings;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::str::FromStr;
 
@@ -27,6 +27,13 @@ pub enum TextEncoding {
 }
 
 impl TextEncoding {
+    pub const ALL: [Self; 5] = [
+        Self::Utf8,
+        Self::Windows1252,
+        Self::Utf8Twice,
+        Self::Utf16Le,
+        Self::Utf16Be,
+    ];
     const UTF8_BOM: &'static [u8] = &[0xEF, 0xBB, 0xBF];
     const UTF16LE_BOM: &'static [u8] = &[0xFF, 0xFE];
     const UTF16BE_BOM: &'static [u8] = &[0xFE, 0xFF];
@@ -347,6 +354,19 @@ impl CsvSource {
         preferred_delimiter: u8,
         reading: &ReadingSettings,
     ) -> Result<Self> {
+        let mut source = Self::decoded(file_name, bytes, preferred_delimiter, reading);
+        source.read_header()?;
+        Ok(source)
+    }
+
+    /// The file decoded and its delimiter found, the header not read yet: enough to show the rows
+    /// of a file whose header does not read.
+    pub(crate) fn decoded(
+        file_name: impl Into<String>,
+        bytes: impl Into<Vec<u8>>,
+        preferred_delimiter: u8,
+        reading: &ReadingSettings,
+    ) -> Self {
         let bytes = bytes.into();
         let encoding = reading
             .encoding
@@ -357,7 +377,7 @@ impl CsvSource {
             || CsvDialect::detect_delimiter(&text, preferred_delimiter, reading.quotes_mark_fields),
             |delimiter| delimiter.byte(),
         );
-        let mut source = Self {
+        Self {
             file_name: file_name.into(),
             text,
             reading: reading.clone(),
@@ -369,13 +389,23 @@ impl CsvSource {
             header: HeaderRow::default(),
             preparation: Preparation::default(),
             empty_rows_left_out: 0,
-        };
-        source.header = HeaderRow::read(&source)?;
-        source.preparation = Preparation::for_columns(&reading.prepare, &source.header.names)?;
-        if reading.leave_out_empty_rows {
-            source.empty_rows_left_out = source.count_empty_rows()?;
         }
-        Ok(source)
+    }
+
+    /// Reads the header and compiles the preparation for its columns; on failure the source
+    /// stays without a header.
+    pub(crate) fn read_header(&mut self) -> Result<()> {
+        let read = HeaderRow::read(self).and_then(|header| {
+            let preparation = Preparation::for_columns(&self.reading.prepare, &header.names)?;
+            Ok((header, preparation))
+        });
+        let (header, preparation) = read?;
+        self.header = header;
+        self.preparation = preparation;
+        if self.reading.leave_out_empty_rows {
+            self.empty_rows_left_out = self.count_empty_rows()?;
+        }
+        Ok(())
     }
 
     fn count_empty_rows(&self) -> Result<usize> {
@@ -421,7 +451,7 @@ impl CsvSource {
     }
 
     /// Every row of the file, the header row and any rows above it included.
-    fn all_records(&self) -> impl Iterator<Item = csv::Result<csv::StringRecord>> + '_ {
+    pub(crate) fn all_records(&self) -> impl Iterator<Item = csv::Result<csv::StringRecord>> + '_ {
         csv::ReaderBuilder::new()
             .has_headers(false)
             .flexible(true)
@@ -429,6 +459,57 @@ impl CsvSource {
             .quoting(self.reading.quotes_mark_fields)
             .from_reader(self.text.as_bytes())
             .into_records()
+    }
+
+    /// The row of the file that starts at this byte of the text.
+    pub(crate) fn record_at(&self, start: usize) -> Result<csv::StringRecord> {
+        let rest = self.text.as_bytes().get(start..).unwrap_or_default();
+        let record = csv::ReaderBuilder::new()
+            .has_headers(false)
+            .flexible(true)
+            .delimiter(self.dialect.delimiter)
+            .quoting(self.reading.quotes_mark_fields)
+            .from_reader(rest)
+            .into_records()
+            .next()
+            .transpose()?;
+        Ok(record.unwrap_or_default())
+    }
+
+    /// A row further down that looks like the header, while the first row is read as it: the
+    /// row below a title that has no delimiters.
+    pub(crate) fn proposed_header_row(&self) -> Result<Option<RowNumber>> {
+        if !self.reading.header_row.is_first() {
+            return Ok(None);
+        }
+        HeaderRow::proposed_row(self)
+    }
+
+    /// Where each column read sits among the fields of a row.
+    pub(crate) fn column_positions(&self) -> &[usize] {
+        &self.header.positions
+    }
+
+    /// The cell after the preparation rules for its column, given by its position among the
+    /// columns read.
+    pub fn prepare_cell(&self, column: usize, cell: String) -> String {
+        self.preparation.prepare(column, cell, |_| {})
+    }
+
+    /// How many cells of each column the rule would change, added after the reading's rules.
+    pub fn cells_changed_by(&self, rule: &PreparationRule) -> Result<BTreeMap<String, usize>> {
+        let candidate = Preparation::for_columns(std::slice::from_ref(rule), self.headers())?;
+        let mut counts = BTreeMap::new();
+        for record in self.source_records() {
+            for (column, cell) in record?.fields.into_iter().enumerate() {
+                let mut changed = false;
+                candidate.prepare(column, cell, |_| changed = true);
+                if changed {
+                    *counts.entry(self.headers()[column].clone()).or_default() += 1;
+                }
+            }
+        }
+        Ok(counts)
     }
 
     fn rows_below_header(&self) -> impl Iterator<Item = csv::Result<csv::StringRecord>> + '_ {

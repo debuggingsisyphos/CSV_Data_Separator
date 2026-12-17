@@ -1,9 +1,10 @@
 mod support;
 
 use splitter_core::{
-    ApplyJob, ApplyOptions, CellPosition, CharacterInventory, ColumnScope, ColumnVerdict,
-    CsvSource, FindingKind, HiddenCharacter, NormalizeOp, Preparation, PreparationRule, Project,
-    REPORT_VERSION, ReadingFinding, ReadingSettings, Recipe, Remedy, TextEncoding, Workspace,
+    AcceptedFile, ApplyJob, ApplyOptions, CellPosition, CharacterInventory, ColumnScope,
+    ColumnVerdict, CsvSource, FindingKind, HiddenCharacter, NormalizeOp, Preparation,
+    PreparationRule, Project, REPORT_VERSION, ReadingDoubt, ReadingFinding, ReadingSettings,
+    Recipe, Remedy, RowNumber, TextEncoding, Workspace,
 };
 use std::collections::BTreeMap;
 use support::{SEMICOLON, demo_path, windows_1252};
@@ -379,4 +380,148 @@ fn recipes_without_the_new_fields_are_written_as_before() {
         "{text}"
     );
     assert!(!text.contains("whole_cell"), "{text}");
+}
+
+const TITLED: &str = "Artikelexport Dezember;;\n\
+    Nummer;Bezeichnung;Hersteller\n\
+    A-1;Monitor\u{A0}27;Dell\n\
+    ;;\n\
+    A-2;Kabel;n/a\n";
+
+#[test]
+fn the_preview_shows_every_row_with_its_role_also_when_the_header_does_not_read() {
+    let unread = splitter_core::ReadingPreview::from_bytes(
+        "export.csv",
+        TITLED,
+        SEMICOLON,
+        &ReadingSettings::default(),
+    )
+    .unwrap();
+    assert!(unread.problem().is_some());
+    assert!(unread.source().is_none());
+    assert_eq!(unread.rows(), 5);
+    assert_eq!(unread.role(0), splitter_core::RowRole::Unread);
+    assert_eq!(unread.row(1).unwrap()[1].as_read, "Bezeichnung");
+
+    let reading =
+        reading_with(&["op = \"non_breaking_spaces\""]).with_header_row("2".parse().unwrap());
+    let preview =
+        splitter_core::ReadingPreview::from_bytes("export.csv", TITLED, SEMICOLON, &reading)
+            .unwrap();
+    use splitter_core::RowRole;
+    let roles: Vec<RowRole> = (0..preview.rows()).map(|row| preview.role(row)).collect();
+    assert_eq!(
+        roles,
+        [
+            RowRole::AboveHeader,
+            RowRole::Header,
+            RowRole::Data(0),
+            RowRole::LeftOut,
+            RowRole::Data(1)
+        ]
+    );
+    assert_eq!(preview.row_of_data_row(1), 4);
+    assert_eq!(preview.widest_row(), 3);
+    let cells = preview.row(2).unwrap();
+    assert!(cells[1].is_changed());
+    assert_eq!(cells[1].prepared, "Monitor 27");
+    assert!(!preview.row(1).unwrap()[1].is_changed());
+}
+
+#[test]
+fn a_rule_being_written_counts_the_cells_it_would_change() {
+    let source = read(PRODUCTS, &reading_with(&[PLACEHOLDER_IN_HERSTELLER]));
+    let candidate = rule("op = \"replace\"\nfrom = \"n/a\"\nto = \"\"");
+    assert_eq!(
+        source.cells_changed_by(&candidate).unwrap(),
+        BTreeMap::from([("Hersteller".to_string(), 1)])
+    );
+}
+
+#[test]
+fn confirming_a_reading_keeps_it_for_the_folder() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = Workspace::of_project(Project::init(directory.path()).unwrap());
+    let path = directory.path().join("artikel.csv");
+    std::fs::write(&path, PRODUCTS).unwrap();
+    assert!(!workspace.has_confirmed_reading(&path).unwrap());
+
+    let source = workspace
+        .open_csv(&path, &ReadingSettings::default())
+        .unwrap();
+    workspace.confirm_reading(&path, &source).unwrap();
+
+    assert!(workspace.has_confirmed_reading(&path).unwrap());
+    let next = directory.path().join("naechste.csv");
+    assert!(workspace.has_confirmed_reading(&next).unwrap());
+    let checklist = workspace.checklist().unwrap();
+    assert!(checklist.folders.contains_key("."));
+}
+
+#[test]
+fn a_file_passes_layer_1_only_with_a_confirmed_reading_that_fits_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = Workspace::of_project(Project::init(directory.path()).unwrap());
+    let write = |name: &str, text: &str| {
+        let path = directory.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        let source = workspace
+            .open_csv(&path, &ReadingSettings::default())
+            .unwrap();
+        (path, source)
+    };
+    let (first, first_source) = write("januar.csv", PRODUCTS);
+    let doubt =
+        |path: &std::path::Path, source: &CsvSource| workspace.reading_doubt(path, source).unwrap();
+    assert_eq!(
+        doubt(&first, &first_source),
+        Some(ReadingDoubt::NotConfirmed)
+    );
+
+    workspace.confirm_reading(&first, &first_source).unwrap();
+    let (same, same_source) = write("februar.csv", PRODUCTS);
+    assert_eq!(doubt(&same, &same_source), None);
+    let (broken, broken_source) = write("maerz.csv", "Nummer;Bezeichnung\nA-1;Kabel;2 m\n");
+    assert_eq!(
+        doubt(&broken, &broken_source),
+        Some(ReadingDoubt::DoesNotFit)
+    );
+
+    let mut checklist = workspace.checklist().unwrap();
+    for column in first_source.headers() {
+        checklist.set_verdict("januar.csv", column, Some(ColumnVerdict::keep()));
+    }
+    let accepted = AcceptedFile {
+        sha256: first_source.fingerprint().clone(),
+        rows: 3,
+        output: None,
+    };
+    checklist.accept("januar.csv", accepted);
+    workspace.save_checklist(&checklist).unwrap();
+    let (other, other_source) = write("april.csv", "Kunde;Ort\nMeier;Kiel\n");
+    assert_eq!(
+        doubt(&other, &other_source),
+        Some(ReadingDoubt::OtherColumns)
+    );
+    assert_eq!(doubt(&same, &same_source), None);
+}
+
+#[test]
+fn a_title_without_delimiters_points_to_the_header_row_further_down() {
+    let titled = "Artikelexport Dezember\n\nNummer;Bezeichnung;Preis\nA-1;Kabel;9,90\n";
+    let source = read(titled, &ReadingSettings::default());
+    let findings = ReadingFinding::all_in(&source).unwrap();
+    let extra = finding(&findings, FindingKind::ExtraFields);
+    assert_eq!(
+        extra.remedy,
+        Some(Remedy::HeaderRow(RowNumber::at_index(1)))
+    );
+
+    let repaired = extra
+        .remedy
+        .as_ref()
+        .unwrap()
+        .applied_to(ReadingSettings::default());
+    let findings = ReadingFinding::all_in(&read(titled, &repaired)).unwrap();
+    assert!(findings.is_empty());
 }

@@ -40,6 +40,19 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
   characters beyond letters, digits and ASCII punctuation with their code points.
 - A new reading compares each column's values before and after: columns it changed, or no longer
   reads, lose their decision and are to be checked again; the window names them.
+- **Step 1: reading the file.** The window opens a file on a page of its own: encoding, delimiter,
+  quotes, header row (also by a click on a row number) and the leave-out switches; the preparation
+  rules, switched on and off, moved, edited and removed; the whole file as read, scrolled however long
+  it is, with changed cells tinted, marks beside the scroll bar, **Change n of m** (F3), **Only rows
+  with changes**, the cell before and after, and the original (F4); what looks off, each with **Show**
+  and the setting or rule that repairs it. **+ Rule** opens an editor whose counts per column follow
+  every keystroke while the preview marks what it would change; **Characters…** lists every unusual
+  character with its code point and **Replace…**. **Read like this, continue to 2** (Enter) keeps the
+  reading, for the folder when it is the folder's first. A later file of the folder passes straight to
+  its columns unless something breaks its reading or no accepted file has its columns; step 1 in the
+  rail goes back to the page, and a dialog names the decided columns a new reading would undo.
+- A title row without delimiters no longer hides behind "more fields than the header": the finding
+  offers to read the column names from the row further down.
 - The decision log gains `reading_confirmed` (schema 5) with the cells each rule changed and the
   columns to check again. Reports (version 3) gain `reading` with the rules and their counts, and
   count their rows without a recipe.

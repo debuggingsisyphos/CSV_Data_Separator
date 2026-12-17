@@ -4,7 +4,34 @@ use splitter_core::project::Project;
 use splitter_core::{
     CsvSource, Problem, ReadingChange, ReadingSettings, Recipe, SourceProfile, Workspace,
 };
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// The readings confirmed in layer 1 for files outside a project, for as long as the window is
+/// open: a project keeps them in its checklist instead.
+pub struct SessionReadings;
+
+impl SessionReadings {
+    fn readings() -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, ReadingSettings>> {
+        static READINGS: Mutex<BTreeMap<PathBuf, ReadingSettings>> = Mutex::new(BTreeMap::new());
+        READINGS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn key(path: &Path) -> PathBuf {
+        path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    }
+
+    pub fn keep(path: &Path, reading: ReadingSettings) {
+        Self::readings().insert(Self::key(path), reading);
+    }
+
+    pub fn of(path: &Path) -> Option<ReadingSettings> {
+        Self::readings().get(&Self::key(path)).cloned()
+    }
+}
 
 pub struct OpenedCsv {
     pub path: PathBuf,
@@ -18,11 +45,20 @@ pub struct OpenedCsv {
 impl OpenedCsv {
     const GOLD_EXTENSION: &'static str = "gold.csv";
 
-    /// Opens the file as the project reads it, or with the default reading outside a project.
+    /// Opens the file as the project reads it, or outside a project as it was confirmed while
+    /// the window is open, else with the default reading.
     pub fn open(path: &Path) -> anyhow::Result<Self> {
         let workspace = Self::workspace_of(path);
-        let reading = workspace.reading_of(path)?;
+        let reading = Self::reading_in(&workspace, path)?;
         Self::open_in(workspace, path, &reading)
+    }
+
+    /// How the file is read: as the project keeps it, or as confirmed in this session.
+    pub fn reading_in(workspace: &Workspace, path: &Path) -> anyhow::Result<ReadingSettings> {
+        match SessionReadings::of(path) {
+            Some(reading) if workspace.project().is_none() => Ok(reading),
+            _ => Ok(workspace.reading_of(path)?),
+        }
     }
 
     /// Opens the file read another way, from a fix on a problem's card, and keeps that reading
@@ -32,8 +68,11 @@ impl OpenedCsv {
         change: impl FnOnce(ReadingSettings) -> ReadingSettings,
     ) -> anyhow::Result<Self> {
         let workspace = Self::workspace_of(path);
-        let reading = change(workspace.reading_of(path)?);
+        let reading = change(Self::reading_in(&workspace, path)?);
         let mut opened = Self::open_in(workspace, path, &reading)?;
+        if opened.workspace.project().is_none() {
+            SessionReadings::keep(path, reading);
+        }
         opened.reading_change = opened.workspace.remember_reading(path, &opened.source)?;
         Ok(opened)
     }
@@ -44,6 +83,11 @@ impl OpenedCsv {
         reading: &ReadingSettings,
     ) -> anyhow::Result<Self> {
         let source = workspace.open_csv(path, reading)?;
+        Self::of_source(workspace, path, source)
+    }
+
+    /// The file already read with the reading it is to be checked with.
+    pub fn of_source(workspace: Workspace, path: &Path, source: CsvSource) -> anyhow::Result<Self> {
         let profile = source.profile()?;
         Ok(Self {
             path: path.to_path_buf(),
@@ -54,7 +98,7 @@ impl OpenedCsv {
         })
     }
 
-    fn workspace_of(path: &Path) -> Workspace {
+    pub fn workspace_of(path: &Path) -> Workspace {
         Workspace::locate(&Self::directory_of(path))
     }
 
