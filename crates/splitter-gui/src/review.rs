@@ -7,8 +7,10 @@ use crate::notices::{InlineError, Offer, Remedy, StatusLine, Toast};
 use crate::pages::{ApplyPage, ManualRuleDialog, TestPage};
 use crate::proposal_view::{ProposalEditor, ProposalSummary};
 use crate::todo_list::TodoList;
-use crate::tutorial::{Moment, Tutorial, TutorialAction};
-use crate::widgets::{LayerRail, PreviewTable, file_name, path_label, primary_button};
+use crate::tutorial::{Moment, Tutorial};
+use crate::widgets::{
+    LayerRail, PreviewTable, StepBar, StepMove, VALUE_SEPARATOR, file_name, path_label,
+};
 use eframe::egui::{
     Align, Button, CentralPanel, Context, Key, Layout, Modifiers, Panel, RichText, TextWrapMode, Ui,
 };
@@ -242,6 +244,9 @@ impl ReviewScreen {
             .show(ui, |ui| self.header(ui))
             .inner;
         self.practice_strip(ui);
+        if let Some(leave) = self.step_bar().show(ui) {
+            self.leave_by(leave);
+        }
         self.layer_rail(ui);
         match self.tab {
             Tab::Review => command = command.or(self.review_tab(ui)),
@@ -284,21 +289,62 @@ impl ReviewScreen {
         }
     }
 
+    /// Back to the columns, or the column done; in practice only the end of the practice.
+    fn step_bar(&self) -> StepBar<Leave> {
+        let open = self.session.open_proposals().count();
+        let open_note = match open {
+            0 => texts().nothing_open.to_string(),
+            _ => texts().open_proposals.of(open),
+        };
+        let steps = texts().steps.of(self.session.recipe().steps.len());
+        let proposal_open = self.session.current().is_some();
+        let bar = StepBar::new(format!("{open_note}{VALUE_SEPARATOR}{steps}"))
+            .forward_key_used_by_page(self.tab == Tab::Review && proposal_open)
+            .listening(!self.has_dialog_open());
+        if let Some(tutorial) = &self.tutorial {
+            let end = StepMove::new(texts().end_practice, Leave::EndPractice)
+                .hint(texts().end_practice_hint)
+                .recommended(tutorial.is_done());
+            return bar.primary(end);
+        }
+        let column = &self.session.recipe().input.column;
+        let (done, done_hint) = if self.file.has_next_column_besides(column) {
+            (texts().column_done, texts().column_done_hint)
+        } else {
+            (texts().column_done_last, texts().column_done_last_hint)
+        };
+        let finished = !proposal_open || self.session.recipe().has_named_residual();
+        bar.back(
+            StepMove::new(texts().back_to_columns, Leave::BackToColumns)
+                .hint(texts().back_to_columns_hint),
+        )
+        .primary(
+            StepMove::new(done, Leave::ColumnDone)
+                .hint(done_hint)
+                .recommended(finished),
+        )
+    }
+
+    fn leave_by(&mut self, leave: Leave) {
+        match leave {
+            Leave::EndPractice => self.leave = Some(leave),
+            Leave::ColumnDone | Leave::BackToColumns => self.leave_saved(leave),
+        }
+    }
+
+    fn has_dialog_open(&self) -> bool {
+        self.manual_rule.is_some() || self.decision_bar.is_confirming()
+    }
+
     fn practice_strip(&mut self, ui: &mut Ui) {
         let Some(tutorial) = &mut self.tutorial else {
             return;
         };
-        let action = Panel::top("practice")
-            .show(ui, |ui| {
-                ui.add_space(Self::SECTION_SPACING);
-                let action = tutorial.show(ui);
-                ui.add_space(Self::SECTION_SPACING);
-                action
-            })
-            .inner;
-        if let Some(TutorialAction::EndPractice) = action {
-            self.leave = Some(Leave::EndPractice);
-        }
+        Panel::top("practice").show(ui, |ui| {
+            ui.add_space(Self::SECTION_SPACING);
+            tutorial.show(ui);
+            ui.add_space(Self::SECTION_SPACING);
+        });
     }
 
     fn observe(&mut self, moment: &Moment) {
@@ -400,19 +446,11 @@ impl ReviewScreen {
         command
     }
 
-    /// The file, column and recipe on the left, shortened where the leave buttons on the right
-    /// need the room.
-    fn identity_row(&mut self, ui: &mut Ui) {
+    /// The file, column and recipe, shortened where the window is narrow.
+    fn identity_row(&self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if self.tutorial.is_none() {
-                    self.leave_buttons(ui);
-                }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
-                    self.identity(ui);
-                });
-            });
+            ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
+            self.identity(ui);
         });
     }
 
@@ -465,23 +503,6 @@ impl ReviewScreen {
             });
         });
         command
-    }
-
-    fn leave_buttons(&mut self, ui: &mut Ui) {
-        if ui
-            .add(primary_button(ui, texts().column_done))
-            .on_hover_text(texts().column_done_hint)
-            .clicked()
-        {
-            self.leave_saved(Leave::ColumnDone);
-        }
-        if ui
-            .button(texts().back_to_columns)
-            .on_hover_text(texts().back_to_columns_hint)
-            .clicked()
-        {
-            self.leave_saved(Leave::BackToColumns);
-        }
     }
 
     fn open_tab(&mut self, tab: Tab) {
@@ -595,8 +616,8 @@ impl ReviewScreen {
     }
 
     fn shortcut(&mut self, ui: &mut Ui) -> Option<Command> {
-        let blocked = self.manual_rule.is_some() || self.decision_bar.is_confirming();
-        if self.tab != Tab::Review || blocked || ui.ctx().egui_wants_keyboard_input() {
+        if self.tab != Tab::Review || self.has_dialog_open() || ui.ctx().egui_wants_keyboard_input()
+        {
             return None;
         }
         let undo = ui.input_mut(|input| {

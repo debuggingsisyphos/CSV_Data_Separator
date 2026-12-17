@@ -206,8 +206,10 @@ columns then appear as a to-do list.
   `<file>_<column>.toml` when the first name is taken by a recipe for another column), another recipe
   for the same column in the project or folder, or one of your choice (**Open…**, **New as…**, under
   **Recipe and key column** below the buttons). In the
-  review, **Column done** saves the recipe, marks the column as split and goes on with the next column;
-  **Back to columns** leaves it in progress.
+  review, the bar along the bottom of the window holds **‹ Back to columns** (Alt+↑), which leaves the
+  column in progress, and **Column done, next column ›**, which saves the recipe, marks the column as
+  split and goes on with the next one. It is filled, and takes Enter, once no suggestion is open; while
+  one is open, Enter accepts the suggestion. In the practice the bar offers **End practice**.
 - In a project the decisions are saved in `checks.toml` and logged, so the list looks the same the next
   time you open the file. Without a project they last until the file is closed; **Create project…** in
   the header keeps them.

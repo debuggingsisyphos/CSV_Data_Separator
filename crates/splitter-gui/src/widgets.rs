@@ -1,8 +1,9 @@
 use crate::language::{Layer, texts};
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align2, Button, Color32, FontId, Frame, Grid, Key, Label, Panel, Response, RichText,
-    ScrollArea, Sense, Stroke, TextFormat, TextStyle, Ui, Vec2,
+    Align, Align2, Button, Color32, FontId, Frame, Grid, Key, KeyboardShortcut, Label, Layout,
+    Modifiers, Panel, Response, RichText, ScrollArea, Sense, Stroke, TextFormat, TextStyle,
+    TextWrapMode, Ui, Vec2,
 };
 use splitter_core::{FieldStatus, PatternStats, Preview, PreviewRow, Span, ValueCount};
 use std::path::Path;
@@ -334,5 +335,171 @@ impl LayerRail {
             FontId::proportional(Self::BADGE_FONT_SIZE),
             text,
         );
+    }
+}
+
+/// One way of moving through the steps: a button of the step bar, with its key.
+pub struct StepMove<A> {
+    label: String,
+    hint: String,
+    key: Option<KeyboardShortcut>,
+    recommended: bool,
+    action: A,
+}
+
+impl<A> StepMove<A> {
+    pub fn new(label: impl Into<String>, action: A) -> Self {
+        Self {
+            label: label.into(),
+            hint: String::new(),
+            key: None,
+            recommended: false,
+            action,
+        }
+    }
+
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = hint.into();
+        self
+    }
+
+    pub fn key(mut self, key: KeyboardShortcut) -> Self {
+        self.key = Some(key);
+        self
+    }
+
+    /// A recommended move is the filled button: the usual way on from here.
+    pub fn recommended(mut self, recommended: bool) -> Self {
+        self.recommended = recommended;
+        self
+    }
+
+    fn button(&self, ui: &Ui) -> Button<'static> {
+        let label = self.label.clone();
+        let button = if self.recommended {
+            prominent_button(ui, label)
+        } else {
+            Button::new(RichText::new(label).size(StepBar::<A>::TEXT_SIZE))
+                .min_size(Vec2::new(0.0, StepBar::<A>::BUTTON_HEIGHT))
+        };
+        match &self.key {
+            Some(key) => button.shortcut_text(ui.ctx().format_shortcut(key)),
+            None => button,
+        }
+    }
+
+    fn show(self, ui: &mut Ui) -> Option<A> {
+        let button = self.button(ui);
+        let mut response = ui.add(button);
+        if !self.hint.is_empty() {
+            response = response.on_hover_text(&self.hint);
+        }
+        response.clicked().then_some(self.action)
+    }
+}
+
+/// The bar at the bottom of every screen, in the same place on each: back one step on the left,
+/// the move that finishes this step on the right, and between them what that move will do.
+pub struct StepBar<A> {
+    note: String,
+    back: Option<StepMove<A>>,
+    primary: Option<StepMove<A>>,
+    forward_key_used_by_page: bool,
+    listening: bool,
+}
+
+impl<A> StepBar<A> {
+    pub const FORWARD_KEY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Enter);
+    pub const BACK_KEY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowUp);
+    const TEXT_SIZE: f32 = 16.0;
+    const BUTTON_HEIGHT: f32 = 34.0;
+    const MARGIN: f32 = 6.0;
+    const BACK_MARK: &'static str = "‹ ";
+
+    pub fn new(note: impl Into<String>) -> Self {
+        Self {
+            note: note.into(),
+            back: None,
+            primary: None,
+            forward_key_used_by_page: false,
+            listening: true,
+        }
+    }
+
+    /// Back one step, also with Alt+↑.
+    pub fn back(mut self, mut back: StepMove<A>) -> Self {
+        back.label = format!("{}{}", Self::BACK_MARK, back.label);
+        self.back = Some(back.key(Self::BACK_KEY));
+        self
+    }
+
+    /// The move that finishes this step; Enter presses it while it is the recommended one and
+    /// the page does not use Enter itself.
+    pub fn primary(mut self, primary: StepMove<A>) -> Self {
+        self.primary = Some(primary.key(Self::FORWARD_KEY));
+        self
+    }
+
+    /// While the page decides something with Enter (an open proposal), Enter is the page's.
+    pub fn forward_key_used_by_page(mut self, used: bool) -> Self {
+        self.forward_key_used_by_page = used;
+        self
+    }
+
+    /// Keys are not taken while a dialog of the page is open.
+    pub fn listening(mut self, listening: bool) -> Self {
+        self.listening = listening;
+        self
+    }
+
+    /// Shows the bar as a panel along the bottom; returns the move chosen by click or key.
+    pub fn show(mut self, ui: &mut Ui) -> Option<A> {
+        if let Some(primary) = &mut self.primary
+            && (self.forward_key_used_by_page || !primary.recommended)
+        {
+            primary.key = None;
+        }
+        let pressed = self.pressed_key(ui);
+        let clicked = Panel::bottom("step_bar")
+            .show(ui, |ui| {
+                ui.add_space(Self::MARGIN);
+                let clicked = ui
+                    .horizontal(|ui| {
+                        let back = self.back.take().and_then(|back| back.show(ui));
+                        let forward = ui
+                            .with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let primary = self.primary.take().and_then(|step| step.show(ui));
+                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                    ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
+                                    ui.label(&self.note).on_hover_text(&self.note);
+                                });
+                                primary
+                            })
+                            .inner;
+                        back.or(forward)
+                    })
+                    .inner;
+                ui.add_space(Self::MARGIN);
+                clicked
+            })
+            .inner;
+        pressed.or(clicked)
+    }
+
+    /// The move whose key was pressed; it is taken out of the bar, as it has happened.
+    fn pressed_key(&mut self, ui: &mut Ui) -> Option<A> {
+        if !self.listening || ui.ctx().egui_wants_keyboard_input() {
+            return None;
+        }
+        [&mut self.primary, &mut self.back]
+            .into_iter()
+            .find(|slot| {
+                slot.as_ref().is_some_and(|step| {
+                    step.key
+                        .is_some_and(|key| ui.input_mut(|input| input.consume_shortcut(&key)))
+                })
+            })
+            .and_then(Option::take)
+            .map(|step| step.action)
     }
 }

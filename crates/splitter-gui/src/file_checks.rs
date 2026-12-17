@@ -139,6 +139,9 @@ pub struct FileChecks {
 }
 
 impl FileChecks {
+    /// The columns `select_next` goes on with, in this order.
+    const NEXT_STATES: [ColumnState; 2] = [ColumnState::ToCheck, ColumnState::InProgress];
+
     pub fn new(opened: OpenedCsv) -> anyhow::Result<Self> {
         let workspace = &opened.workspace;
         let checklist = workspace.checklist()?;
@@ -281,14 +284,20 @@ impl FileChecks {
     }
 
     /// Selects the next column that needs a decision: text to split first, then unfinished ones.
-    pub fn select_next(&mut self) {
-        let next = [ColumnState::ToCheck, ColumnState::InProgress]
+    /// Whether another column than this one is left for `select_next` to go on with.
+    pub fn has_next_column_besides(&self, column: &str) -> bool {
+        Self::NEXT_STATES
             .into_iter()
-            .find_map(|state| {
-                self.columns_in(state)
-                    .first()
-                    .map(|column| column.name.clone())
-            });
+            .flat_map(|state| self.columns_in(state))
+            .any(|next| next.name != column)
+    }
+
+    pub fn select_next(&mut self) {
+        let next = Self::NEXT_STATES.into_iter().find_map(|state| {
+            self.columns_in(state)
+                .first()
+                .map(|column| column.name.clone())
+        });
         match next {
             Some(column) => self.select(&column),
             None => self.selected = None,

@@ -65,10 +65,6 @@ impl Lesson {
     }
 }
 
-pub enum TutorialAction {
-    EndPractice,
-}
-
 /// The lessons of the practice review; each is learned by doing it, in any order.
 #[derive(Default)]
 pub struct Tutorial {
@@ -84,6 +80,10 @@ impl Tutorial {
         }
     }
 
+    pub fn is_done(&self) -> bool {
+        self.current().is_none()
+    }
+
     fn current(&self) -> Option<(usize, Lesson)> {
         Lesson::ALL
             .into_iter()
@@ -91,8 +91,7 @@ impl Tutorial {
             .find(|(_, lesson)| !self.learned.contains(lesson))
     }
 
-    pub fn show(&mut self, ui: &mut Ui) -> Option<TutorialAction> {
-        let mut action = None;
+    pub fn show(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.strong(texts().practice);
             for lesson in Lesson::ALL {
@@ -110,13 +109,6 @@ impl Tutorial {
                 ui.add(StepBadge(index + 1));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .button(texts().end_practice)
-                    .on_hover_text(texts().end_practice_hint)
-                    .clicked()
-                {
-                    action = Some(TutorialAction::EndPractice);
-                }
                 if let Some((_, lesson)) = self.current()
                     && ui.button(texts().skip_lesson).clicked()
                 {
@@ -130,7 +122,6 @@ impl Tutorial {
                 });
             });
         });
-        action
     }
 }
 
