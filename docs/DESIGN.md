@@ -64,7 +64,7 @@ The original column is always kept. Any text that no accepted rule covers goes i
   - `sha2`; `uuid` or `rand` for IDs; `jiff` or `time` for timestamps
   - `thiserror` in core, `anyhow` in the CLI
   - `assert_cmd` and `tempfile` for tests
-- **Do not use polars or arrow.** Rows are processed as strings, and `apply` streams row by row.
+- **Do not use polars or arrow.** Rows are processed as strings; `apply` writes the output row by row from the decoded file held in memory (section 14, Performance).
 - **Do not use `fancy-regex`** or any other backtracking engine. User regexes must stay linear-time.
 - **Distribution goal:** one self-contained binary per platform (Linux, Windows, macOS), with no runtime dependencies.
 
@@ -77,7 +77,7 @@ crates/
     tokenize/    tokenizer, shapes, unit-suffix learning
     propose/     Proposer trait + proposers, Ranker trait + heuristic ranker, pattern evaluation
     recipe/      data model, TOML (de)serialization, validation, format versioning + migration hook
-    apply/       streaming apply engine, residual, report
+    apply/       apply engine, residual, report
     normalize/   normalization ops
     session/     ReviewSession: the state machine that every UI talks to
     log/         decision log (DecisionSink trait + JSONL writer)
@@ -630,7 +630,7 @@ Check this with an `#[ignore]` test or a small benchmark on a generated file.
 |---|---|
 | **M0 Skeleton** | Workspace and crates, LICENSE (MIT), README (purpose and a quickstart stub), CI, `docs/DESIGN.md` (condensed from this prompt, kept up to date with decisions) |
 | **M1 Input** | Dialect and encoding detection, column loading, sampling, input hash; the `inspect` command |
-| **M2 Recipe + apply** | Data model, TOML I/O, validation, normalization, streaming apply, residual, report; the `apply` command. Works end to end with a hand-written recipe. **Pause and report.** |
+| **M2 Recipe + apply** | Data model, TOML I/O, validation, normalization, apply, residual, report; the `apply` command. Works end to end with a hand-written recipe. **Pause and report.** |
 | **M3 Proposals** | Tokenizer, shapes, the shape/literal/category proposers, evaluation, filtering and deduplication, ranker; `ReviewSession` with all decisions and undo |
 | **M4 Review CLI** | `init`, project discovery and config, the interactive `review`, the decision log. **Pause and report**; try it on the user's example data if it is available. |
 | **M5 Evaluation** | The `test` command; determinism and performance checks |
@@ -723,6 +723,8 @@ Decisions made while implementing, where the code deviates from or refines the s
 
 - Each sample token is analysed once per session (case-folded text, generic and anchored shape, anchor spelling); proposers only read these. The literal statistics are collected once per proposal round and shared by the literal and category proposers. Row sets are sorted vectors filled in row order, and candidates are measured in parallel.
 - Measured with the `#[ignore]` check on 100 000 generated rows (release build, 4 cores): first proposal 0.46 s, recomputation after a decision 0.17 s, `apply` with 10 steps 0.82 s.
+- Memory, measured the same way (peak resident size, 8.6 MB of CSV): about 35 MB after reading the file and drawing the 20 000-row sample, 380 MB at the first proposal, and no growth over a dozen further decisions. The analysed sample (about 130 MB: every token with its folded text, shapes and anchor) and the first round's match tables (about 150 MB, one per candidate) make up most of it; both are bounded by the sample size, not by the file. `ProposalEngine` keeps only the current round's match tables, so tables of candidates that are no longer proposed are dropped (later rounds settle around 350 MB).
+- What is held in memory: `CsvSource` keeps the whole decoded text; a UTF-8 file is decoded in place, so the raw bytes are not kept beside it (loading an 86 MB file peaks at 89 MB instead of 172 MB); other encodings hold both only while decoding. `apply` reads records from that text and writes each output row at once, so the output is not held; with a key column it also keeps the set of key values to count duplicates. The GUI's file screen reads every column into memory once (`FileColumns`) to profile them.
 
 **Dependencies**
 

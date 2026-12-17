@@ -43,11 +43,17 @@ impl TextEncoding {
         }
     }
 
-    pub fn decode(self, bytes: &[u8]) -> String {
+    pub fn decode(self, mut bytes: Vec<u8>) -> String {
         match self {
-            Self::Utf8 => String::from_utf8_lossy(Self::without_bom(bytes)).into_owned(),
+            Self::Utf8 => {
+                if bytes.starts_with(Self::UTF8_BOM) {
+                    bytes.drain(..Self::UTF8_BOM.len());
+                }
+                String::from_utf8(bytes)
+                    .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
+            }
             Self::Windows1252 => encoding_rs::WINDOWS_1252
-                .decode_without_bom_handling(bytes)
+                .decode_without_bom_handling(&bytes)
                 .0
                 .into_owned(),
             Self::Utf8Twice => {
@@ -56,11 +62,11 @@ impl TextEncoding {
                 String::from_utf8_lossy(&original).into_owned()
             }
             Self::Utf16Le => encoding_rs::UTF_16LE
-                .decode_with_bom_removal(bytes)
+                .decode_with_bom_removal(&bytes)
                 .0
                 .into_owned(),
             Self::Utf16Be => encoding_rs::UTF_16BE
-                .decode_with_bom_removal(bytes)
+                .decode_with_bom_removal(&bytes)
                 .0
                 .into_owned(),
         }
@@ -225,18 +231,22 @@ impl CsvSource {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        Self::from_bytes(file_name, &bytes, preferred_delimiter, overrides)
+        Self::from_bytes(file_name, bytes, preferred_delimiter, overrides)
     }
 
+    /// Takes the bytes over, so that a UTF-8 file is decoded in place and the raw bytes
+    /// are not kept next to the text.
     pub fn from_bytes(
         file_name: impl Into<String>,
-        bytes: &[u8],
+        bytes: impl Into<Vec<u8>>,
         preferred_delimiter: u8,
         overrides: DialectOverrides,
     ) -> Result<Self> {
+        let bytes = bytes.into();
         let encoding = overrides
             .encoding
-            .unwrap_or_else(|| TextEncoding::detect(bytes));
+            .unwrap_or_else(|| TextEncoding::detect(&bytes));
+        let fingerprint = ContentHash::of(&bytes);
         let text = encoding.decode(bytes);
         let delimiter = overrides
             .delimiter
@@ -248,7 +258,7 @@ impl CsvSource {
                 delimiter,
                 encoding,
             },
-            fingerprint: ContentHash::of(bytes),
+            fingerprint,
             headers: Vec::new(),
         };
         source.headers = source.read_headers()?;

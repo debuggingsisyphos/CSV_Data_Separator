@@ -600,7 +600,7 @@ impl ProposalEngine {
                 candidates.entry(id).or_insert(candidate);
             }
         }
-        self.fill_cache(&candidates, sample.cells());
+        self.cache_round(&candidates, sample.cells());
         let min_coverage = self.settings.min_coverage;
         let mut proposals: Vec<Proposal> = candidates
             .into_par_iter()
@@ -642,7 +642,8 @@ impl ProposalEngine {
         Self::merge_duplicates(proposals)
     }
 
-    fn fill_cache(&mut self, candidates: &BTreeMap<ProposalId, Candidate>, cells: &[String]) {
+    fn cache_round(&mut self, candidates: &BTreeMap<ProposalId, Candidate>, cells: &[String]) {
+        self.cache.retain(|id, _| candidates.contains_key(id));
         let missing: Vec<(&ProposalId, &Candidate)> = candidates
             .iter()
             .filter(|(id, _)| !self.cache.contains_key(*id))
@@ -685,5 +686,31 @@ impl ProposalEngine {
 
     pub fn base_dir(&self) -> &Path {
         &self.base_dir
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cache_keeps_only_the_tables_of_the_current_round() {
+        let values: Vec<String> = ["16GB RAM", "8GB RAM", "32GB RAM", "16GB SSD"]
+            .iter()
+            .cycle()
+            .take(40)
+            .map(|value| value.to_string())
+            .collect();
+        let rows = values.len();
+        let sample = ColumnSample::evenly_spaced("Bezeichnung", values, rows);
+        let analyzed = AnalyzedSample::analyze(&sample, &Tokenizer::default());
+        let no_spans = vec![Vec::new(); rows];
+        let mut engine =
+            ProposalEngine::standard(ProposalSettings::default(), "Bezeichnung", Path::new("."));
+
+        assert!(!engine.propose(&analyzed, &no_spans, |_| false).is_empty());
+        assert!(!engine.cache.is_empty());
+        assert!(engine.propose(&analyzed, &no_spans, |_| true).is_empty());
+        assert!(engine.cache.is_empty());
     }
 }
