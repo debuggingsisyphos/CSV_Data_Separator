@@ -1083,3 +1083,89 @@ Core change: `ReviewSession::start` takes the prepared steps. Steps with a patte
 ### Test data (separate plan, after this)
 
 Research (report `Messy CSV test datasets`, kept outside the repository) found: messy data with ground truth is reachable on raw.githubusercontent.com (Pollock CSV corpus MIT, Raha/Baran dirty/clean pairs Apache-2.0, Northwind rebuilt from Microsoft's MIT script, Library Carpentry DOAJ sample CC BY 4.0, ftfy mojibake cases Apache-2.0); German quirks are not, so a seeded generator makes decimal commas, German dates, placeholders, umlaut variants and windows-1252 damage. Fixtures go to `tests/fixtures/<purpose>/<case>/` with input, expected output, cell-level truth and metadata.
+
+## 19. Plan: one place for moving through the steps
+
+Status: planned, not built.
+
+### Why
+
+Controls that move through the workflow sit in a different place on every screen, so the analyst looks for "how do I go on" each time:
+
+| Screen | Back / leave | Finish the step and go on |
+|---|---|---|
+| Start card | — | **Open**, inside the card |
+| Folder (step 1) | **Close**, **Other folder…** top right | **Open file**, middle of the page |
+| Column (step 2) | **Close** / **Back to folder**, **Other file…** top right; the breadcrumb is a link | **Continue to 3** / **Leave as is** bottom right; **Accept file** in the middle once all columns are done |
+| Values (step 3) | **Back to columns** top right | **Column done** top right, in the row of the file name |
+
+### The rule: one place per kind of control
+
+- **Step bar** (new; bottom edge of every screen, full window width, under the rail): moving one step. On the left **‹ back** one step. On the right the action that finishes this step and leads on, filled when it is the recommended way on, with the key on the button; at most one secondary button beside it. Between them one sentence: what the right-hand button will do, or why it is not available yet.
+- **Layer rail** (left, unchanged): the map. Where the analyst is, what each step holds, and a click on a step above to jump back to it.
+- **Header** (top): what is open (file, how it was read, project, column, recipe) and settings for the whole file (**Create project…**). No navigation; the folder breadcrumb becomes plain text.
+- **Page**: decisions about one item stay next to that item: suggestion answers, **Expect these shapes**, **Recipe and key column**, **Reopen** and **Review again** of a settled column, Accept / Ignore / Skip of a proposal, Undo and Manual rule.
+
+Back is in the bar and in the rail on purpose. The bar is the sequence (back, on), the rail is the map (jump). Step 1 has no step above it in the rail, yet needs a way back to choosing another file or folder, and a back key needs one fixed target.
+
+### What the bar offers
+
+```
+┌ rail ┐┌──────────────────────────── page ────────────────────────────┐
+│ 1 ●  ││                                                               │
+│ 2 ◉  ││                                                               │
+│ 3 ○  ││                                                               │
+└──────┘└───────────────────────────────────────────────────────────────┘
+ ‹ Zurück zum Ordner   2 Änderungen gewählt · 1 von 7 Ansichten   So lassen K  [Weiter zu 3: Werte aufteilen › Enter]
+```
+
+| Screen and stage | ‹ Back | Sentence | Secondary | Primary (Enter) |
+|---|---|---|---|---|
+| Start card | — | what the path names | — | **Open ›**, enabled for a file or folder |
+| Folder, no project | ‹ Other file or folder | the folder needs a project | — | **Create project here** |
+| Folder, file selected | ‹ Other file or folder | state of the file | — | **Continue to 2: check columns ›** (an accepted file: **Look at it again ›**, not filled) |
+| Folder, all accepted | ‹ Other file or folder | the summary's first line | — | — |
+| Column, being read | ‹ Back to folder / ‹ Other file | Reading the column… | — | disabled |
+| Column, changes chosen | as above | n changes chosen · n of m views seen | **Leave as is** (K) | **Continue to 3: split values ›** |
+| Column, nothing to change | as above | nothing to change | **Split anyway…** | **Leave as is, next column ›** (also K) |
+| Column, settled column selected | as above | kept / split with ‹recipe› | — | **Next column ›**, or the acceptance once all are done |
+| Column, all columns done | as above | every column is checked | **Write split file…** | **Accept file ›** / in a folder **Accept, next file ›** |
+| Column, file accepted | as above | written to ‹path› | — | in a folder **Next file ›** |
+| Values (all tabs) | ‹ Back to columns | n open · n steps | — | **Column done, next column ›**; filled once nothing is open or the leftover column is named |
+| Values, practice | — | the practice task | — | **End practice** (the strip's own button goes) |
+
+"‹ Other file or folder" leads to the start card; it replaces **Other file…**, **Other folder…** and **Close**. Without a folder, step 2's back is "‹ Other file" to the start card.
+
+### Keys
+
+- **Enter** presses the bar's primary button, except while a text field has focus or a dialog is open, and in step 3 while a proposal is open: there Enter accepts the proposal as before, so **Column done** takes Enter only when nothing is open.
+- **Alt+↑** presses the bar's back button (up the rail). Esc keeps clearing the view filter, ← → keep paging the views, K keeps keeping a column.
+
+### Behaviour changes
+
+- Enter on a column with nothing to change leaves it as it is and goes to the next column; before, Enter opened the review. **Split anyway…** is a click.
+- Choosing another file or folder takes one more click (back to the start card), where typing, dropping and the dialogs are.
+- **Accept file** moves from the middle of the page into the bar; **Write split file…** sits beside it.
+- **Column done** moves from the header to the bar; its label says where it leads.
+
+### Code
+
+- `StepBar<A>` and `StepMove<A>` in `widgets.rs`. A `StepMove` is a label, a hover text, an optional key, whether it is recommended and enabled, and the screen's action `A`. `StepBar::new(note).back(..).secondary(..).primary(..).show(ui) -> Option<A>` draws `Panel::bottom("step_bar")` before the rail (so the bar runs under it across the whole window), and handles Enter, Alt+↑ and the moves' own keys itself, unless egui wants keyboard input. A move without `A` is not drawn.
+- Each screen builds its bar in one function (`fn step_bar(&self) -> StepBar<Action>`), so what a step offers is readable in one place.
+- `FileStage` (`file_checks.rs`): `Reading`, `Deciding { changes }`, `Settled`, `Finished`, `Accepted`, from `FileChecks::stage()`; the file screen turns it into the bar. Unit tests: a column with a change answer is `Deciding { changes: 1 }`, keeping every column makes the file `Finished`, accepting it `Accepted`, reopening a column goes back.
+- Step 3: `ReviewSession`'s open proposals decide whether **Column done** is recommended and whether Enter belongs to it; `DecisionBar::shortcut` keeps Enter while a proposal is open.
+- Removed: `FileScreen::file_buttons` and the breadcrumb link, the folder header's buttons, `ReviewScreen::leave_buttons`, the buttons of `FileScreen::acceptance` and of `ColumnPage::decision` (its sentence becomes the bar's note; the **Expect these shapes** box stays in the page), `FolderScreen::details`' open button, the start card's **Open**, and the screens' own Enter handling that the bar takes over.
+- Texts in English and German: new `other_file_or_folder`, `go_to_columns`, `look_again_file`, `next_column`, `back_key`; `column_done` becomes "Column done, next column ›"; `other_file`, `other_folder` and `close_file` go where nothing else uses them (the problem cards keep their own "choose another file").
+
+### Phases (each one shippable)
+
+1. **Bar and step 3.** `StepBar`, the values screen with its tabs and the practice. Check: Enter accepts while a proposal is open and finishes the column only when none is.
+2. **Step 2.** `FileStage` with tests, the column screen's bar, the header without navigation, acceptance in the bar.
+3. **Step 1.** Folder screen and start card; Alt+↑ on every screen.
+4. **Docs and check.** README (the GUI section names the bar once instead of each button), section 14, the practice texts that name buttons; screenshots in English and German at 1,360 × 900 and 960 × 640. At 960 the sentence is shortened with the full text on hover; the buttons keep their labels.
+
+### Open questions, with proposed answers
+
+1. **The start card in the same bar?** Yes: it is step 1 without a choice yet, and **Open** in the bar is where every later "go on" is.
+2. **A key for Split anyway?** No: Enter and K cover the two common ways, and splitting a column without changes is the exception.
+3. **Dropping a file onto any screen opens it?** Not in this plan; today only the start card takes drops, and that stays.
