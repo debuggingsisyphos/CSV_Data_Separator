@@ -243,6 +243,8 @@ pub struct Texts {
     pub accept_needs_name: &'static str,
     pub ignore: &'static str,
     pub ignore_hint: &'static str,
+    pub from_column_check: &'static str,
+    pub from_column_check_ignore: &'static str,
     pub hard_decline: &'static str,
     pub hard_decline_ask: &'static str,
     pub confirm_hard_decline: &'static str,
@@ -410,6 +412,7 @@ pub struct Texts {
     pub warning_dialect: Template,
     pub warning_extra_fields: Template,
     pub warning_overlapping_claims: Template,
+    pub warning_unexpected_shapes: Template,
     pub shared_claim: Template,
     pub shared_claim_hint: &'static str,
     pub check_every_column_first: &'static str,
@@ -630,6 +633,15 @@ impl Texts {
                 second_column,
                 &self.number(*rows),
                 &examples.join(", "),
+            ]),
+            Warning::UnexpectedShapes {
+                column,
+                shapes,
+                rows,
+            } => self.warning_unexpected_shapes.fill(&[
+                column,
+                &self.number(*rows),
+                &shapes.join(", "),
             ]),
         }
     }

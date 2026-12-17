@@ -10,7 +10,7 @@ use crate::todo_list::TodoList;
 use crate::tutorial::{Moment, Tutorial, TutorialAction};
 use crate::widgets::{LayerRail, PreviewTable, file_name, path_label, primary_button};
 use eframe::egui::{
-    Align, Button, CentralPanel, Context, Key, Layout, Modifiers, Panel, RichText, Ui,
+    Align, Button, CentralPanel, Context, Key, Layout, Modifiers, Panel, RichText, TextWrapMode, Ui,
 };
 use splitter_core::{
     Fix, OnMultiple, Preview, PreviewRows, Problem, ProposalId, ReviewSession, StepId, StepKind,
@@ -400,27 +400,36 @@ impl ReviewScreen {
         command
     }
 
+    /// The file, column and recipe on the left, shortened where the leave buttons on the right
+    /// need the room.
     fn identity_row(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.heading(self.session.input().file_name.as_str())
-                .on_hover_text(self.file.opened.path.display().to_string());
-            ui.label(format!(
-                "{} '{}'",
-                texts().lowercase_column,
-                self.session.recipe().input.column
-            ));
-            ui.weak(texts().recipe_file);
-            path_label(ui, &self.recipe_path);
-            if self.file.opened.workspace.project().is_none() {
-                ui.weak(texts().without_decision_log)
-                    .on_hover_text(texts().no_decision_log);
-            }
-            if self.tutorial.is_none() {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.tutorial.is_none() {
                     self.leave_buttons(ui);
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
+                    self.identity(ui);
                 });
-            }
+            });
         });
+    }
+
+    fn identity(&self, ui: &mut Ui) {
+        ui.heading(self.session.input().file_name.as_str())
+            .on_hover_text(self.file.opened.path.display().to_string());
+        ui.label(format!(
+            "{} '{}'",
+            texts().lowercase_column,
+            self.session.recipe().input.column
+        ));
+        ui.weak(texts().recipe_file);
+        path_label(ui, &self.recipe_path);
+        if self.file.opened.workspace.project().is_none() {
+            ui.weak(texts().without_decision_log)
+                .on_hover_text(texts().no_decision_log);
+        }
     }
 
     fn tab_row(&mut self, ui: &mut Ui) -> Option<Command> {

@@ -201,6 +201,14 @@ impl ReviewSession {
             .map(|(_, step)| step)
     }
 
+    /// Whether the open proposal comes from a column check that chose to remove its text, so
+    /// that Ignore is the decision offered first.
+    pub fn suggests_ignoring(&self) -> bool {
+        self.current()
+            .and_then(|draft| self.prepared_step(&draft.proposal().id))
+            .is_some_and(PreparedStep::ignores)
+    }
+
     pub fn current(&self) -> Option<&ProposalDraft> {
         self.draft.as_ref()
     }

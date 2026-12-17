@@ -2,7 +2,9 @@ use crate::checklist::{AcceptedFile, Checklist, ColumnVerdict, FileChecklist};
 use crate::csv_source::{CsvSource, DialectOverrides};
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
+use crate::profile::{ShapeCount, ShapeTally};
 use crate::recipe::Recipe;
+use crate::warning::Warning;
 use crate::workspace::Workspace;
 use std::path::{Path, PathBuf};
 
@@ -38,23 +40,42 @@ impl FolderFile {
     }
 }
 
-/// The recipes a file's verdicts split it with, one per column.
+/// The recipes a file's verdicts split it with, one per column, and the shapes its kept columns
+/// are expected to show.
 pub struct FilePlan {
     pub columns: Vec<String>,
     pub recipes: Vec<Recipe>,
+    pub expected_shapes: Vec<(String, Vec<String>)>,
+}
+
+/// A column taken over from another file that a person should look at again, and why.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColumnToReview {
+    pub column: String,
+    pub warnings: Vec<Warning>,
 }
 
 impl FilePlan {
+    const SHAPES_NAMED: usize = 5;
+
     pub fn of(checked: &FileChecklist, workspace: &Workspace) -> Result<Self> {
         let mut plan = Self {
             columns: Vec::new(),
             recipes: Vec::new(),
+            expected_shapes: Vec::new(),
         };
         for (column, verdict) in &checked.columns {
-            if let ColumnVerdict::Split { recipe, .. } = verdict {
-                plan.recipes
-                    .push(Recipe::load(&workspace.resolve_project_path(recipe))?);
-                plan.columns.push(column.clone());
+            match verdict {
+                ColumnVerdict::Split { recipe, .. } => {
+                    plan.recipes
+                        .push(Recipe::load(&workspace.resolve_project_path(recipe))?);
+                    plan.columns.push(column.clone());
+                }
+                ColumnVerdict::Keep { expected } if !expected.is_empty() => {
+                    plan.expected_shapes
+                        .push((column.clone(), expected.clone()));
+                }
+                ColumnVerdict::Keep { .. } => {}
             }
         }
         Ok(plan)
@@ -65,25 +86,66 @@ impl FilePlan {
     }
 
     /// The columns whose recipe raises warnings about its split when run over the whole file,
-    /// writing nothing; a different delimiter or encoding alone is no reason to look again.
+    /// writing nothing (a different delimiter or encoding alone is no reason to look again), and
+    /// the kept columns that show other shapes than expected.
+    pub fn columns_to_review(
+        &self,
+        workspace: &Workspace,
+        source: &CsvSource,
+    ) -> Result<Vec<ColumnToReview>> {
+        let report = workspace.dry_run(&self.recipes, source)?;
+        let split = self
+            .columns
+            .iter()
+            .zip(&report.recipes)
+            .filter(|(_, recipe)| recipe.needs_review())
+            .map(|(column, recipe)| ColumnToReview {
+                column: column.clone(),
+                warnings: recipe
+                    .warnings
+                    .iter()
+                    .filter(|warning| warning.needs_review())
+                    .cloned()
+                    .collect(),
+            });
+        let mut kept = Vec::new();
+        for (column, expected) in &self.expected_shapes {
+            let shapes = ShapeTally::of(&source.column_values(column)?);
+            if !shapes.meets(expected) {
+                let unexpected: Vec<&ShapeCount> = shapes.unexpected(expected).collect();
+                kept.push(ColumnToReview {
+                    column: column.clone(),
+                    warnings: vec![Warning::UnexpectedShapes {
+                        column: column.clone(),
+                        shapes: unexpected
+                            .iter()
+                            .take(Self::SHAPES_NAMED)
+                            .map(|count| count.shape.compact_display())
+                            .collect(),
+                        rows: unexpected.iter().map(|count| count.row_count()).sum(),
+                    }],
+                });
+            }
+        }
+        Ok(split.chain(kept).collect())
+    }
+
+    /// The names of the columns to review.
     pub fn columns_with_warnings(
         &self,
         workspace: &Workspace,
         source: &CsvSource,
     ) -> Result<Vec<String>> {
-        let report = workspace.dry_run(&self.recipes, source)?;
         Ok(self
-            .columns
-            .iter()
-            .zip(&report.recipes)
-            .filter(|(_, recipe)| recipe.needs_review())
-            .map(|(column, _)| column.clone())
+            .columns_to_review(workspace, source)?
+            .into_iter()
+            .map(|review| review.column)
             .collect())
     }
 }
 
 /// What a file of a folder needs from a person, found without a person.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum FileCheck {
     Accepted,
     InProgress,
@@ -94,10 +156,10 @@ pub enum FileCheck {
     Ready {
         from: Option<String>,
     },
-    /// Its known recipes raised warnings for these columns.
+    /// Its known checks did not fit these columns, for the reasons given.
     NeedsReview {
         from: Option<String>,
-        columns: Vec<String>,
+        columns: Vec<ColumnToReview>,
     },
 }
 
@@ -131,8 +193,7 @@ impl FolderFile {
         let Some((from, checked)) = known else {
             return Ok(FileCheck::UnknownColumns);
         };
-        let columns =
-            FilePlan::of(checked, workspace)?.columns_with_warnings(workspace, &source)?;
+        let columns = FilePlan::of(checked, workspace)?.columns_to_review(workspace, &source)?;
         Ok(if columns.is_empty() {
             FileCheck::Ready { from }
         } else {

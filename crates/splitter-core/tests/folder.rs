@@ -3,8 +3,8 @@ mod support;
 use splitter_core::project::Project;
 use splitter_core::{
     AcceptedFile, Checklist, ColumnVerdict, ContentHash, CsvFolder, FilePlan, FileState,
-    FolderSummary, InputSettings, REPORT_VERSION, Recipe, RuleDefinition, SessionInput, Step,
-    ValueExtraction, ValueRange, Warning, Workspace,
+    FolderSummary, InputSettings, REPORT_VERSION, Recipe, RuleDefinition, SessionInput, ShapeTally,
+    Step, ValueExtraction, ValueRange, Warning, Workspace,
 };
 use std::path::Path;
 use support::SEMICOLON;
@@ -280,4 +280,50 @@ fn a_report_lists_its_warnings_with_kind_figures_and_message() {
             .unwrap()
             .contains("delimiter or encoding")
     );
+}
+
+#[test]
+fn a_kept_column_whose_shapes_changed_goes_back_to_a_person() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = project(directory.path());
+    column_recipe("Bezeichnung", "RAM_GB", r"(\d+)GB")
+        .save(&workspace.recipe_path("a"))
+        .unwrap();
+    let numbers = ["1".to_string(), "2".to_string()];
+    let expected = ShapeTally::of(&numbers).common_shapes();
+    let mut checklist = Checklist::default();
+    checked_file(&mut checklist, "januar.csv", ARTICLES, None);
+    checklist.set_verdict(
+        "januar.csv",
+        "Nummer",
+        Some(ColumnVerdict::keep_expecting(expected)),
+    );
+    let plan = FilePlan::of(checklist.file("januar.csv").unwrap(), &workspace).unwrap();
+
+    write(directory.path(), "februar.csv", ARTICLES);
+    let same = workspace
+        .open_csv(&directory.path().join("februar.csv"), Default::default())
+        .unwrap();
+    assert!(
+        plan.columns_to_review(&workspace, &same)
+            .unwrap()
+            .is_empty()
+    );
+
+    let renumbered = ARTICLES
+        .replace("1;Intel", "A-17;Intel")
+        .replace("2;AMD", "B-22;AMD");
+    write(directory.path(), "maerz.csv", &renumbered);
+    let changed = workspace
+        .open_csv(&directory.path().join("maerz.csv"), Default::default())
+        .unwrap();
+    let reviews = plan.columns_to_review(&workspace, &changed).unwrap();
+    assert_eq!(reviews.len(), 1);
+    assert_eq!(reviews[0].column, "Nummer");
+    assert!(matches!(
+        &reviews[0].warnings[..],
+        [Warning::UnexpectedShapes { column, rows: 2, shapes }]
+            if column == "Nummer" && shapes.len() == 1
+    ));
+    assert!(reviews[0].warnings[0].needs_review());
 }

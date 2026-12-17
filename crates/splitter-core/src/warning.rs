@@ -42,6 +42,12 @@ pub enum Warning {
         rows: usize,
         examples: Vec<String>,
     },
+    /// A column kept with "expect these shapes" shows other shapes in more than a few rows.
+    UnexpectedShapes {
+        column: String,
+        shapes: Vec<String>,
+        rows: usize,
+    },
 }
 
 impl Warning {
@@ -96,6 +102,15 @@ impl fmt::Display for Warning {
                 formatter,
                 "{first_column} and {second_column} take the same text in {rows} rows ({})",
                 examples.join(", ")
+            ),
+            Self::UnexpectedShapes {
+                column,
+                shapes,
+                rows,
+            } => write!(
+                formatter,
+                "{column} shows shapes it did not show when it was kept, in {rows} rows ({})",
+                shapes.join(", ")
             ),
         }
     }

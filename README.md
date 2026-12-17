@@ -212,7 +212,9 @@ columns then appear as a to-do list.
 - A new file with the same columns as an accepted one takes over its checks. Its recipes are first run
   over the whole file without writing anything; a column whose recipe raises warnings (lower coverage
   than when the rule was made, rows needing attention) is left in progress for a review, and the others
-  are done, so a clean file only needs to be accepted.
+  are done, so a clean file only needs to be accepted. A column kept with **Expect these shapes in the
+  next files too** goes back to **To check**, marked *look again*, when the new file shows other shapes
+  in more than a few rows; the status line names the shapes. `splitter check` gives the same reasons.
 
 - The project is found from the folder of the CSV file upwards. Without a project the recipe is saved as a
   single file next to the CSV and no decisions are logged.
@@ -235,6 +237,9 @@ columns then appear as a to-do list.
   **Never propose…** (hard decline, asks first). Outside a text field the keys are the same as in the
   terminal: A accept, I ignore, S skip, D not now, X never, U undo (also Ctrl+Z). After each decision a
   short message offers **Undo**.
+- Changes chosen in the column check arrive first, marked *from the column check* and named by the text
+  they take. Where the check chose to remove text (a copy of another column, placeholders, zero amounts),
+  **Ignore as noise** is the highlighted button and comes first.
 - **Refine proposal** (closed by default) holds the settings that fit the suggestion: the vocabulary of a
   category, the range of a number, several values, the missing value and an unless-pattern. The raw regex
   is under **Regex (advanced)**; a changed regex shows its statistics before you use it.
@@ -297,7 +302,9 @@ Excel's "Unicode text" export (UTF-16 with a byte order mark, tab-separated) is 
 Every review session writes `log/<time>_<user>_<session>.jsonl` with the proposals shown and every
 decision, including the statistics that led to it. This is training data for a later ranking model. Set
 `[log] values = "hashed"` or `"none"` in `project.toml` to keep cell contents out of the logs, or
-`enabled = false` to switch logging off.
+`enabled = false` to switch logging off. The column check logs how its suggestions were answered
+(`suggestion_answered`) when a column is kept or opened for splitting; their example values follow the
+same setting.
 
 ## Development
 

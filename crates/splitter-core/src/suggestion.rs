@@ -9,6 +9,7 @@ use crate::rule::RuleDefinition;
 use crate::shape::Shape;
 use crate::step::ProposalKind;
 use crate::text::Tokenizer;
+use serde::Serialize;
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -312,7 +313,8 @@ pub enum Finding {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Answer {
     Leave,
     Change,
@@ -366,6 +368,11 @@ impl Suggestion {
         }
     }
 
+    /// Whether the analyst left the answer the rule set.
+    pub fn keeps_proposed_answer(&self) -> bool {
+        self.answer == self.rule.proposed_answer()
+    }
+
     /// What a Change answer becomes in the review of the column's values.
     pub fn prepared_step(&self, column: &str, suffixes: &ColumnSuffixes) -> Option<PreparedStep> {
         if self.answer == Answer::Leave {
@@ -395,10 +402,39 @@ impl Suggestion {
         };
         Some(PreparedStep {
             rule: self.rule,
-            display: self.examples.join(Self::EXAMPLE_SEPARATOR),
+            display: self.taken_text(&change),
             change,
             rows: self.rows.iter().copied().take(Self::SAMPLE_ROWS).collect(),
         })
+    }
+
+    /// The text the change's pattern takes from the examples, so that the review names what a
+    /// step removes or extracts rather than whole values.
+    fn taken_text(&self, change: &PreparedChange) -> String {
+        let whole_examples = self.examples.join(Self::EXAMPLE_SEPARATOR);
+        let (PreparedChange::Extract { pattern, .. } | PreparedChange::Ignore { pattern }) = change
+        else {
+            return whole_examples;
+        };
+        let Ok(regex) = regex::Regex::new(pattern) else {
+            return whole_examples;
+        };
+        let mut taken: Vec<&str> = Vec::new();
+        for found in self
+            .examples
+            .iter()
+            .filter_map(|example| regex.find(example))
+        {
+            let text = found.as_str().trim();
+            if !taken.contains(&text) {
+                taken.push(text);
+            }
+        }
+        if taken.is_empty() {
+            whole_examples
+        } else {
+            taken.join(Self::EXAMPLE_SEPARATOR)
+        }
     }
 
     fn whole_value(alternatives: impl Iterator<Item = String>) -> String {

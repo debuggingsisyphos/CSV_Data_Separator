@@ -1,5 +1,6 @@
 mod support;
 
+use splitter_core::project::{LogSettings, ValuePrivacy};
 use splitter_core::suggestion::PreparedProposals;
 use splitter_core::{
     Answer, ColumnProfile, ColumnSample, ColumnSuffixes, DecisionLog, Finding, InputSettings,
@@ -362,4 +363,70 @@ fn a_file_read_once_checks_each_column_against_the_others() {
         .collect();
     assert!(rules.contains(&Rule::SameAsOtherColumn));
     assert!(columns.check("Gewicht").is_none());
+}
+
+#[test]
+fn a_prepared_step_that_removes_text_is_offered_as_ignore() {
+    let (descriptions, ids) = descriptions_with_ids(5);
+    let context = RowContext::new([("Nummer".to_string(), ids)]);
+    let mut copy =
+        suggestion(Rule::SameAsOtherColumn, descriptions.clone(), &context).expect("fires");
+    copy.answer = Answer::Change;
+    let prepared = copy
+        .prepared_step(COLUMN, &ColumnSuffixes::default())
+        .expect("a change prepares a step");
+    assert!(prepared.ignores());
+    assert!(!prepared.display.contains("Teil"));
+    assert!(prepared.display.split(" | ").all(|id| id.len() == 7));
+    let session = review(&descriptions, &[prepared]);
+    assert!(session.suggests_ignoring());
+
+    let values = prices_with_a_rare_note();
+    let suggestions = Suggestions::for_column(&profile(values.clone()), &RowContext::default());
+    let extracting = suggestions.prepared_steps(COLUMN, &ColumnSuffixes::default());
+    let session = review(&values, &extracting);
+    assert!(
+        session
+            .prepared_step(&session.current().unwrap().proposal().id)
+            .is_some()
+    );
+    assert!(!session.suggests_ignoring());
+}
+
+#[test]
+fn answers_to_suggestions_are_logged_with_values_as_the_privacy_setting_allows() {
+    let values = prices_with_a_rare_note();
+    let mut note = found(Rule::RareShapes, values.clone());
+    note.answer = Answer::Leave;
+    let input = SessionInput {
+        file_name: "preise.csv".to_string(),
+        sha256: ContentHash::of(b"preise"),
+        rows: values.len(),
+        headers: vec![COLUMN.to_string()],
+    };
+    let logged = |privacy: ValuePrivacy| -> serde_json::Value {
+        let directory = tempfile::tempdir().unwrap();
+        let settings = LogSettings {
+            values: privacy,
+            ..LogSettings::default()
+        };
+        let mut log = DecisionLog::of_checks(directory.path(), &settings).unwrap();
+        log.suggestion_answered(&input, COLUMN, &note).unwrap();
+        let text = std::fs::read_to_string(log.path().unwrap()).unwrap();
+        serde_json::from_str(text.lines().next().unwrap()).unwrap()
+    };
+
+    let full = logged(ValuePrivacy::Full);
+    assert_eq!(full["event"], "suggestion_answered");
+    assert_eq!(full["rule"], "rare_shapes");
+    assert_eq!(full["answer"], "leave");
+    assert_eq!(full["pre_set"], false);
+    assert_eq!(full["rows"], RARE_ROWS.len());
+    assert_eq!(full["examples"][0], "ca. 12 €");
+    let hashed = logged(ValuePrivacy::Hashed);
+    assert_eq!(
+        hashed["examples"][0],
+        ContentHash::of("ca. 12 €".as_bytes()).as_str()
+    );
+    assert!(logged(ValuePrivacy::None).get("examples").is_none());
 }

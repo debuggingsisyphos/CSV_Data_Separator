@@ -7,12 +7,13 @@ use crate::proposal::PatternStats;
 use crate::recipe::ENGINE_VERSION;
 use crate::session::SessionInput;
 use crate::step::ProposalKind;
+use crate::suggestion::{Answer, Suggestion};
 use serde::Serialize;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const LOG_SCHEMA_VERSION: u32 = 3;
+pub const LOG_SCHEMA_VERSION: u32 = 4;
 
 pub trait DecisionSink: Send {
     fn record(&mut self, record: &LogRecord) -> Result<()>;
@@ -107,6 +108,17 @@ pub enum LogEvent {
         sha256: String,
         rows: usize,
         output: Option<String>,
+    },
+    SuggestionAnswered {
+        input_file: String,
+        sha256: String,
+        column: String,
+        rule: String,
+        answer: Answer,
+        pre_set: bool,
+        rows: usize,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        examples: Vec<String>,
     },
 }
 
@@ -370,6 +382,31 @@ impl DecisionLog {
             sha256: input.sha256.to_string(),
             rows: input.rows,
             output: output.map(str::to_string),
+        })
+    }
+
+    /// How the analyst answered a column check's suggestion, logged when the column is decided;
+    /// example values follow the privacy setting.
+    pub fn suggestion_answered(
+        &mut self,
+        input: &SessionInput,
+        column: &str,
+        suggestion: &Suggestion,
+    ) -> Result<()> {
+        let examples = suggestion
+            .examples
+            .iter()
+            .filter_map(|value| self.privacy.protect(value))
+            .collect();
+        self.record(LogEvent::SuggestionAnswered {
+            input_file: input.file_name.clone(),
+            sha256: input.sha256.to_string(),
+            column: column.to_string(),
+            rule: suggestion.rule.name().to_string(),
+            answer: suggestion.answer,
+            pre_set: suggestion.keeps_proposed_answer(),
+            rows: suggestion.rows.len(),
+            examples,
         })
     }
 

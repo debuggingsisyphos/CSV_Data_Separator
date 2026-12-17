@@ -4,9 +4,9 @@ use crate::opened_csv::{OpenedCsv, RecipeCheck, RecipeStatus};
 use crate::widgets::VALUE_SEPARATOR;
 use anyhow::Context as _;
 use splitter_core::{
-    AcceptedFile, Checklist, ColumnCheck, ColumnProgress, ColumnVerdict, DecisionLog, FileColumns,
-    FilePlan, InputSettings, PreparedStep, RaggedRows, Recipe, RecipeShelf, ReviewSession,
-    SessionInput,
+    AcceptedFile, Checklist, ColumnCheck, ColumnProgress, ColumnToReview, ColumnVerdict,
+    DecisionLog, FileColumns, FilePlan, InputSettings, PreparedStep, RaggedRows, Recipe,
+    RecipeShelf, ReviewSession, SessionInput,
 };
 use std::path::{Path, PathBuf};
 
@@ -42,11 +42,17 @@ pub struct FileColumn {
     pub inspection: Option<ColumnInspection>,
     progress: ColumnProgress,
     pub verdict: Option<ColumnVerdict>,
+    sent_back: bool,
 }
 
 impl FileColumn {
     pub fn is_being_read(&self) -> bool {
         self.inspection.is_none()
+    }
+
+    /// Whether a take-over found that the column no longer looks as it did when it was kept.
+    pub fn is_sent_back(&self) -> bool {
+        self.sent_back
     }
 
     fn has_suggestions(&self) -> bool {
@@ -62,7 +68,9 @@ impl FileColumn {
             (Some(ColumnVerdict::Split { done: false, .. }), _) => ColumnState::InProgress,
             (None, ColumnProgress::Finished) => ColumnState::Split,
             (None, ColumnProgress::Started) => ColumnState::InProgress,
-            (None, ColumnProgress::Open) if self.has_suggestions() => ColumnState::ToCheck,
+            (None, ColumnProgress::Open) if self.sent_back || self.has_suggestions() => {
+                ColumnState::ToCheck
+            }
             (None, ColumnProgress::Open) => ColumnState::LooksFine,
         }
     }
@@ -78,7 +86,7 @@ impl FileColumn {
 /// The checks of an accepted file with the same columns, taken over for a new file.
 pub struct TakeOver {
     pub from: String,
-    pub to_review: Vec<String>,
+    pub to_review: Vec<ColumnToReview>,
 }
 
 impl TakeOver {
@@ -91,7 +99,8 @@ impl TakeOver {
                 texts().taken_over_clean
             )
         } else {
-            let columns = self.to_review.join(VALUE_SEPARATOR);
+            let columns: Vec<String> = self.to_review.iter().map(Self::reason).collect();
+            let columns = columns.join(VALUE_SEPARATOR);
             format!(
                 "{} {}: {} {columns}",
                 texts().same_columns_as,
@@ -99,6 +108,15 @@ impl TakeOver {
                 texts().taken_over_to_review
             )
         }
+    }
+
+    fn reason(review: &ColumnToReview) -> String {
+        let warnings: Vec<String> = review
+            .warnings
+            .iter()
+            .map(|warning| texts().warning(warning))
+            .collect();
+        format!("{} ({})", review.column, warnings.join("; "))
     }
 }
 
@@ -133,6 +151,7 @@ impl FileChecks {
                 inspection: None,
                 progress: workspace.column_progress(&opened.source, name),
                 verdict: checklist.verdict(&file_key, name).cloned(),
+                sent_back: false,
             })
             .collect();
         let file_columns = FileColumns::read(&opened.source)?;
@@ -398,7 +417,7 @@ impl FileChecks {
 
     /// Starts the review of the selected column with the changes chosen in its check.
     pub fn start_session(
-        &self,
+        &mut self,
         prepared: &[PreparedStep],
     ) -> anyhow::Result<(ReviewSession, PathBuf)> {
         let column = self.selected.as_deref().context(texts().choose_column)?;
@@ -422,7 +441,10 @@ impl FileChecks {
             .opened
             .workspace
             .start_review(&self.opened.source, recipe, prepared)?;
-        Ok((session, check.path.clone()))
+        let recipe_path = check.path.clone();
+        let column = column.to_string();
+        self.log_answers(&column)?;
+        Ok((session, recipe_path))
     }
 
     /// Keeps the column as it is, expecting its shapes in the next files where so chosen.
@@ -433,7 +455,27 @@ impl FileChecks {
             .find(|known| known.name == column)
             .and_then(|known| known.inspection.as_ref())
             .map_or_else(ColumnVerdict::keep, ColumnInspection::keep_verdict);
-        self.decide(column, Some(verdict))
+        self.decide(column, Some(verdict))?;
+        self.log_answers(column)
+    }
+
+    /// Logs how the column check's suggestions shown for the column were answered.
+    fn log_answers(&mut self, column: &str) -> anyhow::Result<()> {
+        let Some(inspection) = self
+            .columns
+            .iter()
+            .find(|known| known.name == column)
+            .and_then(|known| known.inspection.as_ref())
+        else {
+            return Ok(());
+        };
+        let answered = inspection.suggestions().shown().to_vec();
+        let input = SessionInput::describe(&self.opened.source, self.opened.profile.rows);
+        let log = self.log()?;
+        for suggestion in &answered {
+            log.suggestion_answered(&input, column, suggestion)?;
+        }
+        Ok(())
     }
 
     /// Keeps every column that looks fine; returns how many.
@@ -463,19 +505,29 @@ impl FileChecks {
         let from = from.to_string();
         let verdicts = template.columns.clone();
         let workspace = &self.opened.workspace;
-        let to_review =
-            FilePlan::of(template, workspace)?.columns_with_warnings(workspace, source)?;
+        let to_review = FilePlan::of(template, workspace)?.columns_to_review(workspace, source)?;
         for (column, verdict) in verdicts {
+            let needs_review = to_review.iter().any(|review| review.column == column);
             let verdict = match verdict {
                 ColumnVerdict::Split { recipe, .. } => ColumnVerdict::Split {
-                    done: !to_review.contains(&column),
+                    done: !needs_review,
                     recipe,
                 },
+                ColumnVerdict::Keep { .. } if needs_review => {
+                    self.send_back(&column);
+                    continue;
+                }
                 keep => keep,
             };
             self.decide(&column, Some(verdict))?;
         }
         Ok(Some(TakeOver { from, to_review }))
+    }
+
+    fn send_back(&mut self, column: &str) {
+        if let Some(sent) = self.columns.iter_mut().find(|known| known.name == column) {
+            sent.sent_back = true;
+        }
     }
 
     /// The acceptance of the file as it is now; a file changed since does not count as accepted.

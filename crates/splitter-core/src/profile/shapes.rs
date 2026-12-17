@@ -87,13 +87,18 @@ impl ShapeTally {
 
     /// Whether shapes outside the expected ones stay as rare as a rare shape.
     pub fn meets(&self, expected: &[String]) -> bool {
-        let unexpected_rows: usize = self
-            .counts
+        let unexpected_rows: usize = self.unexpected(expected).map(ShapeCount::row_count).sum();
+        crate::share(unexpected_rows, self.filled_rows) < Self::RARE_SHARE
+    }
+
+    /// The shapes outside the expected ones, most frequent first.
+    pub fn unexpected<'a>(
+        &'a self,
+        expected: &'a [String],
+    ) -> impl Iterator<Item = &'a ShapeCount> + 'a {
+        self.counts
             .iter()
             .filter(|count| !expected.contains(&count.shape.display()))
-            .map(ShapeCount::row_count)
-            .sum();
-        crate::share(unexpected_rows, self.filled_rows) < Self::RARE_SHARE
     }
 
     pub fn rare_rows(&self) -> Vec<usize> {

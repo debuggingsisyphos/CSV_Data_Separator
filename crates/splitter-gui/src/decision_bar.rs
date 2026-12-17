@@ -5,8 +5,9 @@ use crate::widgets::{entered, primary_button};
 use eframe::egui::{Button, Context, Id, Key, Modal, Modifiers, RichText, TextEdit, Ui};
 use splitter_core::{ProposalId, ReviewSession, SplitterError};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Decision {
+    #[default]
     Accept,
     Ignore,
     Skip,
@@ -54,9 +55,9 @@ impl Decision {
         }
     }
 
-    fn button(self, ui: &Ui) -> Button<'static> {
+    fn button(self, ui: &Ui, suggested: Self) -> Button<'static> {
         let button = match self {
-            Self::Accept => primary_button(ui, self.label()),
+            _ if self == suggested => primary_button(ui, self.label()),
             Self::HardDecline => Button::new(RichText::new(self.label()).weak()).frame(false),
             _ => Button::new(self.label()),
         };
@@ -67,6 +68,7 @@ impl Decision {
 #[derive(Default)]
 pub struct DecisionBar {
     proposal: Option<ProposalId>,
+    suggested: Decision,
     column_name: String,
     focus_column_name: bool,
     confirming_hard_decline: bool,
@@ -91,6 +93,11 @@ impl DecisionBar {
             return;
         }
         self.proposal = id;
+        self.suggested = if session.suggests_ignoring() {
+            Decision::Ignore
+        } else {
+            Decision::Accept
+        };
         self.column_name = proposal
             .and_then(|proposal| proposal.candidate.suggested_name.clone())
             .unwrap_or_default();
@@ -110,6 +117,13 @@ impl DecisionBar {
             .and_then(|_| self.accepted_name(session).err());
         let chosen = ui
             .horizontal_wrapped(|ui| {
+                let mut chosen = None;
+                if self.suggested == Decision::Ignore {
+                    if self.offer(ui, Decision::Ignore, true) {
+                        chosen = Some(Decision::Ignore);
+                    }
+                    ui.separator();
+                }
                 ui.label(texts().column_name);
                 let field = ui.add(
                     TextEdit::singleline(&mut self.column_name)
@@ -120,16 +134,20 @@ impl DecisionBar {
                     field.request_focus();
                 }
                 let named = self.column_name().is_some() && problem.is_none();
-                let accepted = Self::offer(ui, Decision::Accept, named) || entered(&field, ui);
-                let mut chosen = accepted.then_some(Decision::Accept);
+                if self.offer(ui, Decision::Accept, named) || entered(&field, ui) {
+                    chosen = Some(Decision::Accept);
+                }
                 ui.separator();
-                for decision in Decision::SECONDARY {
-                    if Self::offer(ui, decision, true) {
+                let secondary = Decision::SECONDARY
+                    .into_iter()
+                    .filter(|decision| *decision != self.suggested);
+                for decision in secondary {
+                    if self.offer(ui, decision, true) {
                         chosen = Some(decision);
                     }
                 }
                 ui.separator();
-                if Self::offer(ui, Decision::HardDecline, true) {
+                if self.offer(ui, Decision::HardDecline, true) {
                     chosen = Some(Decision::HardDecline);
                 }
                 chosen
@@ -168,8 +186,8 @@ impl DecisionBar {
         confirmed.then_some(Command::HardDecline)
     }
 
-    fn offer(ui: &mut Ui, decision: Decision, enabled: bool) -> bool {
-        ui.add_enabled(enabled, decision.button(ui))
+    fn offer(&self, ui: &mut Ui, decision: Decision, enabled: bool) -> bool {
+        ui.add_enabled(enabled, decision.button(ui, self.suggested))
             .on_hover_text(decision.hint())
             .on_disabled_hover_text(texts().accept_needs_name)
             .clicked()

@@ -326,13 +326,31 @@ impl FolderCheckView<'_> {
                 Self::recipes_of(from),
                 messages::RAN_WITHOUT_WARNINGS
             ),
-            FileCheck::NeedsReview { from, columns } => format!(
-                "{} {}: {} {}",
-                style(messages::CHECK_REVIEW).yellow(),
-                columns.join(", "),
-                Self::recipes_of(from),
-                messages::RAISED_WARNINGS
-            ),
+            FileCheck::NeedsReview { from, columns } => {
+                let names: Vec<&str> = columns
+                    .iter()
+                    .map(|review| review.column.as_str())
+                    .collect();
+                let reasons: String = columns
+                    .iter()
+                    .flat_map(|review| &review.warnings)
+                    .map(|warning| format!("\n      {}", style(warning).dim()))
+                    .collect();
+                format!(
+                    "{} {}: {} {}{reasons}",
+                    style(messages::CHECK_REVIEW).yellow(),
+                    names.join(", "),
+                    Self::checks_of(from),
+                    messages::DID_NOT_FIT
+                )
+            }
+        }
+    }
+
+    fn checks_of(from: &Option<String>) -> String {
+        match from {
+            Some(file) => format!("{} {file}", messages::CHECKS_OF),
+            None => messages::ITS_OWN_CHECKS.to_string(),
         }
     }
 }

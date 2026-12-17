@@ -50,6 +50,8 @@ pub struct ColumnCheckTexts {
     pub choose_a_column: &'static str,
 
     pub suggestions: Counted,
+    pub look_again: &'static str,
+    pub look_again_hint: &'static str,
     pub to_check: &'static str,
     pub reading: &'static str,
     pub reading_hint: &'static str,

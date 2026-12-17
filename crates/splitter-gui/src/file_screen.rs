@@ -427,6 +427,10 @@ impl FileScreen {
             _ if state == ColumnState::ToCheck && column.is_being_read() => {
                 ui.weak(says.reading).on_hover_text(says.reading_hint);
             }
+            _ if state == ColumnState::ToCheck && column.is_sent_back() && suggestions == 0 => {
+                ui.label(RichText::new(says.look_again).color(ui.visuals().warn_fg_color))
+                    .on_hover_text(says.look_again_hint);
+            }
             _ if state == ColumnState::ToCheck => {
                 let note = says.suggestions.of(suggestions);
                 ui.label(RichText::new(note).color(ui.visuals().warn_fg_color));

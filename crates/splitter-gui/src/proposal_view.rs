@@ -61,26 +61,44 @@ impl ProposalSummary<'_> {
         self.figures(ui);
     }
 
+    /// The proposal's kind and name, wrapping in the room the place in the queue on the right
+    /// leaves.
     fn headline(&self, ui: &mut Ui) {
         let candidate = &self.draft.proposal().candidate;
-        ui.horizontal_wrapped(|ui| {
-            ui.strong(texts().proposal_kind(candidate.kind).to_uppercase())
-                .on_hover_text(format!("{} {}", texts().proposed_by, candidate.proposer));
-            ui.label(RichText::new(&candidate.display).monospace().heading());
-            if self.draft.is_edited() {
-                ui.colored_label(ui.visuals().warn_fg_color, texts().edited)
-                    .on_hover_text(texts().edited_hint);
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.weak(format!(
-                    "{} {} · {} {}",
-                    texts().proposal,
-                    self.draft.rank(),
-                    self.session.queue_len(),
-                    texts().open
-                ));
+        let place = format!(
+            "{} {} · {} {}",
+            texts().proposal,
+            self.draft.rank(),
+            self.session.queue_len(),
+            texts().open
+        );
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                ui.weak(place);
+                let wrapping = Layout::left_to_right(Align::Center).with_main_wrap(true);
+                ui.with_layout(wrapping, |ui| {
+                    ui.strong(texts().proposal_kind(candidate.kind).to_uppercase())
+                        .on_hover_text(format!("{} {}", texts().proposed_by, candidate.proposer));
+                    self.column_check_mark(ui);
+                    ui.label(RichText::new(&candidate.display).monospace().heading());
+                    if self.draft.is_edited() {
+                        ui.colored_label(ui.visuals().warn_fg_color, texts().edited)
+                            .on_hover_text(texts().edited_hint);
+                    }
+                });
             });
         });
+    }
+
+    fn column_check_mark(&self, ui: &mut Ui) {
+        let Some(prepared) = self.session.prepared_step(&self.draft.proposal().id) else {
+            return;
+        };
+        let mut hint = texts().column_check.rule(prepared.rule).to_string();
+        if prepared.ignores() {
+            hint = format!("{hint}\n{}", texts().from_column_check_ignore);
+        }
+        ui.weak(texts().from_column_check).on_hover_text(hint);
     }
 
     fn figures(&self, ui: &mut Ui) {
