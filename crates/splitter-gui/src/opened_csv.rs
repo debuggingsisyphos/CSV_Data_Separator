@@ -1,7 +1,9 @@
 use crate::language::texts;
 use crate::widgets::VALUE_SEPARATOR;
 use splitter_core::project::Project;
-use splitter_core::{CsvSource, Problem, ReadingSettings, Recipe, SourceProfile, Workspace};
+use splitter_core::{
+    CsvSource, Problem, ReadingChange, ReadingSettings, Recipe, SourceProfile, Workspace,
+};
 use std::path::{Path, PathBuf};
 
 pub struct OpenedCsv {
@@ -9,6 +11,8 @@ pub struct OpenedCsv {
     pub workspace: Workspace,
     pub source: CsvSource,
     pub profile: SourceProfile,
+    /// The columns whose decisions a new reading undid, when the file was opened read anew.
+    pub reading_change: ReadingChange,
 }
 
 impl OpenedCsv {
@@ -29,8 +33,8 @@ impl OpenedCsv {
     ) -> anyhow::Result<Self> {
         let workspace = Self::workspace_of(path);
         let reading = change(workspace.reading_of(path)?);
-        let opened = Self::open_in(workspace, path, &reading)?;
-        opened.workspace.remember_reading(path, &opened.source)?;
+        let mut opened = Self::open_in(workspace, path, &reading)?;
+        opened.reading_change = opened.workspace.remember_reading(path, &opened.source)?;
         Ok(opened)
     }
 
@@ -46,6 +50,7 @@ impl OpenedCsv {
             workspace,
             source,
             profile,
+            reading_change: ReadingChange::default(),
         })
     }
 
@@ -87,6 +92,10 @@ impl OpenedCsv {
                 &texts().empty_rows_left_out,
             ),
             (self.source.left_out_columns(), &texts().left_out_columns),
+            (
+                self.source.reading().prepare.len(),
+                &texts().preparation_rules,
+            ),
         ];
         for (count, noun) in left_out {
             if count > 0 {

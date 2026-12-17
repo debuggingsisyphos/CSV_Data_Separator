@@ -485,7 +485,7 @@ at = "2026-12-11T10:17:40Z"
   - `column_checked`: input file name, sha256, column and `outcome`, the verdict (`{"verdict":"keep"}` or `{"verdict":"split","recipe":"recipes/x.toml","done":true}`), or `null` when a verdict is taken back. Written by the GUI's column checklist into a log of its own per file visit.
   - `file_accepted`: input file name, sha256, row count and the output written (`null` when every column is kept).
   - `suggestion_answered`: input file name, sha256, column, `rule` (its stable name), `answer` (`leave` or `change`), `pre_set` (the analyst kept the rule's own answer), `rows` it is about and `examples`, which follow the privacy setting (hashed, or left out with `"none"`). Written by the GUI for each suggestion shown when the column is kept or opened for splitting, not for every change of an answer.
-- Schema 2 added `column_checked` and the optional `recipe_id`, schema 3 `file_accepted`, schema 4 `suggestion_answered`, schema 5 `reading_confirmed` (the file and how it is read, only what differs from the default reading); older lines stay valid.
+- Schema 2 added `column_checked` and the optional `recipe_id`, schema 3 `file_accepted`, schema 4 `suggestion_answered`, schema 5 `reading_confirmed` (the file and how it is read, only what differs from the default reading, the cells each preparation rule changed per column, and the columns to check again); older lines stay valid.
 - **Privacy:** with `values = "hashed"`, example values and top values are replaced by sha256 hashes; with `"none"` they are left out.
 - **Purpose:** training data for a later ranking model. Record features, not just outcomes.
 
@@ -526,7 +526,8 @@ output = "out/januar_split_686ad8ab.csv"
   - the number of rows with a non-empty residual, and the top residual tokens
   - `ragged_rows`: the rows with more fields than the header (`extra_fields`) and with fewer (`missing_fields`), each with up to 5 examples (key column, else `line <n>` of the file)
   - `warnings`: objects with a stable `kind` (`drift`, `status_needs_attention`, `duplicate_keys`, `dialect_mismatch`, `extra_fields`, `overlapping_claims`), its figures and the English `message`. `unexpected_shapes` is the same kind of warning, given when a folder's next file takes over the checks (see section 18), not in an apply report
-  - `report_version` (2 since warnings became objects; reports without it list warnings as plain strings)
+  - `reading`: encoding, delimiter, quotes, header row, the rows and columns left out, and each preparation rule with the cells it changed per column (`cells_changed`)
+  - `report_version` (2 since warnings became objects, 3 since `reading`; reports without it list warnings as plain strings)
 - The console prints a compact summary, including the status counts per column.
 - A drift warning is raised when a step's coverage drops by more than `drift_tolerance`.
 - `--status-column` adds one column (`<source>_Status`, placed after the residual) listing the problems per row, e.g. `RAM_GB:ambiguous; SSD_GB:unrecognized?`; empty when every field is `matched` or `not_mentioned`. This lets analysts filter exactly the rows that need attention in a spreadsheet.
@@ -1183,7 +1184,7 @@ Back is in the bar and in the rail on purpose. The bar is the sequence (back, on
 
 ## 20. Plan: reading and preparing the file (layer 1)
 
-Status: phase 1 built (see "Built in phase 1" below); phases 2–5 planned.
+Status: phases 1 and 2 built (see "Built in phase 1" and "Built in phase 2" below); phases 3–5 planned.
 
 ### The idea
 
@@ -1367,6 +1368,16 @@ The output is the file as read and prepared: header row and data rows, without t
 - Until the layer-1 page exists, the window sets a file's reading from the problem card: **Read from row N** and **Read repaired** (on the start card, the folder and the file) open the file that way and keep the reading for the file. A folder's reading is written by hand for now; phase 3's page confirms it.
 - The CLI takes `--header-row N` and `--no-quotes` next to `--delimiter` and `--encoding`; every command reads a file as its project keeps it, the flags win for the run.
 - Moved to phase 2: the reading in a recipe's `[input]` for `apply --recipe` outside a project. A recipe stores the encoding that was detected, and forcing it on other files would garble them without the findings that notice it.
+
+**Built in phase 2.**
+
+- `Reading` is `ReadingSettings` with its `prepare` list of `PreparationRule`s (`preparation.rs`); no second type was needed. A rule is written like a recipe's `normalize` operation with `columns = [...]` or `except = [...]` next to it; both at once, an empty `columns`, a map without its `table` (map files are read only by recipes), a map that stops on unknown values and keys an operation does not take are rejected when `checks.toml` is read. `NormalizeOp` rejects misspelt keys now in recipes too.
+- `Preparation::for_columns` compiles the rules for a file's columns once; `CsvSource::source_records` prepares every record, so profiles, reviews, the dry run and `apply` read the prepared cells, and `records_as_read` gives the cells before it. `HiddenCharacter` names the characters the ready-made rules repair and is shared with layer 2's writing checks. `collapse_spaces` is `clean_spaces` as a rule: runs of white space, line breaks included, become one space and the ends are trimmed.
+- `CsvSource::changes` builds the `ChangeIndex` in one pass; `ReadingFinding::all_in` finds the table's findings over the prepared cells (the "second table" became `repeated_header`: a row equal to the header; a rule naming a column the file lacks is a finding too). `Remedy::applied_to` turns a finding's remedy into the changed reading. `CharacterInventory` counts the cells as read, so a character stays listed after a rule replaces it.
+- `ColumnFingerprints` hash each column's prepared values; `ReadingChange::between` names the changed and gone columns. `Workspace::remember_reading` forgets their verdicts (every verdict when the earlier reading no longer reads the file) and returns the change; the window names the columns in its status line until phase 3's dialog asks first.
+- Output: `CsvSource::changes_content` tells when a file with only kept columns still needs output; accepting in the window writes it, `splitter apply <file> --out <file>` writes it without a recipe. The report's rows are counted by the run itself.
+- CLI: `--prepare <ready-made rule>` (repeatable, `-` or `_`) adds a rule for all columns for one run; `inspect` prints the rules with their counts, the findings with remedy or advice, and the character list. The extra-fields line of `inspect` became the finding.
+- Moved to phase 4, with `prepared_with`: the reading in a recipe's `[input]`.
 
 ### Decisions
 

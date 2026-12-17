@@ -152,6 +152,8 @@ pub struct Texts {
     pub left_out_columns: Counted,
     pub rows_above_header: Counted,
     pub empty_rows_left_out: Counted,
+    pub preparation_rules: Counted,
+    pub columns_to_check_again: Template,
     pub project: &'static str,
     pub no_project_hint: &'static str,
     pub create_project: &'static str,

@@ -5,7 +5,7 @@ use crate::decision_log::DecisionLog;
 use crate::error::{Result, SplitterError};
 use crate::evaluation::{EvaluationReport, GoldStandard};
 use crate::project::{Project, ProjectConfig};
-use crate::reading::ReadingSettings;
+use crate::reading::{ColumnFingerprints, ReadingChange, ReadingSettings};
 use crate::recipe::Recipe;
 use crate::replacing_file::ReplacingFile;
 use crate::session::{ReviewSession, SessionInput};
@@ -260,19 +260,52 @@ impl Workspace {
     }
 
     /// Keeps how the file was read in the project's checklist and logs it; without a project
-    /// nothing is kept.
-    pub fn remember_reading(&self, path: &Path, source: &CsvSource) -> Result<()> {
+    /// nothing is kept. Columns whose values the new reading changes, or that it no longer reads,
+    /// lose what was decided about them and are to be checked again.
+    pub fn remember_reading(&self, path: &Path, source: &CsvSource) -> Result<ReadingChange> {
         if self.project.is_none() {
-            return Ok(());
+            return Ok(ReadingChange::default());
         }
         let file = self.project_path(path);
         let mut checklist = self.checklist()?;
-        if checklist.reading_for(&file) == *source.reading() {
-            return Ok(());
+        let kept = checklist.reading_for(&file);
+        if kept == *source.reading() {
+            return Ok(ReadingChange::default());
         }
+        let decided: Vec<String> = checklist
+            .file(&file)
+            .map(|checked| checked.columns.keys().cloned().collect())
+            .unwrap_or_default();
+        let change = if decided.is_empty() {
+            ReadingChange::default()
+        } else {
+            self.reading_change(path, &kept, source, decided)?
+        };
         checklist.set_reading(&file, source.reading().clone());
+        for column in change.touched() {
+            checklist.set_verdict(&file, column, None);
+        }
         self.save_checklist(&checklist)?;
-        self.checks_log()?.reading_confirmed(source)
+        self.checks_log()?
+            .reading_confirmed(source, &source.changes()?, &change)?;
+        Ok(change)
+    }
+
+    fn reading_change(
+        &self,
+        path: &Path,
+        kept: &ReadingSettings,
+        source: &CsvSource,
+        decided: Vec<String>,
+    ) -> Result<ReadingChange> {
+        let Ok(before) = self.open_csv(path, kept) else {
+            return Ok(ReadingChange::of_all(decided));
+        };
+        let change = ReadingChange::between(
+            &ColumnFingerprints::of(&before)?,
+            &ColumnFingerprints::of(source)?,
+        );
+        Ok(change.among(&decided))
     }
 
     pub fn sample(&self, source: &CsvSource, column: &str) -> Result<(ColumnSample, usize)> {

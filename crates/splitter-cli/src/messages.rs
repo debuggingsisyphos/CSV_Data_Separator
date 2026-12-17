@@ -17,13 +17,13 @@ pub const HELP_ENCODING: &str = "Override the detected encoding: utf-8, windows-
 pub const HELP_HEADER_ROW: &str =
     "Read the column names from this row (counted from 1); the rows above it are left out";
 pub const HELP_NO_QUOTES: &str = "Read quotes as plain characters, for files whose values contain single \" (inches) and whose fields are not quoted";
+pub const HELP_PREPARE: &str = "Prepare the cells with a ready-made rule for all columns: trim, collapse-spaces, non-breaking-spaces, invisible-characters or control-characters; repeat it for more rules";
 pub const ERROR: &str = "error";
 
 pub const LABEL_FILE: &str = "File";
 pub const LABEL_ENCODING: &str = "Encoding";
 pub const LABEL_DELIMITER: &str = "Delimiter";
 pub const LABEL_ROWS: &str = "Rows";
-pub const LABEL_EXTRA_FIELDS: &str = "Extra fields";
 pub const LABEL_SHORT_ROWS: &str = "Short rows";
 pub const LABEL_LEFT_OUT: &str = "Left out";
 pub const EMPTY_UNNAMED_COLUMN: &str = "empty column without a name";
@@ -34,6 +34,14 @@ pub const ROW_ABOVE_HEADER: &str = "row above the header";
 pub const ROWS_ABOVE_HEADER: &str = "rows above the header";
 pub const LABEL_COLUMNS: &str = "Columns (filled rows)";
 pub const LABEL_SAMPLE_VALUES: &str = "Sample values of";
+pub const LABEL_PREPARATION: &str = "Preparation (cells changed)";
+pub const LABEL_FINDINGS: &str = "What looks off";
+pub const LABEL_CHARACTERS: &str = "Characters beyond letters, digits and ASCII punctuation";
+pub const LABEL_LETTERS: &str = "Letters";
+pub const LABEL_FOR_EXAMPLE: &str = "e.g.";
+pub const NO_CELLS_CHANGED: &str = "none";
+pub const HELP: &str = "help";
+pub const NOTE: &str = "note";
 
 pub const LABEL_OUTPUT: &str = "Output";
 pub const LABEL_REPORT: &str = "Report";
@@ -148,7 +156,8 @@ pub const HELP_FOLDER: &str = "A folder inside a project";
 pub const HELP_APPLY_INPUT: &str =
     "The CSV file, or a folder: then every accepted, unchanged file is written again";
 pub const FOLDER_NEEDS_PROJECT: &str = "while checking a folder, which works inside a project only";
-pub const RECIPE_REQUIRED: &str = "--recipe is required when applying to a file";
+pub const RECIPE_REQUIRED: &str =
+    "give --recipe to split columns, or --out to write the file as read and prepared";
 pub const FOLDER_APPLY_ARGUMENTS: &str =
     "a folder is applied with the recipes of its checks; --recipe and --out are for a single file";
 pub const LABEL_FOLDER: &str = "Folder";

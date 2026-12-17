@@ -55,6 +55,13 @@ Ein Wort abwählen, das kein Tippfehler ist; die ausgewählten bleiben im Rezept
         one: "leere Zeile ausgelassen",
         many: "leere Zeilen ausgelassen",
     },
+    preparation_rules: Counted {
+        one: "Vorbereitungsregel",
+        many: "Vorbereitungsregeln",
+    },
+    columns_to_check_again: Template(
+        "Die neue Leseweise hat diese Spalten verändert, bitte erneut prüfen: {}",
+    ),
     project: "Projekt",
     no_project_hint: "Das Rezept wird als einzelne Datei neben der CSV gespeichert, und es wird kein Entscheidungsprotokoll geschrieben. \
 Ein Projekt hält Rezepte, Goldstandard-Dateien, Entscheidungsprotokolle und Ausgaben zusammen.",

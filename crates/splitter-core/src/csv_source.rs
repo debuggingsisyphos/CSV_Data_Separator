@@ -1,5 +1,6 @@
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
+use crate::preparation::{CellPosition, ChangeIndex, Preparation};
 use crate::problem::{Problem, ProblemKind};
 use crate::profile::ColumnProfile;
 use crate::reading::{ReadingSettings, RowNumber};
@@ -187,6 +188,7 @@ pub struct CsvSource {
     dialect: CsvDialect,
     fingerprint: ContentHash,
     header: HeaderRow,
+    preparation: Preparation,
     empty_rows_left_out: usize,
 }
 
@@ -365,9 +367,11 @@ impl CsvSource {
             },
             fingerprint,
             header: HeaderRow::default(),
+            preparation: Preparation::default(),
             empty_rows_left_out: 0,
         };
         source.header = HeaderRow::read(&source)?;
+        source.preparation = Preparation::for_columns(&reading.prepare, &source.header.names)?;
         if reading.leave_out_empty_rows {
             source.empty_rows_left_out = source.count_empty_rows()?;
         }
@@ -489,7 +493,19 @@ impl CsvSource {
             .map(|record| record.map(|record| record.fields))
     }
 
+    /// The data records as read and prepared: what every layer, the output included, works on.
     pub fn source_records(&self) -> impl Iterator<Item = Result<SourceRecord>> + '_ {
+        self.records_as_read().map(|record| {
+            let record = record?;
+            Ok(SourceRecord {
+                fields: self.preparation.prepared(record.fields),
+                ..record
+            })
+        })
+    }
+
+    /// The data records before the preparation rules changed their cells.
+    pub fn records_as_read(&self) -> impl Iterator<Item = Result<SourceRecord>> + '_ {
         let leave_out_empty = self.reading.leave_out_empty_rows;
         let data_rows = self
             .rows_below_header()
@@ -502,6 +518,29 @@ impl CsvSource {
                 fields: self.header.fields(&record),
             })
         })
+    }
+
+    /// Which cells each preparation rule changes.
+    pub fn changes(&self) -> Result<ChangeIndex> {
+        let mut changes = ChangeIndex::new(self.reading.prepare.len(), self.headers());
+        for (row, record) in self.records_as_read().enumerate() {
+            for (column, cell) in record?.fields.into_iter().enumerate() {
+                let cell_position = CellPosition { row, column };
+                self.preparation
+                    .prepare(column, cell, |rule| changes.note(rule, cell_position));
+            }
+        }
+        Ok(changes)
+    }
+
+    /// Whether the output differs from the file even where no column is split: rows or columns
+    /// are left out, the text is not UTF-8, or rules prepare the cells.
+    pub fn changes_content(&self) -> bool {
+        self.rows_above_header() > 0
+            || self.empty_rows_left_out > 0
+            || self.left_out_columns() > 0
+            || self.dialect.encoding != TextEncoding::Utf8
+            || !self.reading.prepare.is_empty()
     }
 
     pub fn column_values(&self, column: &str) -> Result<Vec<String>> {

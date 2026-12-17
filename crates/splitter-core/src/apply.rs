@@ -2,7 +2,9 @@ use crate::csv_source::{CsvSource, ExampleRows, RaggedRows, TextEncoding};
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
 use crate::normalize::FileFingerprint;
+use crate::preparation::{ChangeIndex, PreparationRule};
 use crate::proposal::{RowTally, ValueCount};
+use crate::reading::RowNumber;
 use crate::recipe::{ENGINE_VERSION, Placement, Recipe};
 use crate::replacing_file::ReplacingFile;
 use crate::split::{CompiledRecipe, FieldStatus, SplitRow};
@@ -18,8 +20,9 @@ const STATUS_COLUMN_SUFFIX: &str = "_Status";
 const EXAMPLES_PER_STATUS: usize = 5;
 const TOP_RESIDUAL_TOKENS: usize = 10;
 const FIRST_DATA_ROW: usize = 1;
-/// The layout of the report files; 2 lists warnings as objects with a `kind`.
-pub const REPORT_VERSION: u32 = 2;
+/// The layout of the report files; 2 lists warnings as objects with a `kind`, 3 adds how the
+/// file was read and prepared.
+pub const REPORT_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Copy)]
 pub struct ApplyOptions {
@@ -105,8 +108,10 @@ impl<'a> ApplyJob<'a> {
             .iter()
             .map(|planned| ApplyStatistics::new(planned.recipe, planned.compiled))
             .collect();
+        let mut rows = 0;
         for (row_index, record) in self.source.source_records().enumerate() {
             let record = record?;
+            rows += 1;
             let mut derived = Vec::with_capacity(self.plan.len());
             for (planned, statistics) in self.plan.iter().zip(&mut statistics) {
                 let split = planned.compiled.split(&record.fields[planned.source_index]);
@@ -120,15 +125,25 @@ impl<'a> ApplyJob<'a> {
         writer
             .flush()
             .map_err(|error| SplitterError::io(Path::new("output"), error))?;
+        let reading = ReadingReport::of(self.source)?;
         let reports = self
             .plan
             .iter()
             .zip(statistics)
             .map(|(planned, statistics)| {
-                statistics.into_report(planned, self.source, options, started)
+                statistics.into_report(planned, self.source, &reading, options, started)
             })
             .collect();
-        Ok(PlanReport::new(self.source, reports, started))
+        Ok(PlanReport {
+            report_version: REPORT_VERSION,
+            engine_version: ENGINE_VERSION.to_string(),
+            input_file: self.source.file_name().to_string(),
+            input_sha256: self.source.fingerprint().clone(),
+            rows,
+            reading,
+            duration_ms: started.elapsed().as_millis(),
+            recipes: reports,
+        })
     }
 }
 
@@ -233,23 +248,12 @@ pub struct PlanReport {
     pub input_file: String,
     pub input_sha256: ContentHash,
     pub rows: usize,
+    pub reading: ReadingReport,
     pub duration_ms: u128,
     pub recipes: Vec<ApplyReport>,
 }
 
 impl PlanReport {
-    fn new(source: &CsvSource, recipes: Vec<ApplyReport>, started: Instant) -> Self {
-        Self {
-            report_version: REPORT_VERSION,
-            engine_version: ENGINE_VERSION.to_string(),
-            input_file: source.file_name().to_string(),
-            input_sha256: source.fingerprint().clone(),
-            rows: recipes.first().map_or(0, |report| report.rows),
-            duration_ms: started.elapsed().as_millis(),
-            recipes,
-        }
-    }
-
     pub fn has_warnings(&self) -> bool {
         self.recipes.iter().any(ApplyReport::has_warnings)
     }
@@ -278,6 +282,7 @@ pub struct ApplyReport {
     pub input_file: String,
     pub input_sha256: ContentHash,
     pub rows: usize,
+    pub reading: ReadingReport,
     pub duration_ms: u128,
     pub steps: Vec<StepReport>,
     pub residual: ResidualReport,
@@ -285,6 +290,56 @@ pub struct ApplyReport {
     pub ragged_rows: RaggedRows,
     #[serde(serialize_with = "crate::warning::serialize_listed")]
     pub warnings: Vec<Warning>,
+}
+
+/// How the file was read and what each preparation rule changed.
+#[derive(Debug, Clone, Serialize)]
+pub struct ReadingReport {
+    pub encoding: TextEncoding,
+    pub delimiter: String,
+    pub quotes_mark_fields: bool,
+    pub header_row: RowNumber,
+    pub rows_above_header: usize,
+    pub empty_rows_left_out: usize,
+    pub columns_left_out: usize,
+    pub rules: Vec<RuleReport>,
+}
+
+impl ReadingReport {
+    pub fn of(source: &CsvSource) -> Result<Self> {
+        let reading = source.reading();
+        let changes = if reading.prepare.is_empty() {
+            ChangeIndex::default()
+        } else {
+            source.changes()?
+        };
+        let rules = reading
+            .prepare
+            .iter()
+            .enumerate()
+            .map(|(index, rule)| RuleReport {
+                rule: rule.clone(),
+                cells_changed: changes.counts_by_column(index),
+            })
+            .collect();
+        Ok(Self {
+            encoding: source.dialect().encoding,
+            delimiter: source.dialect().delimiter_label(),
+            quotes_mark_fields: reading.quotes_mark_fields,
+            header_row: reading.header_row,
+            rows_above_header: source.rows_above_header(),
+            empty_rows_left_out: source.empty_rows_left_out(),
+            columns_left_out: source.left_out_columns(),
+            rules,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RuleReport {
+    #[serde(flatten)]
+    pub rule: PreparationRule,
+    pub cells_changed: BTreeMap<String, usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -397,6 +452,7 @@ impl ApplyStatistics {
         self,
         planned: &PlannedRecipe,
         source: &CsvSource,
+        reading: &ReadingReport,
         options: &ApplyOptions,
         started: Instant,
     ) -> ApplyReport {
@@ -476,6 +532,7 @@ impl ApplyStatistics {
             input_file: source.file_name().to_string(),
             input_sha256: source.fingerprint().clone(),
             rows: self.rows,
+            reading: reading.clone(),
             duration_ms: started.elapsed().as_millis(),
             steps,
             residual: ResidualReport {

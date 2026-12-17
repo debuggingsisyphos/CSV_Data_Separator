@@ -8,7 +8,7 @@ use crate::notices::{Offer, Remedy, StatusLine};
 use crate::opened_csv::{OpenedCsv, RecipeStatus};
 use crate::pages::FileOutputPage;
 use crate::review::{FinishedReview, Leave, ReviewScreen};
-use crate::widgets::{LayerRail, StepBar, StepMove, file_name, path_label};
+use crate::widgets::{LayerRail, StepBar, StepMove, VALUE_SEPARATOR, file_name, path_label};
 use eframe::egui::{
     Button, CentralPanel, CollapsingHeader, ComboBox, Grid, KeyboardShortcut, Modifiers, Panel,
     RichText, ScrollArea, Ui,
@@ -85,11 +85,18 @@ impl FileScreen {
     }
 
     fn opened(opened: OpenedCsv) -> anyhow::Result<Self> {
+        let touched: Vec<String> = opened.reading_change.touched().cloned().collect();
         let mut checks = FileChecks::new(opened)?;
         let taken_over = checks.take_over_known();
         let mut screen = Self::new(checks);
         if let Some(Some(taken_over)) = screen.status.report(taken_over) {
             screen.status.info(taken_over.describe());
+        }
+        if !touched.is_empty() {
+            let columns = touched.join(VALUE_SEPARATOR);
+            screen
+                .status
+                .info(texts().columns_to_check_again.fill(&[&columns]));
         }
         if let Some(problem) = screen.checks.opened.source.encoding_problem() {
             screen.status.problem(problem);

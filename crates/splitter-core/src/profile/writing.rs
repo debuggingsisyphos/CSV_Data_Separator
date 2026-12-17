@@ -1,5 +1,6 @@
 use super::is_filled;
 use crate::csv_source::TextEncoding;
+use crate::normalize::HiddenCharacter;
 use crate::proposal::RowTally;
 use crate::spelling::SpelledWord;
 use crate::text::{Run, RunKind, Span};
@@ -17,7 +18,6 @@ pub enum CharacterIssue {
 }
 
 impl CharacterIssue {
-    const NO_BREAK_SPACES: [char; 2] = ['\u{A0}', '\u{202F}'];
     const REPLACEMENT_CHARACTER: char = '\u{FFFD}';
 
     pub fn all(delimiter: char) -> [Self; 7] {
@@ -42,7 +42,7 @@ impl CharacterIssue {
             Self::TrailingSpace => Self::non_empty(value.trim_end().len()..value.len()),
             Self::DoubleSpace => Self::double_spaces(value),
             Self::NoBreakSpace => {
-                Self::character_spans(value, |c| Self::NO_BREAK_SPACES.contains(&c))
+                Self::character_spans(value, |c| HiddenCharacter::NonBreakingSpace.includes(c))
             }
             Self::ControlCharacter => Self::character_spans(value, char::is_control),
             Self::EncodingDamage if TextEncoding::looks_converted_twice(value) => {

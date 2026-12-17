@@ -11,9 +11,10 @@ use anyhow::{Context, ensure};
 use clap::{Args, Parser, Subcommand};
 use splitter_core::project::Project;
 use splitter_core::{
-    AnalyzedSample, ApplyOptions, ColumnSample, CsvFolder, CsvSource, Delimiter, EvaluationReport,
-    FileCheck, FilePlan, FileState, FolderFile, InputSettings, ProblemReport, ReadingSettings,
-    Recipe, RowContext, RowNumber, SplitterError, Suggestions, TextEncoding, Tokenizer, Workspace,
+    AnalyzedSample, ApplyOptions, CharacterInventory, ColumnSample, CsvFolder, CsvSource,
+    Delimiter, EvaluationReport, FileCheck, FilePlan, FileState, FolderFile, InputSettings,
+    NormalizeOp, PreparationRule, ProblemReport, ReadingFinding, ReadingSettings, Recipe,
+    RowContext, RowNumber, SplitterError, Suggestions, TextEncoding, Tokenizer, Workspace,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -38,17 +39,31 @@ struct ReadingArgs {
     header_row: Option<RowNumber>,
     #[arg(long, global = true, help = messages::HELP_NO_QUOTES)]
     no_quotes: bool,
+    #[arg(long, global = true, value_parser = NormalizeOp::ready_made, help = messages::HELP_PREPARE)]
+    prepare: Vec<NormalizeOp>,
 }
 
 impl ReadingArgs {
+    /// The kept reading with the flags given for this run; a ready-made rule the reading
+    /// already has for all columns is not added twice.
     fn applied_to(&self, kept: ReadingSettings) -> ReadingSettings {
-        ReadingSettings {
+        let flagged = ReadingSettings {
             encoding: self.encoding.or(kept.encoding),
             delimiter: self.delimiter.or(kept.delimiter),
             header_row: self.header_row.unwrap_or(kept.header_row),
             quotes_mark_fields: kept.quotes_mark_fields && !self.no_quotes,
             ..kept
-        }
+        };
+        self.prepare
+            .iter()
+            .map(|op| PreparationRule::for_all_columns(op.clone()))
+            .fold(flagged, |reading, rule| {
+                if reading.prepare.contains(&rule) {
+                    reading
+                } else {
+                    reading.with_rule(rule)
+                }
+            })
     }
 
     fn reading_of(&self, workspace: &Workspace, path: &Path) -> anyhow::Result<ReadingSettings> {
@@ -172,6 +187,9 @@ impl InspectCommand {
         let workspace = current_workspace()?;
         let source = reading.open_csv(&workspace, &self.csv)?;
         let profile = source.profile()?;
+        let changes = source.changes()?;
+        let findings = ReadingFinding::all_in(&source)?;
+        let characters = CharacterInventory::of(&source)?;
         let column_sample = match &self.column {
             Some(column) => {
                 let (sample, _) = workspace.sample(&source, column)?;
@@ -190,6 +208,9 @@ impl InspectCommand {
             InspectView {
                 source: &source,
                 profile: &profile,
+                changes: &changes,
+                findings: &findings,
+                characters: &characters,
                 column: column_sample
                     .as_ref()
                     .map(|(sample, analyzed)| ColumnDetails { sample, analyzed }),
@@ -319,7 +340,10 @@ impl ApplyCommand {
         if self.csv.is_dir() {
             return self.run_on_folder(reading);
         }
-        ensure!(!self.recipe.is_empty(), messages::RECIPE_REQUIRED);
+        ensure!(
+            !self.recipe.is_empty() || self.out.is_some(),
+            messages::RECIPE_REQUIRED
+        );
         let workspace = current_workspace()?;
         let recipes = self
             .recipe

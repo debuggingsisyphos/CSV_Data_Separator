@@ -67,7 +67,7 @@ impl InputSettings {
         if !self.clean_spaces {
             return Cow::Borrowed(cell);
         }
-        Cow::Owned(cell.split_whitespace().collect::<Vec<_>>().join(" "))
+        Cow::Owned(crate::normalize::collapsed_spaces(cell))
     }
 
     pub fn dialect(&self) -> CsvDialect {

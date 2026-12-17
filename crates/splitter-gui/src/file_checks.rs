@@ -590,14 +590,15 @@ impl FileChecks {
         (accepted.sha256 == *self.opened.source.fingerprint()).then_some(accepted)
     }
 
-    /// Accepts the checked file: its split output is written, if any column is split, and the
-    /// acceptance is recorded with the file's fingerprint. Returns the output written.
+    /// Accepts the checked file: its output is written when a column is split or the reading
+    /// changed the content, and the acceptance is recorded with the file's fingerprint. Returns
+    /// the output written.
     pub fn accept(&mut self) -> anyhow::Result<Option<PathBuf>> {
         anyhow::ensure!(self.is_finished(), texts().check_every_column_first);
         let recipes = self.finished_recipes()?;
         let workspace = &self.opened.workspace;
         let source = &self.opened.source;
-        let output = if recipes.is_empty() {
+        let output = if recipes.is_empty() && !source.changes_content() {
             None
         } else {
             let output = workspace.file_output(source);

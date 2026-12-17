@@ -25,7 +25,24 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
   whole folder, and used by the window and every command; **Read repaired** is kept there too.
 - Rows without a single value are left out, also from the split file, and the file header says how
   many.
-- The decision log gains `reading_confirmed` (schema 5).
+- Misspelt keys in a `normalize` operation are rejected instead of ignored.
+- **Preparation rules change the cells before anything else sees them.** A reading in `checks.toml`
+  holds a list of rules under `prepare`, written like a recipe's `normalize` operations, for all
+  columns, all `except` some, or only the named `columns`. New ready-made operations:
+  `non_breaking_spaces`, `invisible_characters`, `control_characters` and `collapse_spaces`;
+  `replace` and `regex_replace` gain `whole_cell` for placeholders such as `n/a`. Every layer, the
+  dry run and the output read the prepared cells, so a cleaned file needs no recipe: `splitter apply
+  export.csv --out clean.csv` writes it, and accepting a file in the window writes output whenever the
+  reading changed something. `--prepare <rule>` adds a ready-made rule for one run.
+- `splitter inspect` lists the rules with the cells they change per column, what looks off in the file
+  (converted text, unreadable characters, hidden characters, extra spaces, a quote that never closes,
+  extra fields, a repeated header) with the setting or rule that repairs it or advice, and the
+  characters beyond letters, digits and ASCII punctuation with their code points.
+- A new reading compares each column's values before and after: columns it changed, or no longer
+  reads, lose their decision and are to be checked again; the window names them.
+- The decision log gains `reading_confirmed` (schema 5) with the cells each rule changed and the
+  columns to check again. Reports (version 3) gain `reading` with the rules and their counts, and
+  count their rows without a recipe.
 
 ### Fixes
 

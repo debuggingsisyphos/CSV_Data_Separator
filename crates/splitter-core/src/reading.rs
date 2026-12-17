@@ -1,12 +1,16 @@
-use crate::csv_source::TextEncoding;
+use crate::csv_source::{CsvSource, TextEncoding};
+use crate::error;
+use crate::identity::{ContentHash, ContentHasher};
+use crate::preparation::PreparationRule;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
 /// How a file is read: encoding and delimiter are detected unless set, the header is in the
 /// first row unless another is named, and empty rows and empty columns without a name are left
-/// out unless that is turned off.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// out unless that is turned off. The preparation rules then change the cells, in their order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReadingSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -21,6 +25,8 @@ pub struct ReadingSettings {
     pub leave_out_empty_rows: bool,
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub leave_out_unnamed_empty_columns: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prepare: Vec<PreparationRule>,
 }
 
 fn yes() -> bool {
@@ -40,6 +46,7 @@ impl Default for ReadingSettings {
             header_row: RowNumber::FIRST,
             leave_out_empty_rows: true,
             leave_out_unnamed_empty_columns: true,
+            prepare: Vec::new(),
         }
     }
 }
@@ -54,6 +61,86 @@ impl ReadingSettings {
 
     pub fn with_header_row(self, header_row: RowNumber) -> Self {
         Self { header_row, ..self }
+    }
+
+    /// The settings with the rule added after the others.
+    pub fn with_rule(mut self, rule: PreparationRule) -> Self {
+        self.prepare.push(rule);
+        self
+    }
+}
+
+/// A hash of each column's values as read and prepared: a column whose hash a new reading
+/// changes has other values, so what was decided about it needs a second look.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ColumnFingerprints(BTreeMap<String, ContentHash>);
+
+impl ColumnFingerprints {
+    pub fn of(source: &CsvSource) -> error::Result<Self> {
+        let mut hashers = vec![ContentHasher::default(); source.headers().len()];
+        for record in source.source_records() {
+            for (hasher, cell) in hashers.iter_mut().zip(&record?.fields) {
+                hasher.add(cell);
+            }
+        }
+        let hashes = source
+            .headers()
+            .iter()
+            .cloned()
+            .zip(hashers.into_iter().map(ContentHasher::finish))
+            .collect();
+        Ok(Self(hashes))
+    }
+}
+
+/// The columns whose values a new reading changes or that it no longer reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReadingChange {
+    pub changed: Vec<String>,
+    pub gone: Vec<String>,
+}
+
+impl ReadingChange {
+    pub fn between(before: &ColumnFingerprints, after: &ColumnFingerprints) -> Self {
+        let mut change = Self::default();
+        for (column, hash) in &before.0 {
+            match after.0.get(column) {
+                Some(new_hash) if new_hash == hash => {}
+                Some(_) => change.changed.push(column.clone()),
+                None => change.gone.push(column.clone()),
+            }
+        }
+        change
+    }
+
+    /// When the earlier reading cannot be read any more, every column counts as changed.
+    pub fn of_all(columns: impl IntoIterator<Item = String>) -> Self {
+        Self {
+            changed: columns.into_iter().collect(),
+            gone: Vec::new(),
+        }
+    }
+
+    /// The change limited to these columns.
+    pub fn among(self, columns: &[String]) -> Self {
+        let kept = |names: Vec<String>| {
+            names
+                .into_iter()
+                .filter(|name| columns.contains(name))
+                .collect()
+        };
+        Self {
+            changed: kept(self.changed),
+            gone: kept(self.gone),
+        }
+    }
+
+    pub fn touched(&self) -> impl Iterator<Item = &String> {
+        self.changed.iter().chain(&self.gone)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.changed.is_empty() && self.gone.is_empty()
     }
 }
 

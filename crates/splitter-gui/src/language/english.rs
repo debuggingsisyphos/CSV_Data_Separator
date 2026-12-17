@@ -55,6 +55,11 @@ Untick a word that is no misspelling; the ticked ones are kept in the recipe as 
         one: "empty row left out",
         many: "empty rows left out",
     },
+    preparation_rules: Counted {
+        one: "preparation rule",
+        many: "preparation rules",
+    },
+    columns_to_check_again: Template("The new reading changed these columns, check them again: {}"),
     project: "Project",
     no_project_hint: "The recipe is saved as a single file next to the CSV and no decision log is written. \
 A project keeps recipes, gold files, decision logs and output together.",

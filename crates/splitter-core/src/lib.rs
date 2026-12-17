@@ -8,12 +8,14 @@ pub mod evaluation;
 pub mod folder;
 pub mod identity;
 pub mod normalize;
+pub mod preparation;
 pub mod problem;
 pub mod profile;
 pub mod project;
 pub mod proposal;
 pub mod proposers;
 pub mod reading;
+pub mod reading_findings;
 pub mod recipe;
 pub mod replacing_file;
 pub mod rule;
@@ -29,7 +31,8 @@ pub mod working_sample;
 pub mod workspace;
 
 pub use apply::{
-    ApplyJob, ApplyOptions, ApplyReport, PlanReport, REPORT_VERSION, StatusTally, StepReport,
+    ApplyJob, ApplyOptions, ApplyReport, PlanReport, REPORT_VERSION, ReadingReport, RuleReport,
+    StatusTally, StepReport,
 };
 pub use checklist::{AcceptedFile, Checklist, ColumnVerdict, FileChecklist};
 pub use csv_source::{
@@ -47,7 +50,8 @@ pub use folder::{
     ColumnToReview, CsvFolder, FileCheck, FilePlan, FileState, FolderFile, FolderSummary,
 };
 pub use identity::{ContentHash, ProposalId, RecipeId, SessionId, StepId};
-pub use normalize::{MapLookup, NormalizeOp, UnmappedPolicy};
+pub use normalize::{HiddenCharacter, MapLookup, NormalizeOp, UnmappedPolicy};
+pub use preparation::{CellPosition, ChangeIndex, ColumnScope, Preparation, PreparationRule};
 pub use problem::{Fix, Location, Problem, ProblemKind, ProblemReport, TextPosition};
 pub use profile::{
     Amount, AmountBin, AmountFilter, AmountRange, AmountSummary, CharacterChecks, CharacterIssue,
@@ -63,7 +67,10 @@ pub use proposal::{
     SharedClaim, ValueCount,
 };
 pub use proposers::{ProposalContext, Proposer};
-pub use reading::{Delimiter, ReadingSettings, RowNumber};
+pub use reading::{ColumnFingerprints, Delimiter, ReadingChange, ReadingSettings, RowNumber};
+pub use reading_findings::{
+    CharacterCount, CharacterInventory, FindingKind, ReadingFinding, Remedy,
+};
 pub use recipe::{DeclinedProposal, InputSettings, OutputSettings, Placement, Recipe};
 pub use replacing_file::ReplacingFile;
 pub use rule::{RuleDefinition, RuleMatch};

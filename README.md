@@ -357,6 +357,27 @@ out and counted. In a project, how a file is read is kept in `checks.toml` (`[fi
 `[folders."<folder>".reading]` for all files of a folder): the window keeps it when you choose **Read from
 row 4** or **Read repaired** on the error card, and every command reads the file that way; flags given on the
 command line win for that run.
+
+A reading can also prepare the cells before anything else sees them, with rules written like a recipe's
+`normalize` operations and run in their order:
+```toml
+[[folders."exporte".reading.prepare]]
+op = "non_breaking_spaces"            # also invisible_characters, control_characters, collapse_spaces, trim
+
+[[folders."exporte".reading.prepare]]
+op = "replace"
+from = "n/a"
+to = ""
+whole_cell = true                     # only cells that are exactly "n/a"
+columns = ["Hersteller"]              # or except = [...]; without either, all columns
+```
+Every step and the output read the prepared cells. `splitter inspect` lists the rules with the cells they
+change, what looks off in the file with the rule or setting that repairs it, and the unusual characters with
+their code points; `--prepare non-breaking-spaces` (repeatable) adds a ready-made rule for one run, and
+`splitter apply export.csv --out clean.csv` writes the file as read and prepared without splitting anything.
+When a new reading changes a column's values, what was decided about that column is undone so it gets
+checked again.
+
 Excel's "Unicode text" export (UTF-16 with a byte order mark, tab-separated) is recognized and read
 (`utf-16le`, `utf-16be`); the output is always UTF-8.
 

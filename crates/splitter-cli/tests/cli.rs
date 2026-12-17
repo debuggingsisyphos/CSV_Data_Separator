@@ -183,7 +183,7 @@ fn rows_with_extra_fields_make_strict_apply_signal_warnings() {
         .arg(&input)
         .run()
         .success()
-        .stdout_contains("Extra fields")
+        .stdout_contains("more fields than the header")
         .stdout_contains("Short rows");
     splitter()
         .current_dir(directory.path())
@@ -545,4 +545,67 @@ fn a_project_reads_a_file_as_its_checklist_says() {
         .run()
         .success()
         .stdout_contains("2 rows above the header");
+}
+
+const SPACED_EXPORT: &str = "Nummer;Bezeichnung;Hersteller\n\
+    A-1;Monitor\u{A0}27;Dell\n\
+    A-2;Kabel  2 m;n/a\n";
+
+#[test]
+fn inspect_names_what_looks_off_with_the_rule_that_repairs_it() {
+    let project = initialized_project();
+    let root = project.path();
+    std::fs::write(root.join("export.csv"), SPACED_EXPORT).unwrap();
+    splitter()
+        .current_dir(root)
+        .arg("inspect")
+        .arg("export.csv")
+        .run()
+        .success()
+        .stdout_contains("1 cell holds non-breaking spaces")
+        .stdout_contains("--prepare non-breaking-spaces")
+        .stdout_contains("U+00A0");
+    splitter()
+        .current_dir(root)
+        .args(["inspect", "export.csv", "--prepare", "non-breaking-spaces"])
+        .run()
+        .success()
+        .stdout_contains("non-breaking spaces become spaces, all columns: Bezeichnung 1");
+}
+
+#[test]
+fn a_file_is_written_as_read_and_prepared_without_a_recipe() {
+    let project = initialized_project();
+    let root = project.path();
+    std::fs::write(root.join("export.csv"), SPACED_EXPORT).unwrap();
+    std::fs::write(
+        root.join("checks.toml"),
+        "format_version = 1\n\n[[files.\"export.csv\".reading.prepare]]\n\
+         op = \"replace\"\nfrom = \"n/a\"\nto = \"\"\nwhole_cell = true\ncolumns = [\"Hersteller\"]\n",
+    )
+    .unwrap();
+    splitter()
+        .current_dir(root)
+        .args(["apply", "export.csv", "--prepare", "collapse-spaces"])
+        .run()
+        .code(FAILURE)
+        .stderr_contains("--out");
+    splitter()
+        .current_dir(root)
+        .args([
+            "apply",
+            "export.csv",
+            "--prepare",
+            "collapse-spaces",
+            "--out",
+            "clean.csv",
+        ])
+        .run()
+        .success()
+        .stdout_contains("Hersteller 1");
+    let written = std::fs::read_to_string(root.join("clean.csv")).unwrap();
+    assert_eq!(
+        written,
+        "Nummer;Bezeichnung;Hersteller\nA-1;Monitor 27;Dell\nA-2;Kabel 2 m;\n"
+    );
 }

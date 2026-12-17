@@ -2,9 +2,11 @@ use crate::messages;
 use console::style;
 use splitter_core::CsvSource;
 use splitter_core::{
-    AnalyzedSample, ApplyReport, ColumnSample, CsvFolder, EvaluationReport, ExampleRows,
-    FieldStatus, FileCheck, FileState, PlanReport, RaggedRows, SourceProfile, ValueCount,
+    AnalyzedSample, ApplyReport, ChangeIndex, CharacterInventory, ColumnSample, CsvFolder,
+    EvaluationReport, ExampleRows, FieldStatus, FileCheck, FileState, HiddenCharacter, PlanReport,
+    PreparationRule, ReadingFinding, ReadingReport, SourceProfile, ValueCount,
 };
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -55,29 +57,12 @@ fn example_rows(rows: &ExampleRows) -> String {
 
 /// The rows whose field count differs from the header's; extra fields are highlighted, as they
 /// are not written to the output.
-struct RaggedLines<'a>(&'a RaggedRows);
-
-impl fmt::Display for RaggedLines<'_> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let kinds: [(&str, &ExampleRows, bool); 2] = [
-            (messages::LABEL_EXTRA_FIELDS, &self.0.extra_fields, true),
-            (messages::LABEL_SHORT_ROWS, &self.0.missing_fields, false),
-        ];
-        for (label, rows, is_warning) in kinds.into_iter().filter(|(_, rows, _)| rows.rows > 0) {
-            let text = example_rows(rows);
-            if is_warning {
-                formatter.writeln_labeled(label, style(text).yellow())?;
-            } else {
-                formatter.writeln_labeled(label, text)?;
-            }
-        }
-        Ok(())
-    }
-}
-
 pub struct InspectView<'a> {
     pub source: &'a CsvSource,
     pub profile: &'a SourceProfile,
+    pub changes: &'a ChangeIndex,
+    pub findings: &'a [ReadingFinding],
+    pub characters: &'a CharacterInventory,
     pub column: Option<ColumnDetails<'a>>,
 }
 
@@ -116,7 +101,18 @@ impl fmt::Display for InspectView<'_> {
                 formatter.writeln_labeled(messages::LABEL_LEFT_OUT, format!("{count} {noun}"))?;
             }
         }
-        write!(formatter, "{}", RaggedLines(&self.profile.ragged))?;
+        let short_rows = &self.profile.ragged.missing_fields;
+        if short_rows.rows > 0 {
+            formatter.writeln_labeled(messages::LABEL_SHORT_ROWS, example_rows(short_rows))?;
+        }
+        let rules = &self.source.reading().prepare;
+        write!(
+            formatter,
+            "{}",
+            PreparationLines::of_source(rules, self.changes)
+        )?;
+        write!(formatter, "{}", FindingLines(self.findings))?;
+        write!(formatter, "{}", CharacterLines(self.characters))?;
         writeln!(formatter, "{}", style(messages::LABEL_COLUMNS).bold())?;
         let name_width = widest(
             self.profile
@@ -135,6 +131,124 @@ impl fmt::Display for InspectView<'_> {
         }
         if let Some(column) = &self.column {
             write!(formatter, "{column}")?;
+        }
+        Ok(())
+    }
+}
+
+/// Each preparation rule with the cells it changed per column.
+struct PreparationLines<'a>(Vec<(&'a PreparationRule, BTreeMap<String, usize>)>);
+
+impl<'a> PreparationLines<'a> {
+    fn of_source(rules: &'a [PreparationRule], changes: &ChangeIndex) -> Self {
+        let counts = (0..rules.len()).map(|rule| changes.counts_by_column(rule));
+        Self(rules.iter().zip(counts).collect())
+    }
+
+    fn of_report(reading: &'a ReadingReport) -> Self {
+        Self(
+            reading
+                .rules
+                .iter()
+                .map(|rule| (&rule.rule, rule.cells_changed.clone()))
+                .collect(),
+        )
+    }
+}
+
+impl fmt::Display for PreparationLines<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        writeln!(formatter, "{}", style(messages::LABEL_PREPARATION).bold())?;
+        for (index, (rule, counts)) in self.0.iter().enumerate() {
+            let counts = if counts.is_empty() {
+                messages::NO_CELLS_CHANGED.to_string()
+            } else {
+                let by_column: Vec<String> = counts
+                    .iter()
+                    .map(|(column, count)| format!("{column} {count}"))
+                    .collect();
+                by_column.join(VALUE_SEPARATOR)
+            };
+            writeln!(formatter, "  {}  {rule}: {counts}", index + 1)?;
+        }
+        Ok(())
+    }
+}
+
+struct FindingLines<'a>(&'a [ReadingFinding]);
+
+impl fmt::Display for FindingLines<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        writeln!(formatter, "{}", style(messages::LABEL_FINDINGS).bold())?;
+        for finding in self.0 {
+            writeln!(formatter, "  {}", style(finding).yellow())?;
+            if !finding.rows.examples.is_empty() {
+                let examples = finding.rows.examples.join(VALUE_SEPARATOR);
+                writeln!(formatter, "    {} {examples}", messages::LABEL_FOR_EXAMPLE)?;
+            }
+            if let Some(remedy) = &finding.remedy {
+                writeln!(formatter, "    = {}: {remedy}", messages::HELP)?;
+            }
+            if let Some(advice) = finding.advice() {
+                writeln!(formatter, "    = {}: {advice}", messages::NOTE)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+struct CharacterLines<'a>(&'a CharacterInventory);
+
+impl CharacterLines<'_> {
+    const REPLACEMENT_FOR_UNSEEN: char = '·';
+
+    /// The character as it is printed: one that cannot be seen is shown as a dot.
+    fn shown(character: char) -> char {
+        let unseen = character.is_whitespace()
+            || character.is_control()
+            || HiddenCharacter::ALL
+                .iter()
+                .any(|hidden| hidden.includes(character));
+        if unseen {
+            Self::REPLACEMENT_FOR_UNSEEN
+        } else {
+            character
+        }
+    }
+}
+
+impl fmt::Display for CharacterLines<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let listed = self.0.by_frequency();
+        if listed.is_empty() && self.0.letters.is_empty() {
+            return Ok(());
+        }
+        writeln!(formatter, "{}", style(messages::LABEL_CHARACTERS).bold())?;
+        for (character, count) in listed {
+            let columns: Vec<&str> = count.by_column.keys().map(String::as_str).collect();
+            writeln!(
+                formatter,
+                "  {}  {:<8}{:>NUMBER_WIDTH$}  {}",
+                Self::shown(character),
+                CharacterInventory::code_point(character),
+                count.total,
+                columns.join(", "),
+            )?;
+        }
+        if !self.0.letters.is_empty() {
+            let letters: String = self.0.letters.keys().collect();
+            let total: usize = self.0.letters.values().map(|count| count.total).sum();
+            writeln!(
+                formatter,
+                "  {}  {letters} ({total})",
+                messages::LABEL_LETTERS
+            )?;
         }
         Ok(())
     }
@@ -240,6 +354,11 @@ impl fmt::Display for ApplySummary<'_> {
         formatter.writeln_labeled(messages::LABEL_ROWS, report.rows)?;
         formatter.writeln_labeled(messages::LABEL_OUTPUT, self.output.display())?;
         formatter.writeln_labeled(messages::LABEL_REPORT, self.report_path.display())?;
+        write!(
+            formatter,
+            "{}",
+            PreparationLines::of_report(&report.reading)
+        )?;
         let several = report.recipes.len() > 1;
         for recipe in &report.recipes {
             if several {

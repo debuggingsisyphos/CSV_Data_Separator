@@ -3,14 +3,16 @@ use crate::csv_source::CsvSource;
 use crate::draft::ProposalDraft;
 use crate::error::{Result, SplitterError};
 use crate::identity::{ProposalId, RecipeId, SessionId, StepId, now_timestamp};
+use crate::preparation::ChangeIndex;
 use crate::project::{LogSettings, ValuePrivacy};
 use crate::proposal::PatternStats;
-use crate::reading::ReadingSettings;
+use crate::reading::{ReadingChange, ReadingSettings};
 use crate::recipe::ENGINE_VERSION;
 use crate::session::SessionInput;
 use crate::step::ProposalKind;
 use crate::suggestion::{Answer, Suggestion};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -115,6 +117,13 @@ pub enum LogEvent {
         input_file: String,
         sha256: String,
         reading: ReadingSettings,
+        /// For each preparation rule, in order, how many cells of each column it changed.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        cells_changed: Vec<BTreeMap<String, usize>>,
+        /// Columns that lost their verdict because the reading changed their values or no
+        /// longer reads them.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        to_check_again: Vec<String>,
     },
     SuggestionAnswered {
         input_file: String,
@@ -394,11 +403,20 @@ impl DecisionLog {
 
     /// How a file is to be read, as the analyst set it; only what differs from the default reading
     /// is written.
-    pub fn reading_confirmed(&mut self, source: &CsvSource) -> Result<()> {
+    pub fn reading_confirmed(
+        &mut self,
+        source: &CsvSource,
+        changes: &ChangeIndex,
+        change: &ReadingChange,
+    ) -> Result<()> {
         self.record(LogEvent::ReadingConfirmed {
             input_file: source.file_name().to_string(),
             sha256: source.fingerprint().to_string(),
             reading: source.reading().clone(),
+            cells_changed: (0..changes.rules())
+                .map(|rule| changes.counts_by_column(rule))
+                .collect(),
+            to_check_again: change.touched().cloned().collect(),
         })
     }
 

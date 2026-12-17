@@ -138,10 +138,12 @@ fn normalization_ops_apply_in_order() {
         NormalizeOp::Replace {
             from: ",".into(),
             to: ".".into(),
+            whole_cell: false,
         },
         NormalizeOp::RegexReplace {
             pattern: r"(\d+)\.0+$".into(),
             with: "$1".into(),
+            whole_cell: false,
         },
     ];
     assert_eq!(normalize(ops, " 3,00 ").0, "3");
