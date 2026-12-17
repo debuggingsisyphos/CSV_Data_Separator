@@ -10,7 +10,9 @@ use crate::rule::RuleDefinition;
 use crate::step::{OnMultiple, Origin, Provenance, Step, StepKind, ValueRange};
 use crate::suggestion::{PreparedChange, PreparedProposals, PreparedStep};
 use crate::text::Tokenizer;
-use crate::working_sample::{Preview, PreviewRows, ResidualHint, ResidualSummary, WorkingSample};
+use crate::working_sample::{
+    AppliedRecipe, Preview, PreviewRows, ResidualHint, ResidualSummary, WorkingSample,
+};
 use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +70,38 @@ impl SessionState {
     fn skip(&mut self, id: &ProposalId) {
         self.skipped.retain(|skipped| skipped != id);
         self.skipped.push(id.clone());
+    }
+}
+
+/// Everything a decision changes, so that a decision that fails leaves the session as it was.
+struct Checkpoint {
+    state: SessionState,
+    history: Vec<SessionState>,
+    applied: AppliedRecipe,
+    queue: ProposalQueue,
+    draft: Option<ProposalDraft>,
+    decisions: usize,
+}
+
+impl Checkpoint {
+    fn of(session: &ReviewSession) -> Self {
+        Self {
+            state: session.state.clone(),
+            history: session.history.clone(),
+            applied: session.sample.applied(),
+            queue: session.queue.clone(),
+            draft: session.draft.clone(),
+            decisions: session.decisions,
+        }
+    }
+
+    fn restore(self, session: &mut ReviewSession) {
+        session.state = self.state;
+        session.history = self.history;
+        session.sample.restore(self.applied);
+        session.queue = self.queue;
+        session.draft = self.draft;
+        session.decisions = self.decisions;
     }
 }
 
@@ -325,35 +359,38 @@ impl ReviewSession {
 
     pub fn name_residual(&mut self, name: &str) -> Result<()> {
         let name = self.check_column_name(name)?;
-        self.remember();
-        self.state.recipe.output.residual_column = name.clone();
-        let details = DecisionDetails {
-            column_name: Some(name),
-            ..DecisionDetails::default()
-        };
-        self.conclude(Decision::NameResidual, None, details)
+        self.decide(|session| {
+            session.remember();
+            session.state.recipe.output.residual_column = name.clone();
+            let details = DecisionDetails {
+                column_name: Some(name),
+                ..DecisionDetails::default()
+            };
+            session.conclude(Decision::NameResidual, None, details)
+        })
     }
 
     pub fn remove_step(&mut self, id: &StepId) -> Result<()> {
-        self.remember();
-        if let Err(error) = self.state.recipe.remove_step(id) {
-            self.history.pop();
-            return Err(error);
-        }
-        let details = DecisionDetails {
-            step_id: Some(id.clone()),
-            ..DecisionDetails::default()
-        };
-        self.conclude(Decision::RemoveStep, None, details)
+        self.decide(|session| {
+            session.remember();
+            session.state.recipe.remove_step(id)?;
+            let details = DecisionDetails {
+                step_id: Some(id.clone()),
+                ..DecisionDetails::default()
+            };
+            session.conclude(Decision::RemoveStep, None, details)
+        })
     }
 
     pub fn undo(&mut self) -> Result<()> {
-        let previous = self
-            .history
-            .pop()
-            .ok_or_else(|| SplitterError::decision("there is nothing to undo"))?;
-        self.state = previous;
-        self.conclude(Decision::Undo, None, DecisionDetails::default())
+        self.decide(|session| {
+            let previous = session
+                .history
+                .pop()
+                .ok_or_else(|| SplitterError::decision("there is nothing to undo"))?;
+            session.state = previous;
+            session.conclude(Decision::Undo, None, DecisionDetails::default())
+        })
     }
 
     pub fn preview(&self, rows: usize, selection: PreviewRows) -> Result<Preview> {
@@ -454,15 +491,17 @@ impl ReviewSession {
         edited_pattern: Option<String>,
         column_name: Option<String>,
     ) -> Result<StepId> {
-        self.remember();
-        let step_id = self.state.recipe.add_step(step);
-        let details = DecisionDetails {
-            edited_pattern,
-            step_id: Some(step_id.clone()),
-            column_name,
-        };
-        self.conclude(decision, draft, details)?;
-        Ok(step_id)
+        self.decide(|session| {
+            session.remember();
+            let step_id = session.state.recipe.add_step(step);
+            let details = DecisionDetails {
+                edited_pattern,
+                step_id: Some(step_id.clone()),
+                column_name,
+            };
+            session.conclude(decision, draft, details)?;
+            Ok(step_id)
+        })
     }
 
     fn decide_on_draft(
@@ -471,24 +510,38 @@ impl ReviewSession {
         change: impl FnOnce(&mut SessionState, &ProposalDraft),
     ) -> Result<()> {
         let draft = self.require_draft()?.clone();
-        self.remember();
-        change(&mut self.state, &draft);
-        self.conclude(decision, Some(&draft), DecisionDetails::default())
+        self.decide(|session| {
+            session.remember();
+            change(&mut session.state, &draft);
+            session.conclude(decision, Some(&draft), DecisionDetails::default())
+        })
+    }
+
+    /// Runs a decision completely or not at all: on any error the session is as it was before.
+    fn decide<T>(&mut self, decision: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let before = Checkpoint::of(self);
+        let decided = decision(self);
+        if decided.is_err() {
+            before.restore(self);
+        }
+        decided
     }
 
     fn remember(&mut self) {
         self.history.push(self.state.clone());
     }
 
+    /// Recomputes the proposals for the changed recipe, then logs the decision.
     fn conclude(
         &mut self,
         decision: Decision,
         draft: Option<&ProposalDraft>,
         details: DecisionDetails,
     ) -> Result<()> {
+        self.refresh()?;
         self.log.decided(decision, draft, details)?;
         self.decisions += 1;
-        self.refresh()
+        Ok(())
     }
 
     fn refresh(&mut self) -> Result<()> {

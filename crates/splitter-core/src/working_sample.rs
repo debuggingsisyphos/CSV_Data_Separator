@@ -19,8 +19,32 @@ pub struct WorkingSample {
     residuals: Vec<Residual>,
 }
 
+/// A recipe as applied to the sample, kept to go back to it.
+pub(crate) struct AppliedRecipe {
+    compiled: CompiledRecipe,
+    residual_column: String,
+    covered: Vec<Vec<Span>>,
+    residuals: Vec<Residual>,
+}
+
 impl WorkingSample {
     const TOP_RESIDUAL_TOKENS: usize = 10;
+
+    pub(crate) fn applied(&self) -> AppliedRecipe {
+        AppliedRecipe {
+            compiled: self.compiled.clone(),
+            residual_column: self.residual_column.clone(),
+            covered: self.covered.clone(),
+            residuals: self.residuals.clone(),
+        }
+    }
+
+    pub(crate) fn restore(&mut self, applied: AppliedRecipe) {
+        self.compiled = applied.compiled;
+        self.residual_column = applied.residual_column;
+        self.covered = applied.covered;
+        self.residuals = applied.residuals;
+    }
 
     pub fn new(analyzed: AnalyzedSample, engine: ProposalEngine, recipe: &Recipe) -> Result<Self> {
         let mut sample = Self {

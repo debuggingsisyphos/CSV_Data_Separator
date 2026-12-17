@@ -589,3 +589,59 @@ fn preview_can_show_only_rows_without_a_match() {
     let spread = session.preview(5, PreviewRows::Spread).unwrap();
     assert_eq!(spread.rows.len(), 5);
 }
+
+/// A decision log that fails while its switch is on, like a full disk.
+struct FailingSink {
+    failing: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl splitter_core::DecisionSink for FailingSink {
+    fn record(&mut self, _record: &splitter_core::LogRecord) -> splitter_core::Result<()> {
+        if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(splitter_core::SplitterError::decision(
+                "the log cannot be written",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn a_decision_whose_log_entry_fails_leaves_the_session_as_it_was() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let demo = DemoInput::load(NOTEBOOKS);
+    let config = ProjectConfig::named("demo");
+    let recipe = demo.new_recipe();
+    let failing = std::sync::Arc::new(AtomicBool::new(false));
+    let sink = FailingSink {
+        failing: failing.clone(),
+    };
+    let log = DecisionLog::new(Box::new(sink), &config.log, &recipe.id);
+    let mut session = demo.review_with_log(recipe, &config, log);
+    session.accept("Erstes").unwrap();
+
+    let observe = |session: &ReviewSession| {
+        (
+            session.recipe().clone(),
+            session.decisions(),
+            session.can_undo(),
+            session.queue_len(),
+            session.current().map(|draft| draft.proposal().id.clone()),
+            session.residual_summary(),
+        )
+    };
+    let before = observe(&session);
+    failing.store(true, Ordering::SeqCst);
+    assert!(session.accept("Zweites").is_err());
+    assert_eq!(observe(&session), before);
+    assert!(session.skip().is_err());
+    assert_eq!(observe(&session), before);
+    assert!(session.name_residual("Rest").is_err());
+    assert_eq!(observe(&session), before);
+    assert!(session.undo().is_err());
+    assert_eq!(observe(&session), before);
+
+    failing.store(false, Ordering::SeqCst);
+    session.undo().unwrap();
+    assert!(session.recipe().steps.is_empty());
+}

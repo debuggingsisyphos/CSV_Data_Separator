@@ -691,6 +691,7 @@ Decisions made while implementing, where the code deviates from or refines the s
 - Edits (`edit_pattern`, `set_unless`, `set_range`, `set_on_multiple`, `set_missing_value`, `keep_values`) apply to the current proposal only; accepted steps are changed in the recipe file or undone and redone.
 - Every decision, including skip, soft decline and naming the residual, is undoable; the session keeps a stack of states (recipe, soft declines, skip order).
 - The residual hint requires that no single leftover value accounts for more than 50 % of the non-empty residuals, instead of a distinct ratio ≥ 0.3: catalogs repeat a small set of models across many variants, and the ratio rejected exactly the case the hint is for.
+- A decision completes fully or not at all: `ReviewSession::decide` keeps a `Checkpoint` (state, undo history, the recipe as applied to the sample, queue, open proposal, decision count) and restores it on any error. The proposals are recomputed before the decision is logged, so a log entry is written only for a decision that took effect.
 - `ProposalDraft` (the open proposal with the user's edits) and `WorkingSample` (the sample with the recipe applied so far) carry the logic; `ReviewSession` coordinates them, records the decision log and keeps the undo history.
 
 **Project**
