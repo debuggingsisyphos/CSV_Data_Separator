@@ -955,7 +955,7 @@ error[file_syntax]: the file has a syntax error
 
 ## 18. Plan: judging a column with a profile (layer 2)
 
-Status: all five phases built: 1 (core profile), 2 (rules, prepared steps, `splitter profile`), 3 (GUI layer 2), 4 (wiring) and 5 (README, section 14, CHANGELOG). A throwaway egui prototype rendered the screens (German texts, generated data); it is not part of the repository.
+Status: all five phases built, released with 0.5.0: 1 (core profile), 2 (rules, prepared steps, `splitter profile`), 3 (GUI layer 2), 4 (wiring) and 5 (README, section 14, CHANGELOG). A throwaway egui prototype rendered the screens (German texts, generated data); it is not part of the repository.
 
 ### The three layers
 

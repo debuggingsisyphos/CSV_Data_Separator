@@ -2556,7 +2556,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2567,7 +2567,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "csv",
  "encoding_rs",
@@ -2584,7 +2584,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-gui"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "clap",
