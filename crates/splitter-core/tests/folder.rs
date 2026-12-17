@@ -2,8 +2,9 @@ mod support;
 
 use splitter_core::project::Project;
 use splitter_core::{
-    AcceptedFile, Checklist, ColumnVerdict, ContentHash, CsvFolder, FileState, FolderSummary,
-    InputSettings, Recipe, RuleDefinition, SessionInput, Step, ValueExtraction, Workspace,
+    AcceptedFile, Checklist, ColumnVerdict, ContentHash, CsvFolder, FilePlan, FileState,
+    FolderSummary, InputSettings, REPORT_VERSION, Recipe, RuleDefinition, SessionInput, Step,
+    ValueExtraction, ValueRange, Warning, Workspace,
 };
 use std::path::Path;
 use support::SEMICOLON;
@@ -204,4 +205,79 @@ fn accepted_files_are_logged() {
     assert_eq!(record["rows"], ROWS);
     assert_eq!(record["output"], "out/a.csv");
     assert_eq!(record["sha256"], source.fingerprint().as_str());
+}
+
+#[test]
+fn a_different_delimiter_alone_does_not_send_a_taken_over_column_back() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = project(directory.path());
+    write(directory.path(), "artikel.csv", ARTICLES);
+    let source = workspace
+        .open_csv(&directory.path().join("artikel.csv"), Default::default())
+        .unwrap();
+    let mut made_for_commas = column_recipe("Bezeichnung", "RAM_GB", r"(\d+)GB");
+    made_for_commas.input.delimiter = ',';
+    made_for_commas.save(&workspace.recipe_path("a")).unwrap();
+    let mut checklist = Checklist::default();
+    checked_file(&mut checklist, "januar.csv", ARTICLES, None);
+    let plan = FilePlan::of(checklist.file("januar.csv").unwrap(), &workspace).unwrap();
+
+    let report = workspace
+        .dry_run(&[made_for_commas.clone()], &source)
+        .unwrap();
+    let warnings = &report.recipes[0].warnings;
+    assert!(matches!(
+        warnings[..],
+        [Warning::DialectMismatch {
+            file_delimiter: ';',
+            recipe_delimiter: ',',
+            ..
+        }]
+    ));
+    assert!(
+        plan.columns_with_warnings(&workspace, &source)
+            .unwrap()
+            .is_empty()
+    );
+
+    let mut too_narrow = made_for_commas;
+    if let Some(Step::ExtractValue(extraction)) = too_narrow.steps.values_mut().next() {
+        extraction.range = Some(ValueRange::between(1.0, 10.0));
+    }
+    too_narrow.save(&workspace.recipe_path("a")).unwrap();
+    let plan = FilePlan::of(checklist.file("januar.csv").unwrap(), &workspace).unwrap();
+    assert_eq!(
+        plan.columns_with_warnings(&workspace, &source).unwrap(),
+        ["Bezeichnung"]
+    );
+}
+
+#[test]
+fn a_report_lists_its_warnings_with_kind_figures_and_message() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = project(directory.path());
+    write(directory.path(), "artikel.csv", ARTICLES);
+    let source = workspace
+        .open_csv(&directory.path().join("artikel.csv"), Default::default())
+        .unwrap();
+    let mut recipe = column_recipe("Bezeichnung", "RAM_GB", r"(\d+)GB");
+    recipe.input.delimiter = ',';
+    let output = directory.path().join("out.csv");
+    let report = workspace
+        .apply(&[recipe], &source, &output, &workspace.apply_options())
+        .unwrap();
+    assert_eq!(report.report_version, REPORT_VERSION);
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(Workspace::report_path(&output)).unwrap())
+            .unwrap();
+    assert_eq!(saved["report_version"], REPORT_VERSION);
+    let warning = &saved["warnings"][0];
+    assert_eq!(warning["kind"], "dialect_mismatch");
+    assert_eq!(warning["file_delimiter"], ";");
+    assert!(
+        warning["message"]
+            .as_str()
+            .unwrap()
+            .contains("delimiter or encoding")
+    );
 }

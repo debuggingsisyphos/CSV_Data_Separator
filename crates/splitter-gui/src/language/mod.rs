@@ -5,7 +5,7 @@ mod german;
 pub use column_check::{ColumnCheckTexts, Layer, Template};
 
 use splitter_core::{
-    FieldStatus, Fix, Location, OnMultiple, Problem, ProblemKind, ProposalKind, StepKind,
+    FieldStatus, Fix, Location, OnMultiple, Problem, ProblemKind, ProposalKind, StepKind, Warning,
 };
 use std::str::FromStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -404,6 +404,11 @@ pub struct Texts {
     pub same_columns_as: &'static str,
     pub taken_over_clean: &'static str,
     pub taken_over_to_review: &'static str,
+    pub warning_drift: Template,
+    pub warning_status: Template,
+    pub warning_duplicate_keys: Template,
+    pub warning_dialect: Template,
+    pub warning_extra_fields: Template,
     pub check_every_column_first: &'static str,
     pub accept_file: &'static str,
     pub accept_and_next: &'static str,
@@ -575,6 +580,46 @@ impl Texts {
     }
 
     /// The core's names for these stay English in files; the interface shows them in its language.
+    pub fn warning(&self, warning: &Warning) -> String {
+        match warning {
+            Warning::Drift {
+                column,
+                coverage_at_creation,
+                coverage,
+            } => self.warning_drift.fill(&[
+                column,
+                &self.percent(*coverage_at_creation),
+                &self.percent(*coverage),
+            ]),
+            Warning::StatusNeedsAttention {
+                column,
+                status,
+                rows,
+            } => self.warning_status.fill(&[
+                column,
+                &self.number(*rows),
+                &self.field_status(*status),
+            ]),
+            Warning::DuplicateKeys { rows } => {
+                self.warning_duplicate_keys.fill(&[&self.number(*rows)])
+            }
+            Warning::DialectMismatch {
+                recipe_delimiter,
+                recipe_encoding,
+                file_delimiter,
+                file_encoding,
+            } => self.warning_dialect.fill(&[
+                &file_delimiter.escape_default(),
+                &file_encoding.label(),
+                &recipe_delimiter.escape_default(),
+                &recipe_encoding.label(),
+            ]),
+            Warning::ExtraFields { rows, examples } => self
+                .warning_extra_fields
+                .fill(&[&self.number(*rows), &examples.join(", ")]),
+        }
+    }
+
     pub fn field_status(&self, status: FieldStatus) -> &'static str {
         match status {
             FieldStatus::Matched => self.status_matched,
@@ -657,6 +702,29 @@ mod tests {
         assert_eq!(english::ENGLISH.number(1_234_567), "1,234,567");
         assert_eq!(german::GERMAN.number(999), "999");
         assert_eq!(german::GERMAN.number(0), "0");
+    }
+
+    #[test]
+    fn warnings_are_worded_in_the_language() {
+        let warning = Warning::ExtraFields {
+            rows: 1_200,
+            examples: vec!["line 3".to_string()],
+        };
+        assert!(
+            german::GERMAN
+                .warning(&warning)
+                .starts_with("1.200 Zeilen haben mehr Felder")
+        );
+        let dialect = Warning::DialectMismatch {
+            recipe_delimiter: ',',
+            recipe_encoding: splitter_core::TextEncoding::Utf8,
+            file_delimiter: '\t',
+            file_encoding: splitter_core::TextEncoding::Utf16Le,
+        };
+        assert_eq!(
+            english::ENGLISH.warning(&dialect),
+            "The file uses '\\t' and utf-16le, the recipe was made for ',' and utf-8"
+        );
     }
 
     #[test]

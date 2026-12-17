@@ -6,6 +6,7 @@ use crate::proposal::{RowTally, ValueCount};
 use crate::recipe::{ENGINE_VERSION, Placement, Recipe};
 use crate::replacing_file::ReplacingFile;
 use crate::split::{CompiledRecipe, FieldStatus, SplitRow};
+use crate::warning::Warning;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -17,6 +18,8 @@ const STATUS_COLUMN_SUFFIX: &str = "_Status";
 const EXAMPLES_PER_STATUS: usize = 5;
 const TOP_RESIDUAL_TOKENS: usize = 10;
 const FIRST_DATA_ROW: usize = 1;
+/// The layout of the report files; 2 lists warnings as objects with a `kind`.
+pub const REPORT_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy)]
 pub struct ApplyOptions {
@@ -225,6 +228,7 @@ impl OutputLayout {
 /// The reports of all recipes that split one file; a single recipe is saved in its own format.
 #[derive(Debug, Clone, Serialize)]
 pub struct PlanReport {
+    pub report_version: u32,
     pub engine_version: String,
     pub input_file: String,
     pub input_sha256: ContentHash,
@@ -236,6 +240,7 @@ pub struct PlanReport {
 impl PlanReport {
     fn new(source: &CsvSource, recipes: Vec<ApplyReport>, started: Instant) -> Self {
         Self {
+            report_version: REPORT_VERSION,
             engine_version: ENGINE_VERSION.to_string(),
             input_file: source.file_name().to_string(),
             input_sha256: source.fingerprint().clone(),
@@ -267,6 +272,7 @@ impl PlanReport {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ApplyReport {
+    pub report_version: u32,
     pub recipe: String,
     pub engine_version: String,
     pub input_file: String,
@@ -277,7 +283,8 @@ pub struct ApplyReport {
     pub residual: ResidualReport,
     pub map_files: Vec<FileFingerprint>,
     pub ragged_rows: RaggedRows,
-    pub warnings: Vec<String>,
+    #[serde(serialize_with = "crate::warning::serialize_listed")]
+    pub warnings: Vec<Warning>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -304,6 +311,11 @@ pub struct ResidualReport {
 impl ApplyReport {
     pub fn has_warnings(&self) -> bool {
         !self.warnings.is_empty()
+    }
+
+    /// Whether a warning asks a person to look at how the recipe splits.
+    pub fn needs_review(&self) -> bool {
+        self.warnings.iter().any(Warning::needs_review)
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
@@ -398,16 +410,21 @@ impl ApplyStatistics {
                 let coverage = crate::share(matched, self.rows);
                 let drift = creation.map(|creation| coverage - creation);
                 if drift.is_some_and(|drift| drift < -options.drift_tolerance) {
-                    warnings.push(format!(
-                        "{column}: coverage dropped from {:.3} to {coverage:.3}",
-                        creation.unwrap_or_default()
-                    ));
+                    warnings.push(Warning::Drift {
+                        column: column.clone(),
+                        coverage_at_creation: creation.unwrap_or_default(),
+                        coverage,
+                    });
                 }
                 for (status, tally) in statuses
                     .iter()
                     .filter(|(status, _)| status.needs_attention())
                 {
-                    warnings.push(format!("{column}: {} rows {}", tally.rows, status.label()));
+                    warnings.push(Warning::StatusNeedsAttention {
+                        column: column.clone(),
+                        status: *status,
+                        rows: tally.rows,
+                    });
                 }
                 StepReport {
                     column: column.clone(),
@@ -419,22 +436,27 @@ impl ApplyStatistics {
             })
             .collect();
         if self.duplicate_keys > 0 && recipe.input.key_column.is_some() {
-            warnings.push(format!(
-                "the key column has {} duplicate values",
-                self.duplicate_keys
-            ));
+            warnings.push(Warning::DuplicateKeys {
+                rows: self.duplicate_keys,
+            });
         }
         if self.ragged.has_extra_fields() {
-            warnings.push(format!(
-                "{} rows have more fields than the header; the extra fields are not written ({})",
-                self.ragged.extra_fields.rows,
-                self.ragged.extra_fields.examples.join(", ")
-            ));
+            warnings.push(Warning::ExtraFields {
+                rows: self.ragged.extra_fields.rows,
+                examples: self.ragged.extra_fields.examples.clone(),
+            });
         }
-        if source.dialect() != recipe.input.dialect() {
-            warnings.push("the input's delimiter or encoding differs from the recipe".to_string());
+        let (file, expected) = (source.dialect(), recipe.input.dialect());
+        if file != expected {
+            warnings.push(Warning::DialectMismatch {
+                recipe_delimiter: char::from(expected.delimiter),
+                recipe_encoding: expected.encoding,
+                file_delimiter: char::from(file.delimiter),
+                file_encoding: file.encoding,
+            });
         }
         ApplyReport {
+            report_version: REPORT_VERSION,
             recipe: recipe.name.clone(),
             engine_version: ENGINE_VERSION.to_string(),
             input_file: source.file_name().to_string(),

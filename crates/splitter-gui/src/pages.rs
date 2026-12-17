@@ -250,7 +250,7 @@ impl ApplyPage {
             report.residual.non_empty_rows
         ));
         for warning in &report.warnings {
-            ui.colored_label(ui.visuals().warn_fg_color, warning);
+            ui.colored_label(ui.visuals().warn_fg_color, texts().warning(warning));
         }
     }
 

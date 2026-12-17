@@ -273,6 +273,10 @@ the previous recipe, checklist or split file and leaves no half-written file.
 
 **Exit codes:** 0 = OK, 1 = error, 2 = finished with warnings (only with `--strict`).
 
+The report (`.report.json`) lists each warning with a stable `kind` (for example `drift`, `extra_fields`,
+`dialect_mismatch`), its figures and a message, so scripts can tell them apart. When a folder's next file
+takes over the checks, a different delimiter or encoding alone does not send a column back for review.
+
 Errors say what happened, where, and what to do, the way the Rust compiler does:
 ```
 error[file_syntax]: the file has a syntax error

@@ -64,7 +64,8 @@ impl FilePlan {
         self.recipes.is_empty()
     }
 
-    /// The columns whose recipe raises warnings when run over the whole file, writing nothing.
+    /// The columns whose recipe raises warnings about its split when run over the whole file,
+    /// writing nothing; a different delimiter or encoding alone is no reason to look again.
     pub fn columns_with_warnings(
         &self,
         workspace: &Workspace,
@@ -75,7 +76,7 @@ impl FilePlan {
             .columns
             .iter()
             .zip(&report.recipes)
-            .filter(|(_, recipe)| recipe.has_warnings())
+            .filter(|(_, recipe)| recipe.needs_review())
             .map(|(column, _)| column.clone())
             .collect())
     }

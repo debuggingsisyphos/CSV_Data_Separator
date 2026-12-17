@@ -23,10 +23,13 @@ pub mod split;
 pub mod step;
 pub mod suggestion;
 pub mod text;
+pub mod warning;
 pub mod working_sample;
 pub mod workspace;
 
-pub use apply::{ApplyJob, ApplyOptions, ApplyReport, PlanReport, StatusTally, StepReport};
+pub use apply::{
+    ApplyJob, ApplyOptions, ApplyReport, PlanReport, REPORT_VERSION, StatusTally, StepReport,
+};
 pub use checklist::{AcceptedFile, Checklist, ColumnVerdict, FileChecklist};
 pub use csv_source::{
     ColumnFill, ColumnParts, ColumnSample, CsvDialect, CsvSource, DialectOverrides, ExampleRows,
@@ -72,6 +75,7 @@ pub use suggestion::{
     RowContext, Rule, Suggestion, Suggestions,
 };
 pub use text::{Span, TextSignature, Token, Tokenizer};
+pub use warning::Warning;
 pub use working_sample::{
     Preview, PreviewRow, PreviewRows, ResidualHint, ResidualSummary, WorkingSample,
 };

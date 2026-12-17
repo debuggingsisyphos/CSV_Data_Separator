@@ -520,7 +520,8 @@ output = "out/januar_split_686ad8ab.csv"
   - per step: coverage, drift (current coverage − coverage at creation), and the count of each field status (`matched`, `not_mentioned`, `ambiguous`, `out_of_range`, `unrecognized?`, `unmapped`, `corrected`) with up to 5 example rows each for the statuses worth a look (all but `matched` and `not_mentioned`) (identified by key column if set, else row number)
   - the number of rows with a non-empty residual, and the top residual tokens
   - `ragged_rows`: the rows with more fields than the header (`extra_fields`) and with fewer (`missing_fields`), each with up to 5 examples (key column, else `line <n>` of the file)
-  - warnings
+  - `warnings`: objects with a stable `kind` (`drift`, `status_needs_attention`, `duplicate_keys`, `dialect_mismatch`, `extra_fields`, `overlapping_claims`), its figures and the English `message`
+  - `report_version` (2 since warnings became objects; reports without it list warnings as plain strings)
 - The console prints a compact summary, including the status counts per column.
 - A drift warning is raised when a step's coverage drops by more than `drift_tolerance`.
 - `--status-column` adds one column (`<source>_Status`, placed after the residual) listing the problems per row, e.g. `RAM_GB:ambiguous; SSD_GB:unrecognized?`; empty when every field is `matched` or `not_mentioned`. This lets analysts filter exactly the rows that need attention in a spreadsheet.
@@ -680,6 +681,7 @@ Decisions made while implementing, where the code deviates from or refines the s
 - `range` reads numbers with the same reader as the column profile (`Amount::read`). A range the review sets or suggests stores the decimal mark most of the step's matched values show beyond doubt (`DecimalMark::of_column`), so `1.299` is 1299 in German notation and 1.299 in English, `1.299,00` is read, and `3.60` is no number in German notation. A range without `decimal_mark` (all recipes written before) keeps the old reading (a comma is decimal only without a point), so their output does not change.
 - `unmapped` is an extra status for `map` lookups without a match when `default = "error"`.
 - A non-empty residual is reported but is not a warning on its own.
+- Warnings are typed (`Warning`, module `warning`): the report lists each as its `kind`, figures and English `message`, the CLI prints the message, the GUI words it in its language (`Texts::warning`). `--strict` and `splitter check`'s dry run still treat every warning as one, but the folder take-over (`FilePlan::columns_with_warnings`) asks `Warning::needs_review`: a different delimiter or encoding alone does not send a taken-over column back to a person.
 - Records are cut or padded to the header's width. Rows with more fields than the header are a warning (their extra fields are not written); rows with fewer fields are only counted, because many programs leave out empty fields at the end of a row. `CsvSource::source_records` carries each record's line and `RecordWidth`; `RaggedRows` counts them in `apply`, in `SourceProfile` (`inspect`) and in `FileColumns` (the GUI's file screen). The flag the review suggested to abort on ragged rows was left out: `--strict` already signals them.
 
 **Proposals**

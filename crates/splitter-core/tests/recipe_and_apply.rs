@@ -4,7 +4,7 @@ use splitter_core::{
     ApplyJob, ApplyOptions, Checklist, ColumnProgress, ColumnVerdict, CompiledRecipe, CsvSource,
     DecimalMark, DialectOverrides, FieldStatus, FlagExtraction, InputSettings, OnMultiple,
     Placement, PlanReport, Recipe, RuleDefinition, SplitterError, Step, ValueExtraction,
-    ValueRange, Workspace,
+    ValueRange, Warning, Workspace,
 };
 use std::path::Path;
 use support::{SEMICOLON, demo_path, demo_text};
@@ -707,13 +707,23 @@ fn rows_with_extra_fields_are_a_warning_and_short_rows_are_counted() {
     assert_eq!(ragged.extra_fields.examples, ["line 3"]);
     assert_eq!(ragged.missing_fields.rows, 1);
     assert_eq!(ragged.missing_fields.examples, ["line 4"]);
-    let ragged_warnings: Vec<&String> = report
+    let ragged_warnings: Vec<&Warning> = report
         .warnings
         .iter()
-        .filter(|warning| warning.contains("fields"))
+        .filter(|warning| matches!(warning, Warning::ExtraFields { .. }))
         .collect();
-    assert_eq!(ragged_warnings.len(), 1);
-    assert!(ragged_warnings[0].contains("more fields than the header"));
+    assert_eq!(
+        ragged_warnings,
+        [&Warning::ExtraFields {
+            rows: 1,
+            examples: vec!["line 3".to_string()]
+        }]
+    );
+    assert!(
+        ragged_warnings[0]
+            .to_string()
+            .contains("more fields than the header")
+    );
 
     let (_, keyed) = run(&ram_recipe_for_bez(&input, Some("Id")), &input);
     assert_eq!(keyed.ragged_rows.extra_fields.examples, ["2"]);
@@ -729,7 +739,7 @@ fn short_rows_alone_raise_no_warning() {
         !report
             .warnings
             .iter()
-            .any(|warning| warning.contains("fields"))
+            .any(|warning| matches!(warning, Warning::ExtraFields { .. }))
     );
 }
 
