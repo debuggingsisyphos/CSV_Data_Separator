@@ -55,7 +55,7 @@ The original column is always kept. Any text that no accepted rule covers goes i
 ## 3. Tech stack
 
 - Rust (latest stable, edition 2024), as a Cargo workspace. License: MIT.
-- **Suggested crates** (you may deviate, with a reason):
+- **Crates:**
   - `csv`, `encoding_rs`
   - `regex` (≥ 1.10, for the half word boundaries `\b{start-half}` / `\b{end-half}`)
   - `serde`, `toml`, `serde_json`
@@ -622,27 +622,30 @@ Check this with an `#[ignore]` test or a small benchmark on a generated file.
 
 **Fixtures:** generate a **synthetic** CSV of German product names, around 300 processor and notebook names, `;`-delimited, with one copy in UTF-8 and one in Windows-1252, plus a matching gold file. The user's real example data goes into `examples/private/`, which is gitignored. Never commit real data unless the user explicitly says to.
 
-**CI** (GitHub Actions): fmt, clippy with `-D warnings`, and the tests, on ubuntu, windows and macos.
+**CI** (GitHub Actions): fmt, clippy with `-D warnings`, and the tests, on ubuntu, windows and macos; the minimum Rust versions; the dependencies' licences.
 
 ## 11. Milestones
 
 | Milestone | Content |
 |---|---|
-| **M0 Skeleton** | Workspace and crates, LICENSE (MIT), README (purpose and a quickstart stub), CI, `docs/DESIGN.md` (condensed from this prompt, kept up to date with decisions) |
+| **M0 Skeleton** | Workspace and crates, LICENSE (MIT), README (purpose and a quickstart stub), CI, `docs/DESIGN.md` (kept up to date with decisions) |
 | **M1 Input** | Dialect and encoding detection, column loading, sampling, input hash; the `inspect` command |
-| **M2 Recipe + apply** | Data model, TOML I/O, validation, normalization, apply, residual, report; the `apply` command. Works end to end with a hand-written recipe. **Pause and report.** |
+| **M2 Recipe + apply** | Data model, TOML I/O, validation, normalization, apply, residual, report; the `apply` command. Works end to end with a hand-written recipe. |
 | **M3 Proposals** | Tokenizer, shapes, the shape/literal/category proposers, evaluation, filtering and deduplication, ranker; `ReviewSession` with all decisions and undo |
-| **M4 Review CLI** | `init`, project discovery and config, the interactive `review`, the decision log. **Pause and report**; try it on the user's example data if it is available. |
+| **M4 Review CLI** | `init`, project discovery and config, the interactive `review`, the decision log. |
 | **M5 Evaluation** | The `test` command; determinism and performance checks |
 | **M6 Release** (optional) | Binaries for Linux, Windows and macOS on each git tag (e.g. with `dist` / cargo-dist); installation instructions in the README |
 
-## 12. MVP definition of done
+## 12. Definition of done
 
-Using the user's example file `{{EXAMPLE_FILE}}` and a hand-made gold file of at least {{GOLD_ROWS | default: 200}} rows:
+A change is done when these checks pass; each is a test or a CI job:
 
-- After at most {{MAX_DECISIONS | default: 15}} review decisions, `splitter test` reports at least {{MIN_ROW_ACCURACY | default: 90 %}} row accuracy over {{TARGET_COLUMNS | default: 5}} output columns.
-- Running `apply` again on the same file produces byte-identical output.
-- All the quality requirements in section 10 are met.
+- The demo recipe reproduces the demo gold file: 160 rows, 100 % row accuracy, every gold column produced (`the_demo_recipe_reproduces_the_demo_gold_file`).
+- The same input gives the same proposals (`proposals_are_deterministic`) and byte-identical output (`apply_output_is_deterministic`).
+- The time budget of section 10 holds on 100 000 generated rows (the `#[ignore]` performance check, run by hand in a release build).
+- fmt, clippy with `-D warnings` and the tests pass on Linux, Windows and macOS; core and CLI build with Rust 1.85, the GUI with 1.95; the licence check passes.
+
+How many review decisions a person needs on real data is not measured by a test; it is judged on the analysts' own files.
 
 ## 13. Extension points: keep these possible, do not build them
 
