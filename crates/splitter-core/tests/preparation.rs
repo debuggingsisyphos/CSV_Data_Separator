@@ -263,7 +263,10 @@ fn extra_fields_a_repeated_header_and_kept_empty_rows_are_found() {
     let extra = finding(&findings, FindingKind::ExtraFields);
     assert_eq!(
         (extra.rows.examples.as_slice(), &extra.remedy),
-        (&["line 3".to_string()][..], &None)
+        (
+            &["line 3".to_string()][..],
+            &Some(Remedy::LeaveOutRowsWithExtraFields)
+        )
     );
     assert!(extra.advice().is_some());
     assert_eq!(
@@ -520,4 +523,18 @@ fn a_title_without_delimiters_points_to_the_header_row_further_down() {
         .applied_to(ReadingSettings::default());
     let findings = ReadingFinding::all_in(&read(titled, &repaired)).unwrap();
     assert!(findings.is_empty());
+}
+
+#[test]
+fn a_count_no_longer_wanted_stops_and_gives_nothing() {
+    let source = read(PRODUCTS, &reading_with(&[PLACEHOLDER_IN_HERSTELLER]));
+    let candidate = rule("op = \"replace\"\nfrom = \"n/a\"\nto = \"\"");
+    assert_eq!(
+        source.cells_changed_while(&candidate, || false).unwrap(),
+        None
+    );
+    assert_eq!(
+        source.cells_changed_while(&candidate, || true).unwrap(),
+        Some(source.cells_changed_by(&candidate).unwrap())
+    );
 }

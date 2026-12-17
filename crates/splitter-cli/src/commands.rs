@@ -39,6 +39,8 @@ struct ReadingArgs {
     header_row: Option<RowNumber>,
     #[arg(long, global = true, help = messages::HELP_NO_QUOTES)]
     no_quotes: bool,
+    #[arg(long, global = true, help = messages::HELP_LEAVE_OUT_EXTRA_FIELDS)]
+    leave_out_extra_fields: bool,
     #[arg(long, global = true, value_parser = NormalizeOp::ready_made, help = messages::HELP_PREPARE)]
     prepare: Vec<NormalizeOp>,
 }
@@ -52,6 +54,8 @@ impl ReadingArgs {
             delimiter: self.delimiter.or(kept.delimiter),
             header_row: self.header_row.unwrap_or(kept.header_row),
             quotes_mark_fields: kept.quotes_mark_fields && !self.no_quotes,
+            leave_out_rows_with_extra_fields: kept.leave_out_rows_with_extra_fields
+                || self.leave_out_extra_fields,
             ..kept
         };
         self.prepare

@@ -16,6 +16,8 @@ use splitter_core::{
     ReviewSession, StatusTally, StepKind, StepReport, Workspace,
 };
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
 
 const DIALOG_WIDTH: f32 = 640.0;
 const PAGE_WIDTH: f32 = 960.0;
@@ -111,23 +113,58 @@ struct AppliedFile {
     report: PlanReport,
 }
 
+/// The output being written on a thread of its own, so that the window keeps answering. The
+/// thread reads the file again as it is read here, which a file in memory cannot be lent for.
+struct RunningApply {
+    output: PathBuf,
+    finished: Receiver<splitter_core::Result<PlanReport>>,
+}
+
+impl RunningApply {
+    const LOOK_AGAIN: Duration = Duration::from_millis(100);
+
+    fn start(
+        opened: &OpenedCsv,
+        recipes: &[Recipe],
+        output: PathBuf,
+        options: ApplyOptions,
+    ) -> Self {
+        let workspace = opened.workspace.clone();
+        let input = opened.path.clone();
+        let reading = opened.source.reading().clone();
+        let recipes = recipes.to_vec();
+        let target = output.clone();
+        let (sender, finished) = channel();
+        std::thread::spawn(move || {
+            let report = workspace
+                .open_csv(&input, &reading)
+                .and_then(|source| workspace.apply(&recipes, &source, &target, &options));
+            let _ = sender.send(report);
+        });
+        Self { output, finished }
+    }
+}
+
 pub struct ApplyPage {
     default_output: String,
     output: String,
     status_column: bool,
     byte_order_mark: bool,
+    running: Option<RunningApply>,
     applied: Option<AppliedFile>,
     status: StatusLine,
 }
 
 impl ApplyPage {
-    pub fn new(default_output: &Path) -> Self {
+    pub fn new(default_output: &Path, workspace: &Workspace) -> Self {
         let default_output = default_output.display().to_string();
+        let defaults = workspace.apply_options();
         Self {
             output: default_output.clone(),
             default_output,
-            status_column: false,
-            byte_order_mark: false,
+            status_column: defaults.status_column,
+            byte_order_mark: defaults.byte_order_mark,
+            running: None,
             applied: None,
             status: StatusLine::default(),
         }
@@ -165,9 +202,10 @@ impl ApplyPage {
         ui.checkbox(&mut self.byte_order_mark, texts().byte_order_mark)
             .on_hover_text(texts().byte_order_mark_hint);
         let run = primary_button(ui, texts().run_apply);
-        if ui.add(run).clicked() {
+        if ui.add_enabled(self.running.is_none(), run).clicked() {
             self.run(opened, recipes);
         }
+        self.follow_running(ui);
         let offers = [
             Offer::Act(Fix::Retry),
             Offer::ChooseFile(Fix::ChooseOtherFile, FileChoice::SaveCsv),
@@ -192,13 +230,34 @@ impl ApplyPage {
             byte_order_mark: self.byte_order_mark,
             ..opened.workspace.apply_options()
         };
-        let report = opened
-            .workspace
-            .apply(recipes, &opened.source, &output, &options);
-        self.applied = self.status.report(report).map(|report| {
-            self.status.clear();
-            AppliedFile { output, report }
-        });
+        self.status.clear();
+        self.applied = None;
+        self.running = Some(RunningApply::start(opened, recipes, output, options));
+    }
+
+    /// Shows that the output is being written, and its report once it is.
+    fn follow_running(&mut self, ui: &mut Ui) {
+        let Some(running) = &self.running else {
+            return;
+        };
+        match running.finished.try_recv() {
+            Ok(report) => {
+                let output = running.output.clone();
+                self.running = None;
+                self.applied = self
+                    .status
+                    .report(report)
+                    .map(|report| AppliedFile { output, report });
+            }
+            Err(TryRecvError::Empty) => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(texts().writing_output);
+                });
+                ui.ctx().request_repaint_after(RunningApply::LOOK_AGAIN);
+            }
+            Err(TryRecvError::Disconnected) => self.running = None,
+        }
     }
 
     fn show_report(ui: &mut Ui, applied: &AppliedFile) {
@@ -299,7 +358,7 @@ impl FileOutputPage {
         Ok(Self {
             recipes,
             unfinished: checks.unfinished_columns(),
-            apply: ApplyPage::new(&output),
+            apply: ApplyPage::new(&output, &opened.workspace),
         })
     }
 

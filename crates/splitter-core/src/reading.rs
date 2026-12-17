@@ -26,6 +26,10 @@ pub struct ReadingSettings {
     pub leave_out_empty_rows: bool,
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub leave_out_unnamed_empty_columns: bool,
+    /// Rows with more fields than the header are left out, counted and listed, instead of read
+    /// with their extra fields cut off.
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub leave_out_rows_with_extra_fields: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prepare: Vec<PreparationRule>,
 }
@@ -38,6 +42,10 @@ fn is_yes(value: &bool) -> bool {
     *value
 }
 
+fn is_no(value: &bool) -> bool {
+    !*value
+}
+
 impl Default for ReadingSettings {
     fn default() -> Self {
         Self {
@@ -47,6 +55,7 @@ impl Default for ReadingSettings {
             header_row: RowNumber::FIRST,
             leave_out_empty_rows: true,
             leave_out_unnamed_empty_columns: true,
+            leave_out_rows_with_extra_fields: false,
             prepare: Vec::new(),
         }
     }

@@ -9,7 +9,7 @@ use std::path::Path;
 pub enum RowRole {
     AboveHeader,
     Header,
-    /// An empty row the reading leaves out.
+    /// A row the reading leaves out: empty, or with more fields than the header.
     LeftOut,
     /// A data row, counted from 0 below the header as the layers count it.
     Data(usize),
@@ -65,19 +65,18 @@ impl ReadingPreview {
     fn index_rows(&mut self) -> Result<()> {
         let readable = self.problem.is_none();
         let header_index = self.source.rows_above_header();
-        let leave_out_empty = self.source.reading().leave_out_empty_rows;
         for (index, record) in self.source.all_records().enumerate() {
             let record = record?;
             let start = record.position().map_or(0, csv::Position::byte);
             self.starts
                 .push(usize::try_from(start).expect("a text in memory fits its positions"));
             self.widest_row = self.widest_row.max(record.len());
-            let is_empty = record.iter().all(|field| field.trim().is_empty());
+            let left_out = self.source.leaves_out(&record);
             let role = match index.cmp(&header_index) {
                 _ if !readable => RowRole::Unread,
                 std::cmp::Ordering::Less => RowRole::AboveHeader,
                 std::cmp::Ordering::Equal => RowRole::Header,
-                std::cmp::Ordering::Greater if leave_out_empty && is_empty => RowRole::LeftOut,
+                std::cmp::Ordering::Greater if left_out => RowRole::LeftOut,
                 std::cmp::Ordering::Greater => {
                     self.data_rows.push(index);
                     RowRole::Data(self.data_rows.len() - 1)

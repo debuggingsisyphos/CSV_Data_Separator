@@ -254,6 +254,16 @@ pub struct PlanReport {
 }
 
 impl PlanReport {
+    const INPUT_FINGERPRINT_KEY: &'static str = "input_sha256";
+
+    /// The fingerprint of the input a saved report was written for, if it can be read.
+    pub fn input_of(path: &Path) -> Option<String> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let report: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let fingerprint = report.get(Self::INPUT_FINGERPRINT_KEY)?.as_str()?;
+        Some(fingerprint.to_string())
+    }
+
     pub fn has_warnings(&self) -> bool {
         self.recipes.iter().any(ApplyReport::has_warnings)
     }
@@ -301,6 +311,7 @@ pub struct ReadingReport {
     pub header_row: RowNumber,
     pub rows_above_header: usize,
     pub empty_rows_left_out: usize,
+    pub rows_with_extra_fields_left_out: ExampleRows,
     pub columns_left_out: usize,
     pub rules: Vec<RuleReport>,
 }
@@ -329,6 +340,7 @@ impl ReadingReport {
             header_row: reading.header_row,
             rows_above_header: source.rows_above_header(),
             empty_rows_left_out: source.empty_rows_left_out(),
+            rows_with_extra_fields_left_out: source.rows_with_extra_fields_left_out().clone(),
             columns_left_out: source.left_out_columns(),
             rules,
         })

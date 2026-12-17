@@ -505,6 +505,11 @@ impl ReadingScreen {
             says.leave_out_unnamed_columns,
         )
         .on_hover_text(says.leave_out_hint);
+        ui.checkbox(
+            &mut self.settings.leave_out_rows_with_extra_fields,
+            says.leave_out_extra_fields,
+        )
+        .on_hover_text(says.leave_out_extra_fields_hint);
         self.settings != before
     }
 

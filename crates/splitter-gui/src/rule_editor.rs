@@ -10,7 +10,9 @@ use splitter_core::{
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
 
 /// What the rule does: text or a pattern to replace, written in the editor, or an operation
 /// that has nothing to fill in, whose columns alone can be changed.
@@ -91,20 +93,28 @@ impl RuleAction {
 }
 
 /// How many cells of each column the operation changes in all columns, counted on a thread of its
-/// own so that typing stays quick on a large file. The scope does not take part: excepting a
-/// column needs no new count.
+/// own so that typing stays quick on a large file. A count starts once typing pauses, and a newer
+/// count stops the older one. The scope does not take part: excepting a column needs no new count.
 struct ColumnCounts {
     op: Option<NormalizeOp>,
+    changed_at: Instant,
+    started: bool,
     counts: Option<BTreeMap<String, usize>>,
     arriving: Option<Receiver<BTreeMap<String, usize>>>,
+    wanted: Arc<AtomicBool>,
 }
 
 impl ColumnCounts {
+    const TYPING_PAUSE: Duration = Duration::from_millis(300);
+
     fn new() -> Self {
         Self {
             op: None,
+            changed_at: Instant::now(),
+            started: false,
             counts: None,
             arriving: None,
+            wanted: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -115,32 +125,51 @@ impl ColumnCounts {
             self.counts = Some(counts);
             self.arriving = None;
         }
-        if op == self.op {
-            return;
+        if op != self.op {
+            self.stop();
+            self.op = op;
+            self.changed_at = Instant::now();
+            self.started = false;
+            self.counts = None;
         }
-        self.op = op.clone();
-        self.counts = None;
+        if !self.started && self.changed_at.elapsed() >= Self::TYPING_PAUSE {
+            self.started = true;
+            self.start(preview);
+        }
+    }
+
+    /// Whether a count is waited for or running; the window looks again until it arrives.
+    fn is_pending(&self) -> bool {
+        self.op.is_some() && (!self.started || self.arriving.is_some())
+    }
+
+    fn stop(&mut self) {
+        self.wanted.store(false, Ordering::Relaxed);
         self.arriving = None;
-        let (Some(op), Some(preview)) = (op, preview.filter(|preview| preview.source().is_some()))
-        else {
+    }
+
+    fn start(&mut self, preview: Option<&Arc<ReadingPreview>>) {
+        let (Some(op), Some(preview)) = (
+            self.op.clone(),
+            preview.filter(|preview| preview.source().is_some()),
+        ) else {
             return;
         };
         let (sender, receiver) = channel();
         let preview = Arc::clone(preview);
+        let wanted = Arc::new(AtomicBool::new(true));
+        self.wanted = Arc::clone(&wanted);
         std::thread::spawn(move || {
             let rule = PreparationRule::for_all_columns(op);
-            if let Some(Ok(counts)) = preview
+            let still_wanted = || wanted.load(Ordering::Relaxed);
+            if let Some(Ok(Some(counts))) = preview
                 .source()
-                .map(|source| source.cells_changed_by(&rule))
+                .map(|source| source.cells_changed_while(&rule, still_wanted))
             {
                 let _ = sender.send(counts);
             }
         });
         self.arriving = Some(receiver);
-    }
-
-    fn is_counting(&self) -> bool {
-        self.arriving.is_some()
     }
 
     fn of(&self, column: &str) -> usize {
@@ -293,8 +322,8 @@ impl RuleEditor {
         preview: Option<&Arc<ReadingPreview>>,
     ) -> Option<EditorOutcome> {
         self.follow(columns, preview);
-        if self.counts.is_counting() {
-            context.request_repaint();
+        if self.counts.is_pending() {
+            context.request_repaint_after(ColumnCounts::TYPING_PAUSE);
         }
         let says = &texts().reading;
         Window::new(says.rule_title)
@@ -412,7 +441,7 @@ impl RuleEditor {
 
     fn counts_row(&mut self, ui: &mut Ui, says: &ReadingTexts, columns: &[String]) {
         ui.horizontal_wrapped(|ui| {
-            if self.counts.is_counting() {
+            if self.counts.is_pending() {
                 ui.spinner();
             }
             for (index, column) in columns.iter().enumerate() {

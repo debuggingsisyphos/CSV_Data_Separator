@@ -615,12 +615,7 @@ fn a_plan_report_lists_its_recipes_and_a_single_report_keeps_its_format() {
         column_recipe("Zubehör", "Laenge_m", r"(\d+)m"),
     ];
     let both = workspace.default_output(&recipes, &input);
-    assert!(
-        both.file_name()
-            .unwrap()
-            .to_string_lossy()
-            .starts_with("test_split_")
-    );
+    assert_eq!(both, directory.path().join("test_split.csv"));
     workspace
         .apply(&recipes, &input, &both, &options())
         .unwrap();
@@ -798,5 +793,27 @@ fn columns_that_take_different_text_raise_no_overlap_warning() {
             .warnings
             .iter()
             .any(|warning| matches!(warning, Warning::OverlappingClaims { .. }))
+    );
+}
+
+#[test]
+fn outside_a_project_the_output_takes_the_fingerprint_only_when_another_input_has_the_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = Workspace::locate(directory.path());
+    let recipes = [column_recipe("Bezeichnung", "RAM_GB", r"(\d+)GB")];
+    let first = source(TWO_COLUMNS);
+    let output = workspace.default_output(&recipes, &first);
+    workspace
+        .apply(&recipes, &first, &output, &options())
+        .unwrap();
+    assert_eq!(workspace.default_output(&recipes, &first), output);
+
+    let other = source(&TWO_COLUMNS.replace("16GB", "32GB"));
+    let other_output = workspace.default_output(&recipes, &other);
+    assert_ne!(other_output, output);
+    assert!(
+        other_output
+            .to_string_lossy()
+            .contains(other.fingerprint().short())
     );
 }

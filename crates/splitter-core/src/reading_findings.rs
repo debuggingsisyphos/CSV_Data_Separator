@@ -66,8 +66,8 @@ impl ReadingFinding {
         match self.kind {
             FindingKind::ExtraFields => Some(
                 "a value holds the delimiter without quotes around it, or the file mixes \
-                 delimiters; fix those lines at the source, opening the file in a text editor, \
-                 not in Excel",
+                 delimiters; splitter cannot tell which fields belong together, so fix those \
+                 lines at the source in a text editor, not in Excel, or leave them out",
             ),
             FindingKind::QuoteNotClosed => Some(
                 "a quote opens a value and never closes, so the following rows are read into \
@@ -76,6 +76,10 @@ impl ReadingFinding {
             FindingKind::RepeatedHeader => {
                 Some("a second table may start there; cut the file in two at the source")
             }
+            FindingKind::MixedEncodings => Some(
+                "the other lines are not UTF-8, so the file is read as windows-1252 and these \
+                 cells show Ã¼ instead of ü; save the file in one encoding at the source",
+            ),
             FindingKind::RuleForMissingColumn(_) => {
                 Some("rename the column in the rule, or remove the rule")
             }
@@ -100,6 +104,11 @@ impl fmt::Display for ReadingFinding {
                 formatter,
                 "{} converted twice (Ã¤ instead of ä)",
                 counted("cell looks", "cells look")
+            ),
+            FindingKind::MixedEncodings => write!(
+                formatter,
+                "{} UTF-8 in a file read as windows-1252: the file mixes encodings",
+                counted("cell is", "cells are")
             ),
             FindingKind::UnreadableCharacters => {
                 write!(
@@ -158,6 +167,8 @@ impl fmt::Display for ReadingFinding {
 pub enum FindingKind {
     /// The reading gives one column, while another delimiter splits most lines.
     OtherDelimiter(Delimiter),
+    /// Cells written in UTF-8 in a file read as windows-1252, because other lines are not UTF-8.
+    MixedEncodings,
     ConvertedTwice,
     UnreadableCharacters,
     QuoteNotClosed,
@@ -189,6 +200,7 @@ pub enum Remedy {
     HeaderRow(RowNumber),
     QuotesAsText,
     LeaveOutEmptyRows,
+    LeaveOutRowsWithExtraFields,
     Rule(NormalizeOp),
 }
 
@@ -204,6 +216,10 @@ impl Remedy {
             },
             Self::LeaveOutEmptyRows => ReadingSettings {
                 leave_out_empty_rows: true,
+                ..reading
+            },
+            Self::LeaveOutRowsWithExtraFields => ReadingSettings {
+                leave_out_rows_with_extra_fields: true,
                 ..reading
             },
             Self::Rule(op) => reading.with_rule(PreparationRule::for_all_columns(op.clone())),
@@ -231,6 +247,8 @@ impl fmt::Display for Remedy {
             }
             Self::QuotesAsText => formatter.write_str("read quotes as text (`--no-quotes`)"),
             Self::LeaveOutEmptyRows => formatter.write_str("leave out empty rows"),
+            Self::LeaveOutRowsWithExtraFields => formatter
+                .write_str("leave these rows out, counted and listed (`--leave-out-extra-fields`)"),
             Self::Rule(op) => write!(formatter, "{op} (`--prepare {}`)", op.flag_name()),
         }
     }
@@ -258,12 +276,18 @@ impl<'a> FindingSearch<'a> {
     fn look_at(&mut self, data_row: usize, record: &SourceRecord) {
         self.data_row = data_row;
         let line = record.line;
-        let read_as_utf8 = self.source.dialect().encoding == TextEncoding::Utf8;
+        let encoding = self.source.dialect().encoding;
+        let read_as_utf8 = encoding == TextEncoding::Utf8;
+        let read_as_windows_1252 = encoding == TextEncoding::Windows1252;
         for (column, cell) in self.source.headers().iter().zip(&record.fields) {
             let at = || format!("{} {line}, {column}", Self::LINE_LABEL);
-            let converted_twice = read_as_utf8 && TextEncoding::looks_converted_twice(cell);
+            let in_utf8 = TextEncoding::looks_converted_twice(cell);
+            let converted_twice = read_as_utf8 && in_utf8;
             if converted_twice {
                 self.note(FindingKind::ConvertedTwice, at());
+            }
+            if read_as_windows_1252 && in_utf8 {
+                self.note(FindingKind::MixedEncodings, at());
             }
             if cell.contains(char::REPLACEMENT_CHARACTER) {
                 self.note(FindingKind::UnreadableCharacters, at());
@@ -352,9 +376,15 @@ impl<'a> FindingSearch<'a> {
             FindingKind::ExtraSpaces => Some(Remedy::Rule(NormalizeOp::CollapseSpaces)),
             FindingKind::EmptyRowsKept => Some(Remedy::LeaveOutEmptyRows),
             FindingKind::QuoteNotClosed => Some(Remedy::QuotesAsText),
-            FindingKind::ExtraFields => source.proposed_header_row()?.map(Remedy::HeaderRow),
+            FindingKind::ExtraFields => Some(
+                source
+                    .proposed_header_row()?
+                    .map_or(Remedy::LeaveOutRowsWithExtraFields, Remedy::HeaderRow),
+            ),
             FindingKind::OtherDelimiter(delimiter) => Some(Remedy::Delimiter(*delimiter)),
-            FindingKind::RepeatedHeader | FindingKind::RuleForMissingColumn(_) => None,
+            FindingKind::MixedEncodings
+            | FindingKind::RepeatedHeader
+            | FindingKind::RuleForMissingColumn(_) => None,
         })
     }
 }

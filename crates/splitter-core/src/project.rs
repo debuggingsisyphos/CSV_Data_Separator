@@ -25,6 +25,12 @@ impl Locale {
         self.0.split(['-', '_']).next().unwrap_or_default()
     }
 
+    /// Excel in these languages opens a CSV file by double-click and reads UTF-8 without a byte
+    /// order mark as the old Windows encoding, so the output is written with one.
+    pub fn writes_byte_order_mark(&self) -> bool {
+        Self::SEMICOLON_LANGUAGES.contains(&self.language())
+    }
+
     pub fn preferred_delimiter(&self) -> u8 {
         if Self::SEMICOLON_LANGUAGES.contains(&self.language()) {
             b';'

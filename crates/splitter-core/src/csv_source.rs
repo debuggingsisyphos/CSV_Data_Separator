@@ -341,6 +341,7 @@ pub struct CsvSource {
     header: HeaderRow,
     preparation: Preparation,
     empty_rows_left_out: usize,
+    rows_with_extra_fields_left_out: ExampleRows,
 }
 
 /// The header row's names and where the columns read sit in the file. A column without a name
@@ -539,6 +540,7 @@ impl CsvSource {
             header: HeaderRow::default(),
             preparation: Preparation::default(),
             empty_rows_left_out: 0,
+            rows_with_extra_fields_left_out: ExampleRows::default(),
         }
     }
 
@@ -555,20 +557,41 @@ impl CsvSource {
         let (header, preparation) = read?;
         self.header = header;
         self.preparation = preparation;
-        if self.reading.leave_out_empty_rows {
-            self.empty_rows_left_out = self.count_empty_rows()?;
+        self.count_rows_left_out()
+    }
+
+    fn count_rows_left_out(&mut self) -> Result<()> {
+        if !self.reading.leave_out_empty_rows && !self.reading.leave_out_rows_with_extra_fields {
+            return Ok(());
         }
+        let mut empty = 0;
+        let mut with_extra_fields = ExampleRows::default();
+        for record in self.rows_below_header() {
+            let record = record?;
+            if self.reading.leave_out_empty_rows && is_empty_row(&record) {
+                empty += 1;
+            } else if self.leaves_out_for_extra_fields(&record) {
+                with_extra_fields.add(|| format!("line {}", self.line_of_record(&record)));
+            }
+        }
+        self.empty_rows_left_out = empty;
+        self.rows_with_extra_fields_left_out = with_extra_fields;
         Ok(())
     }
 
-    fn count_empty_rows(&self) -> Result<usize> {
-        let mut empty = 0;
-        for record in self.rows_below_header() {
-            if is_empty_row(&record?) {
-                empty += 1;
-            }
-        }
-        Ok(empty)
+    /// Whether the reading leaves this row out for holding more fields than the header.
+    fn leaves_out_for_extra_fields(&self, record: &csv::StringRecord) -> bool {
+        self.reading.leave_out_rows_with_extra_fields && record.len() > self.header.width
+    }
+
+    /// Whether the reading leaves this row below the header out: empty, or with extra fields.
+    pub(crate) fn leaves_out(&self, record: &csv::StringRecord) -> bool {
+        (self.reading.leave_out_empty_rows && is_empty_row(record))
+            || self.leaves_out_for_extra_fields(record)
+    }
+
+    fn line_of_record(&self, record: &csv::StringRecord) -> u64 {
+        record.position().map_or(0, |start| self.line_of(start))
     }
 
     /// A warning when the text looks like it went through the wrong encoding.
@@ -659,9 +682,23 @@ impl CsvSource {
 
     /// How many cells of each column the rule would change, added after the reading's rules.
     pub fn cells_changed_by(&self, rule: &PreparationRule) -> Result<BTreeMap<String, usize>> {
+        let counted = self.cells_changed_while(rule, || true)?;
+        Ok(counted.expect("a count that is always wanted finishes"))
+    }
+
+    /// How many cells per column the rule would change, counted only while the count is still
+    /// wanted: a count a newer one replaced stops at the next row and gives nothing.
+    pub fn cells_changed_while(
+        &self,
+        rule: &PreparationRule,
+        still_wanted: impl Fn() -> bool,
+    ) -> Result<Option<BTreeMap<String, usize>>> {
         let candidate = Preparation::for_columns(std::slice::from_ref(rule), self.headers())?;
         let mut counts = BTreeMap::new();
         for record in self.source_records() {
+            if !still_wanted() {
+                return Ok(None);
+            }
             for (column, cell) in record?.fields.into_iter().enumerate() {
                 let mut changed = false;
                 candidate.prepare(column, cell, |_| changed = true);
@@ -670,7 +707,7 @@ impl CsvSource {
                 }
             }
         }
-        Ok(counts)
+        Ok(Some(counts))
     }
 
     fn rows_below_header(&self) -> impl Iterator<Item = csv::Result<csv::StringRecord>> + '_ {
@@ -751,6 +788,11 @@ impl CsvSource {
         self.empty_rows_left_out
     }
 
+    /// The rows left out for holding more fields than the header, with the first of their lines.
+    pub fn rows_with_extra_fields_left_out(&self) -> &ExampleRows {
+        &self.rows_with_extra_fields_left_out
+    }
+
     /// How many columns without a name and without values were left out.
     pub fn left_out_columns(&self) -> usize {
         self.header.left_out()
@@ -784,14 +826,13 @@ impl CsvSource {
 
     /// The data records before the preparation rules changed their cells.
     pub fn records_as_read(&self) -> impl Iterator<Item = Result<SourceRecord>> + '_ {
-        let leave_out_empty = self.reading.leave_out_empty_rows;
         let data_rows = self
             .rows_below_header()
-            .filter(move |record| !(leave_out_empty && record.as_ref().is_ok_and(is_empty_row)));
+            .filter(move |record| !record.as_ref().is_ok_and(|record| self.leaves_out(record)));
         data_rows.map(move |record| {
             let record = record?;
             Ok(SourceRecord {
-                line: record.position().map_or(0, |start| self.line_of(start)),
+                line: self.line_of_record(&record),
                 width: RecordWidth::of(record.len(), self.header.width),
                 fields: self.header.fields(&record),
             })
@@ -816,6 +857,7 @@ impl CsvSource {
     pub fn changes_content(&self) -> bool {
         self.rows_above_header() > 0
             || self.empty_rows_left_out > 0
+            || self.rows_with_extra_fields_left_out.rows > 0
             || self.left_out_columns() > 0
             || self.dialect.encoding != TextEncoding::Utf8
             || !self.reading.prepare.is_empty()

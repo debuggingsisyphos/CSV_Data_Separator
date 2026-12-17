@@ -1433,7 +1433,7 @@ Settled in discussion:
 
 ## 21. Plan: the findings of the test pass
 
-Status: round A built. The findings, with their IDs, are in [TEST_REPORT.md](TEST_REPORT.md); this section records what the team decided to do about them, in four rounds, each one shippable.
+Status: rounds A and B built. The findings, with their IDs, are in [TEST_REPORT.md](TEST_REPORT.md); this section records what the team decided to do about them, in four rounds, each one shippable.
 
 ### Principles confirmed
 
@@ -1468,6 +1468,15 @@ Status: round A built. The findings, with their IDs, are in [TEST_REPORT.md](TES
 4. **Leaving rows out (T-13).** Rows with more fields than the header can be left out by a reading switch, offered as the finding's remedy; they are counted and their lines listed.
 5. **Apply off the UI thread (T-25)** with a running indicator.
 6. **Live counts (T-29)** wait until typing pauses and a newer count replaces an older one.
+
+**Built in round B.**
+
+- Outside a project, `Workspace::default_output` and `file_output` name the output after the recipe or the file, in the workspace's folder, which in the window is the input's folder (`OpenedCsv` makes a relative path absolute first). The short fingerprint is added only when a file of that name exists whose report (`PlanReport::input_of`) names another input. In a project the output folder keeps the fingerprint, as it holds outputs of many inputs.
+- `Workspace::apply_options` writes a byte order mark when the locale's Excel needs one (`Locale::writes_byte_order_mark`: the semicolon languages, so German and the default); the window's box starts from it and is labelled "Für Excel: Byte Order Mark (BOM) schreiben". The CLI keeps `--bom`.
+- `FindingKind::MixedEncodings`: in a file read as windows-1252, a cell whose text is UTF-8 bytes (it re-encodes to valid UTF-8) is named, with advice and no remedy, since neither encoding reads the whole file.
+- `ReadingSettings::leave_out_rows_with_extra_fields` leaves out rows with more fields than the header, counts them and keeps the first of their lines (`CsvSource::rows_with_extra_fields_left_out`, in the reading report and in `inspect`); the extra-fields finding offers it as its remedy unless a header row further down explains the rows. CLI: `--leave-out-extra-fields`. Joining the fields stays deferred: which ones belong together cannot be told.
+- The Apply page writes on a thread of its own (`RunningApply`, which reads the file again with the same reading) and shows a spinner meanwhile; the button waits for it.
+- The rule editor's counts (`ColumnCounts`) start once typing has paused for 300 ms, and a newer count stops the older one through `CsvSource::cells_changed_while`.
 
 ### Round C: tests
 

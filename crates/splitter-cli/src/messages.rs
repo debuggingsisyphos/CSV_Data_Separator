@@ -17,6 +17,8 @@ pub const HELP_ENCODING: &str = "Override the detected encoding: utf-8, windows-
 pub const HELP_HEADER_ROW: &str =
     "Read the column names from this row (counted from 1); the rows above it are left out";
 pub const HELP_NO_QUOTES: &str = "Read quotes as plain characters, for files whose values contain single \" (inches) and whose fields are not quoted";
+pub const HELP_LEAVE_OUT_EXTRA_FIELDS: &str = "Leave out the rows with more fields than the header, counted and listed, instead of cutting their extra fields off";
+pub const LABEL_EXTRA_FIELDS_LEFT_OUT: &str = "Left out for extra fields";
 pub const HELP_PREPARE: &str = "Prepare the cells with a ready-made rule for all columns: trim, collapse-spaces, non-breaking-spaces, invisible-characters or control-characters; repeat it for more rules";
 pub const ERROR: &str = "error";
 

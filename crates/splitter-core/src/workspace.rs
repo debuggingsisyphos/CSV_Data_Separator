@@ -14,6 +14,7 @@ use crate::split::CompiledRecipe;
 use crate::suggestion::PreparedStep;
 use std::path::{Path, PathBuf};
 
+#[derive(Debug, Clone)]
 pub struct Workspace {
     project: Option<Project>,
     directory: PathBuf,
@@ -451,16 +452,20 @@ impl Workspace {
         )
     }
 
+    /// How the window writes output: with a byte order mark where the locale's Excel needs one.
     pub fn apply_options(&self) -> ApplyOptions {
+        let config = self.config();
         ApplyOptions {
             status_column: false,
-            byte_order_mark: false,
-            drift_tolerance: self.config().apply.drift_tolerance,
+            byte_order_mark: config.locale.writes_byte_order_mark(),
+            drift_tolerance: config.apply.drift_tolerance,
         }
     }
 
-    /// The output file in the output folder: named after the recipe, or after the input file when
-    /// several recipes split it, plus the input's short fingerprint.
+    /// The output file: named after the recipe, or after the input file when several recipes
+    /// split it. A project's output folder holds the outputs of many inputs, so there the name
+    /// carries the input's short fingerprint; outside a project the output goes next to where
+    /// the work happens and gets the fingerprint only when another input's output has the name.
     pub fn default_output(&self, recipes: &[Recipe], source: &CsvSource) -> PathBuf {
         match recipes {
             [only] => self.output_named(&only.name, source),
@@ -477,12 +482,28 @@ impl Workspace {
     }
 
     fn output_named(&self, name: &str, source: &CsvSource) -> PathBuf {
-        let file_name = format!(
-            "{name}_{}.{}",
-            source.fingerprint().short(),
-            Self::CSV_EXTENSION
-        );
-        self.out_dir().join(file_name)
+        let csv_file = |stem: &str| format!("{stem}.{}", Self::CSV_EXTENSION);
+        let with_fingerprint = csv_file(&format!(
+            "{name}{}{}",
+            Self::NAME_SEPARATOR,
+            source.fingerprint().short()
+        ));
+        if self.project.is_some() {
+            return self.out_dir().join(with_fingerprint);
+        }
+        let plain = self.directory.join(csv_file(name));
+        if Self::holds_output_of_another_input(&plain, source) {
+            self.directory.join(with_fingerprint)
+        } else {
+            plain
+        }
+    }
+
+    /// An output file is another input's when it exists and its report does not name this input.
+    fn holds_output_of_another_input(output: &Path, source: &CsvSource) -> bool {
+        output.exists()
+            && PlanReport::input_of(&Self::report_path(output)).as_deref()
+                != Some(source.fingerprint().as_str())
     }
 
     pub fn report_path(output: &Path) -> PathBuf {

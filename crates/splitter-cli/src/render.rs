@@ -111,6 +111,13 @@ impl fmt::Display for InspectView<'_> {
                 formatter.writeln_labeled(messages::LABEL_LEFT_OUT, format!("{count} {noun}"))?;
             }
         }
+        let with_extra_fields = self.source.rows_with_extra_fields_left_out();
+        if with_extra_fields.rows > 0 {
+            formatter.writeln_labeled(
+                messages::LABEL_EXTRA_FIELDS_LEFT_OUT,
+                example_rows(with_extra_fields),
+            )?;
+        }
         let short_rows = &self.profile.ragged.missing_fields;
         if short_rows.rows > 0 {
             formatter.writeln_labeled(messages::LABEL_SHORT_ROWS, example_rows(short_rows))?;

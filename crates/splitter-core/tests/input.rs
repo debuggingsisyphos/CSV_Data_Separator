@@ -454,3 +454,49 @@ fn files_that_are_not_text_are_named_as_such() {
     ));
     assert!(CsvSource::from_bytes("text.csv", b"a;b\n1;2\n", SEMICOLON, &reading).is_ok());
 }
+
+#[test]
+fn rows_with_extra_fields_can_be_left_out_counted_and_listed() {
+    let text = comma_rows_with_extra_fields(6, 2);
+    let ragged = source(text.as_bytes(), SEMICOLON);
+    let finding = ReadingFinding::all_in(&ragged)
+        .unwrap()
+        .into_iter()
+        .find(|finding| finding.kind == FindingKind::ExtraFields)
+        .expect("the extra fields are found");
+    let remedy = finding.remedy.expect("leaving the rows out is offered");
+    let reading = remedy.applied_to(ReadingSettings::default());
+    assert!(reading.leave_out_rows_with_extra_fields);
+
+    let left_out = CsvSource::from_bytes("x.csv", text.as_bytes(), SEMICOLON, &reading).unwrap();
+    assert_eq!(left_out.records().count(), 4);
+    let listed = left_out.rows_with_extra_fields_left_out();
+    assert_eq!(listed.rows, 2);
+    assert_eq!(listed.examples, ["line 2", "line 3"]);
+    assert!(left_out.changes_content());
+    assert!(
+        ReadingFinding::all_in(&left_out)
+            .unwrap()
+            .iter()
+            .all(|finding| finding.kind != FindingKind::ExtraFields)
+    );
+}
+
+#[test]
+fn utf8_cells_in_a_file_read_as_windows_1252_are_named() {
+    let mut bytes = "Name;Ort\nMüller;Köln\n".as_bytes().to_vec();
+    bytes.extend(windows_1252("Schäfer;Hamm\n"));
+    let mixed = source(&bytes, SEMICOLON);
+    assert_eq!(mixed.dialect().encoding, TextEncoding::Windows1252);
+    let finding = ReadingFinding::all_in(&mixed)
+        .unwrap()
+        .into_iter()
+        .find(|finding| finding.kind == FindingKind::MixedEncodings)
+        .expect("the mix is named");
+    assert_eq!(finding.rows.rows, 2);
+    assert_eq!(finding.rows.examples[0], "line 2, Name");
+    assert!(
+        finding.remedy.is_none(),
+        "no reading repairs both encodings"
+    );
+}

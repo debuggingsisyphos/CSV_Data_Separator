@@ -19,6 +19,8 @@ pub struct ReadingTexts {
     pub leave_out_empty_rows: &'static str,
     pub leave_out_unnamed_columns: &'static str,
     pub leave_out_hint: &'static str,
+    pub leave_out_extra_fields: &'static str,
+    pub leave_out_extra_fields_hint: &'static str,
 
     pub preparation_title: &'static str,
     pub preparation_hint: &'static str,
@@ -79,6 +81,7 @@ pub struct ReadingTexts {
     pub read_quotes_as_text: &'static str,
     pub add_ready_made_rule: &'static str,
     pub converted_twice: Counted,
+    pub mixed_encodings: Counted,
     pub unreadable_characters: Counted,
     pub non_breaking_spaces_found: Counted,
     pub invisible_characters_found: Counted,
@@ -93,6 +96,7 @@ pub struct ReadingTexts {
     pub extra_fields_advice: &'static str,
     pub quote_not_closed_advice: &'static str,
     pub repeated_header_advice: &'static str,
+    pub mixed_encodings_advice: &'static str,
     pub missing_column_advice: &'static str,
     pub other_columns: &'static str,
     pub does_not_fit: &'static str,
@@ -215,6 +219,7 @@ impl ReadingTexts {
         let count = finding.rows.rows;
         let counted = match &finding.kind {
             FindingKind::ConvertedTwice => &self.converted_twice,
+            FindingKind::MixedEncodings => &self.mixed_encodings,
             FindingKind::UnreadableCharacters => &self.unreadable_characters,
             FindingKind::Hidden(HiddenCharacter::NonBreakingSpace) => {
                 &self.non_breaking_spaces_found
@@ -243,6 +248,7 @@ impl ReadingTexts {
             FindingKind::ExtraFields => Some(self.extra_fields_advice),
             FindingKind::QuoteNotClosed => Some(self.quote_not_closed_advice),
             FindingKind::RepeatedHeader => Some(self.repeated_header_advice),
+            FindingKind::MixedEncodings => Some(self.mixed_encodings_advice),
             FindingKind::RuleForMissingColumn(_) => Some(self.missing_column_advice),
             _ => None,
         }
@@ -257,6 +263,7 @@ impl ReadingTexts {
             Remedy::HeaderRow(row) => self.read_names_from.fill(&[row]),
             Remedy::QuotesAsText => self.read_quotes_as_text.to_string(),
             Remedy::LeaveOutEmptyRows => self.leave_out_empty_rows.to_string(),
+            Remedy::LeaveOutRowsWithExtraFields => self.leave_out_extra_fields.to_string(),
             Remedy::Rule(op) => format!("{}: {}", self.add_ready_made_rule, self.operation(op)),
         }
     }

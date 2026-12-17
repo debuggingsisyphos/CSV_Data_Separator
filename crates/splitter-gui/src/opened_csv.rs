@@ -160,8 +160,10 @@ impl OpenedCsv {
         Workspace::locate(&Self::directory_of(path))
     }
 
+    /// The folder the file is in, also for a path given relative to where the window started.
     fn directory_of(path: &Path) -> PathBuf {
-        match path.parent() {
+        let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        match absolute.parent() {
             Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
             _ => PathBuf::from("."),
         }
@@ -192,6 +194,10 @@ impl OpenedCsv {
             (
                 self.source.empty_rows_left_out(),
                 &texts().empty_rows_left_out,
+            ),
+            (
+                self.source.rows_with_extra_fields_left_out().rows,
+                &texts().rows_with_extra_fields_left_out,
             ),
             (self.source.left_out_columns(), &texts().left_out_columns),
             (

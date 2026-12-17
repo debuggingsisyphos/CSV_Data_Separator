@@ -8,6 +8,20 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
 
 ### Changes
 
+- **Output next to the file.** Outside a project the window writes the split file and the recipe
+  into the input's folder, named `<file>_split.csv` or after the recipe; the short fingerprint is
+  added only when that name already holds the output of another file. A project's `out/` folder is
+  unchanged.
+- **A byte order mark for Excel by default** in the window and in projects with a German (or other
+  semicolon) locale, so that Excel shows umlauts; the box reads **Für Excel: Byte Order Mark (BOM)
+  schreiben**. `splitter apply` keeps `--bom`.
+- A file that mixes UTF-8 and windows-1252 lines is named as such, with the cells that are UTF-8.
+- **Rows with more fields than the header can be left out**: a switch in step 1 and
+  `--leave-out-extra-fields`, offered on the finding. They are counted, and the report and `inspect`
+  list their lines.
+- The window writes the output on a thread of its own and shows that it is working.
+- The rule editor counts the changed cells once typing pauses, and stops a count a newer one
+  replaces.
 - **Delimiters are scored, not all-or-nothing.** A file with a few irregular rows is no longer read
   as one `;` column: each candidate is judged by how many rows agree on its number of fields and how
   many rows it splits, and it must split the header row. A delimiter that does not occur is never

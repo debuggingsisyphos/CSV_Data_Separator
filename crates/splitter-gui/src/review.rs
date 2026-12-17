@@ -221,7 +221,7 @@ impl ReviewScreen {
         Self {
             view: SessionView::of(&session, PreviewRows::Spread),
             todo: TodoList::new(&session),
-            apply: ApplyPage::new(&output),
+            apply: ApplyPage::new(&output, &opened.workspace),
             test: TestPage::new(opened.gold_file()),
             session,
             file,

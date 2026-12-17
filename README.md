@@ -196,10 +196,11 @@ list.
 - **Reading the file (step 1).** On the left: encoding and delimiter (detected unless chosen; a delimiter
   the file does not clearly use reads *assumed*), whether
   quotes mark fields, the header row (◂ ▸, or a click on a row number in the preview) and the switches that
-  leave out empty rows and empty columns without a name; below them the preparation rules, which can be
+  leave out empty rows, empty columns without a name and rows with more fields than the header (counted,
+  their lines listed); below them the preparation rules, which can be
   switched off (their undo), edited, moved and removed. **+ Rule** opens an editor (text or a regular
   expression, replaced by text or nothing, *Only whole cells*, all columns with exceptions or only some)
-  whose counts per column follow every keystroke while the preview marks what it would change;
+  whose counts per column follow the typing once it pauses while the preview marks what it would change;
   **+ Ready-made** adds a repair; **Characters…** lists every unusual character with its code point and
   where it occurs, with **Replace…**.
   - In the centre is the whole file as read, rows above the header and left out greyed, changed cells
@@ -320,6 +321,8 @@ list.
   category, the range of a number, several values, the missing value and an unless-pattern. The raw regex
   is under **Regex (advanced)**; a changed regex shows its statistics before you use it.
 - **Test** and **Apply** are tabs next to **Review** and do what `splitter test` and `splitter apply` do.
+  Outside a project the output and the recipe go next to the file (`<file>_split.csv`); the box
+  **For Excel: write a byte order mark (BOM)** is ticked for German settings, so that Excel shows umlauts.
 - **Write split file…** on the file's column list writes one file in which every column that is done is
   split with its recipe, like `splitter apply` with several `--recipe`. Columns still in progress are
   named and left as they are.
@@ -386,7 +389,8 @@ error[title_above_header]: rows 1–3 look like a title above the table; the hea
 ```
 `--header-row N` reads the column names from row N and leaves the rows above out; `--no-quotes` reads `"` as a
 plain character, for files whose values hold inches (`27"`) without quoting their fields. Empty rows are left
-out and counted. In a project, how a file is read is kept in `checks.toml` (`[files."<file>".reading]`, or
+out and counted; `--leave-out-extra-fields` leaves out rows with more fields than the header, counts them
+and lists their lines in the report. In a project, how a file is read is kept in `checks.toml` (`[files."<file>".reading]`, or
 `[folders."<folder>".reading]` for all files of a folder): the window keeps it when you confirm the reading
 in step 1, and every command reads the file that way; flags given on the command line win for that run.
 
