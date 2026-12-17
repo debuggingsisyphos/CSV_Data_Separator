@@ -8,7 +8,7 @@ use crate::proposal::{AnalyzedSample, PatternStats, Proposal, ProposalEngine};
 use crate::recipe::Recipe;
 use crate::rule::RuleDefinition;
 use crate::step::{OnMultiple, Origin, Provenance, Step, StepKind, ValueRange};
-use crate::suggestion::{PreparedChange, PreparedProposals, PreparedStep};
+use crate::suggestion::{PreparedProposals, PreparedStep};
 use crate::text::Tokenizer;
 use crate::working_sample::{
     AppliedRecipe, Preview, PreviewRows, ResidualHint, ResidualSummary, WorkingSample,
@@ -123,7 +123,7 @@ impl ReviewSession {
     pub fn start(
         sample: &ColumnSample,
         input: SessionInput,
-        mut recipe: Recipe,
+        recipe: Recipe,
         config: &ProjectConfig,
         base_dir: &Path,
         mut log: DecisionLog,
@@ -136,12 +136,6 @@ impl ReviewSession {
                 sample.column(),
                 recipe.input.column
             )));
-        }
-        if prepared
-            .iter()
-            .any(|step| step.change == PreparedChange::CleanSpaces)
-        {
-            recipe.input.clean_spaces = true;
         }
         let mut engine =
             ProposalEngine::standard(config.proposals.clone(), &recipe.input.column, base_dir);

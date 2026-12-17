@@ -491,11 +491,7 @@ fn a_file_passes_layer_1_only_with_a_confirmed_reading_that_fits_it() {
     for column in first_source.headers() {
         checklist.set_verdict("januar.csv", column, Some(ColumnVerdict::keep()));
     }
-    let accepted = AcceptedFile {
-        sha256: first_source.fingerprint().clone(),
-        rows: 3,
-        output: None,
-    };
+    let accepted = AcceptedFile::of(&first_source, 3, None).unwrap();
     checklist.accept("januar.csv", accepted);
     workspace.save_checklist(&checklist).unwrap();
     let (other, other_source) = write("april.csv", "Kunde;Ort\nMeier;Kiel\n");

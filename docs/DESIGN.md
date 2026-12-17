@@ -1184,7 +1184,7 @@ Back is in the bar and in the rail on purpose. The bar is the sequence (back, on
 
 ## 20. Plan: reading and preparing the file (layer 1)
 
-Status: phases 1 to 3 built (see "Built in phase 1" to "Built in phase 3" below); phases 4 and 5 planned.
+Status: phases 1 to 4 built (see "Built in phase 1" to "Built in phase 4" below); phase 5 planned.
 
 ### The idea
 
@@ -1389,6 +1389,16 @@ The output is the file as read and prepared: header row and data rows, without t
 - The rail's step 1 opens the page again for the open file; back leads to the columns as they were, and so does confirming an unchanged reading.
 - Added while building: the finding "more fields than the header" offers **Read the column names from row N** when the first row reads as a header but a fuller row further down looks like one (a title without delimiters, which phase 1's proposal did not catch). The interface font has no arrows, so the monospace font is its last fallback.
 - Checked in Xvfb at 1,360 × 900 in English and German (ready-made rules from the findings, a whole-cell `n/a` rule with the live count and *Only this column*, F3, step 1 from the rail and back; a folder whose first file reads from row 3, the second passing straight to its columns, the third stopping at its header; the dialog after a rule on an accepted file) and at 960 × 640 in German with the character list.
+
+**Built in phase 4.**
+
+- Recipes: `InputSettings::remember_reading` (in `Workspace::start_review`) writes `[input.reading]`, the reading's settings without its rules where they differ from the default, and `prepared_with`, the operations of the rules that covered the column (an inline list, for information). `InputSettings::missing_preparation` names those the current reading leaves out for the column; the apply report then carries `Warning::MissingPreparation`, which counts as a reason to look again, so a take-over sends the column back with it and `splitter apply` and `check` print it. `Workspace::reading_for_recipes`: in a project the project's reading, outside one the reading the first recipe remembers; `apply --recipe` reads that way and its flags still win. Recipes without the new fields are written as before.
+- Layer 2: the extra-spaces suggestion is answered by **Clean up with a rule** (`Suggestion::preparation_rule`, `collapse_spaces` for the column) instead of a Change toggle, and no longer makes a prepared step; `PreparedChange::CleanSpaces` went. Under the suggestions, a chosen recipe whose `prepared_with` the reading lacks shows the rules with **Add for this column**.
+- `FileChecks::prepare_further` reads the file again with the added rules and keeps the reading with `Workspace::confirm_reading` (outside a project for the session). Only the columns whose values changed are profiled again; the others keep their profile and verdict. A changed split column stays with its recipe, in progress; a changed kept column is marked to look again, as the plan's rule for changes after decisions says. A rule added for a later file of a folder is kept for that file, since the folder already has a confirmed reading; the next file notices it through the recipe.
+- Layer 3: **Prepare this column…** opens the rule editor for the reviewed column (`RuleEditor::for_column`, `ColumnPreparation`), with live counts from a `ReadingPreview` read when it opens. Adding reads the file again and restarts the review with the recipe as it stands: the accepted steps and the declined-for-good stay; what was only skipped, and the undo history, start anew. The file's next layer-2 view uses the new reading.
+- New characters: `AcceptedFile::of` records the file's unusual characters (`characters`), and `Workspace::new_characters` names those of a file that no accepted file of its folder had (none while no accepted file of the folder recorded them). The window looks for them on a thread when a file opens in a project and shows "n characters not seen in this folder before · Look at reading" in layer 2's header, the characters on hover; the link opens step 1.
+- The CLI's `profile` proposes the preparation rule for extra spaces.
+- Checked in Xvfb at 1,360 × 900, in English and German: the rule from layer 2 (the column then looked fine), a replace rule from layer 3 with its live count and the review restarted on the prepared values with its accepted step, the recipe's `prepared_with`, and in the folder's next file the take-over naming the missing rules, **Add for this column** keeping the column with its recipe, the new-character note and its link.
 
 ### Decisions
 

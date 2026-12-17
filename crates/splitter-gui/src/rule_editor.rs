@@ -1,4 +1,5 @@
 use crate::language::{ReadingTexts, columns_listed, is_unseen, texts, visible};
+use crate::opened_csv::OpenedCsv;
 use crate::widgets::{VALUE_SEPARATOR, primary_button};
 use eframe::egui::{
     Align2, CollapsingHeader, Context, Grid, RichText, ScrollArea, TextEdit, Ui, Vec2, Window,
@@ -158,6 +159,33 @@ impl ColumnCounts {
     }
 }
 
+/// The rule editor opened from a later step for one column, with the file as read, so that it
+/// counts what the rule would change in every column.
+pub struct ColumnPreparation {
+    editor: RuleEditor,
+    preview: Option<Arc<ReadingPreview>>,
+    columns: Vec<String>,
+}
+
+impl ColumnPreparation {
+    pub fn open(opened: &OpenedCsv, column: &str) -> Self {
+        let preferred = opened.workspace.config().locale.preferred_delimiter();
+        let preview = ReadingPreview::read(&opened.path, preferred, opened.source.reading())
+            .ok()
+            .map(Arc::new);
+        Self {
+            editor: RuleEditor::for_column(column),
+            preview,
+            columns: opened.source.headers().to_vec(),
+        }
+    }
+
+    pub fn show(&mut self, context: &Context) -> Option<EditorOutcome> {
+        self.editor
+            .show(context, &self.columns, self.preview.as_ref())
+    }
+}
+
 /// What the person did in the rule editor.
 pub enum EditorOutcome {
     Cancelled,
@@ -198,6 +226,15 @@ impl RuleEditor {
         Self::with(
             RuleAction::replacing(character.to_string()),
             ColumnScope::all(),
+            None,
+        )
+    }
+
+    /// The editor for a rule that changes only this column, as opened from a later step.
+    pub fn for_column(column: &str) -> Self {
+        Self::with(
+            RuleAction::replacing(String::new()),
+            ColumnScope::Columns(vec![column.to_string()]),
             None,
         )
     }

@@ -1,8 +1,10 @@
+use crate::csv_source::CsvSource;
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
 use crate::reading::ReadingSettings;
+use crate::reading_findings::CharacterInventory;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub const CHECKLIST_FORMAT_VERSION: u32 = 1;
@@ -53,9 +55,27 @@ pub struct AcceptedFile {
     pub rows: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    /// The unusual characters of its cells, so that a later file of the folder can tell which
+    /// characters it brings anew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub characters: Option<BTreeSet<char>>,
 }
 
 impl AcceptedFile {
+    /// The file as accepted now, with the output written for it.
+    pub fn of(source: &CsvSource, rows: usize, output: Option<String>) -> Result<Self> {
+        let characters = CharacterInventory::of(source)?
+            .unusual
+            .into_keys()
+            .collect();
+        Ok(Self {
+            sha256: source.fingerprint().clone(),
+            rows,
+            output,
+            characters: Some(characters),
+        })
+    }
+
     pub fn rows_written(&self) -> usize {
         if self.output.is_some() { self.rows } else { 0 }
     }
@@ -261,6 +281,19 @@ impl Checklist {
             .any(|checked| checked.accepted.is_some())
     }
 
+    /// The unusual characters of the accepted files in the file's folder, the file itself left
+    /// out; `None` while none of them knows its characters.
+    pub fn characters_beside(&self, file: &str) -> Option<BTreeSet<char>> {
+        let folder = Self::folder_of(file);
+        let known: Vec<&BTreeSet<char>> = self
+            .files
+            .iter()
+            .filter(|(other, _)| other.as_str() != file && Self::folder_of(other) == folder)
+            .filter_map(|(_, checked)| checked.accepted.as_ref()?.characters.as_ref())
+            .collect();
+        (!known.is_empty()).then(|| known.into_iter().flatten().copied().collect())
+    }
+
     /// The last accepted file, in name order, with exactly these columns: its verdicts can be
     /// taken over by a file of the same shape.
     pub fn accepted_with_columns(&self, headers: &[String]) -> Option<(&str, &FileChecklist)> {
@@ -345,6 +378,7 @@ mod tests {
             FILE,
             AcceptedFile {
                 sha256: ContentHash::of(b"x"),
+                characters: None,
                 rows: 1,
                 output: None,
             },

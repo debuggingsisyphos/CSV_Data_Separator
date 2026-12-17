@@ -1,6 +1,7 @@
 use crate::csv_source::{CsvSource, TextEncoding};
 use crate::error;
 use crate::identity::{ContentHash, ContentHasher};
+use crate::normalize::NormalizeOp;
 use crate::preparation::PreparationRule;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -67,6 +68,22 @@ impl ReadingSettings {
     pub fn with_rule(mut self, rule: PreparationRule) -> Self {
         self.prepare.push(rule);
         self
+    }
+
+    /// The operations of the rules that change this column, in their order.
+    pub fn ops_for<'a>(&'a self, column: &'a str) -> impl Iterator<Item = &'a NormalizeOp> {
+        self.prepare
+            .iter()
+            .filter(move |rule| rule.scope.applies_to(column))
+            .map(|rule| &rule.op)
+    }
+
+    /// The settings without their preparation rules.
+    pub fn without_rules(&self) -> Self {
+        Self {
+            prepare: Vec::new(),
+            ..self.clone()
+        }
     }
 }
 

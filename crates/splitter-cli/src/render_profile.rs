@@ -231,12 +231,15 @@ impl ProfileReport<'_> {
             "      e.g. {}",
             suggestion.examples.join(VALUE_SEPARATOR)
         )?;
+        let proposed = match suggestion.preparation_rule(self.profile.column()) {
+            Some(rule) => format!("the preparation rule \"{}\" in the reading", rule.op),
+            None => answer_text(suggestion.rule, suggestion.answer).to_string(),
+        };
         writeln!(
             formatter,
-            "      rule: {} · see {} · proposed: {}",
+            "      rule: {} · see {} · proposed: {proposed}",
             suggestion.rule.name(),
             view_name(suggestion.rule.view()),
-            answer_text(suggestion.rule, suggestion.answer)
         )
     }
 }
@@ -322,7 +325,7 @@ fn answer_text(rule: Rule, answer: Answer) -> &'static str {
         (Rule::PackedParts, Answer::Change) => "split in the review",
         (Rule::SameAsOtherColumn, Answer::Change) => "remove from the text",
         (Rule::SpellingVariants, Answer::Change) => "unify the spelling",
-        (Rule::ExtraWhitespace, Answer::Change) => "clean up spaces",
         (Rule::BracketedTail, Answer::Change) => "own column",
+        (Rule::ExtraWhitespace, Answer::Change) => "collapse the spaces",
     }
 }

@@ -6,7 +6,7 @@ use crate::error::{Result, SplitterError};
 use crate::evaluation::{EvaluationReport, GoldStandard};
 use crate::project::{Project, ProjectConfig};
 use crate::reading::{ColumnFingerprints, ReadingChange, ReadingSettings};
-use crate::reading_findings::ReadingFinding;
+use crate::reading_findings::{CharacterInventory, ReadingFinding};
 use crate::recipe::Recipe;
 use crate::replacing_file::ReplacingFile;
 use crate::session::{ReviewSession, SessionInput};
@@ -255,6 +255,18 @@ impl Workspace {
         Ok(self.checklist()?.reading_for(&self.project_path(path)))
     }
 
+    /// How a file is read for these recipes: as the project keeps it, or outside a project as
+    /// the first recipe that remembers a reading read its file.
+    pub fn reading_for_recipes(&self, path: &Path, recipes: &[Recipe]) -> Result<ReadingSettings> {
+        if self.project.is_some() {
+            return self.reading_of(path);
+        }
+        let remembered = recipes
+            .iter()
+            .find_map(|recipe| recipe.input.reading.clone());
+        Ok(remembered.unwrap_or_default())
+    }
+
     pub fn open_csv(&self, path: &Path, reading: &ReadingSettings) -> Result<CsvSource> {
         let preferred = self.config().locale.preferred_delimiter();
         CsvSource::open(path, preferred, reading)
@@ -300,6 +312,21 @@ impl Workspace {
             return Ok(Some(ReadingDoubt::OtherColumns));
         }
         Ok(None)
+    }
+
+    /// The unusual characters of the file that the accepted files of its folder did not have;
+    /// none where no accepted file of the folder knows its characters.
+    pub fn new_characters(&self, path: &Path, source: &CsvSource) -> Result<Vec<char>> {
+        if self.project.is_none() {
+            return Ok(Vec::new());
+        }
+        let Some(seen) = self
+            .checklist()?
+            .characters_beside(&self.project_path(path))
+        else {
+            return Ok(Vec::new());
+        };
+        Ok(CharacterInventory::of(source)?.unusual_besides(&seen))
     }
 
     /// The decided columns a new reading would send back to be checked again, changing nothing.
@@ -379,12 +406,14 @@ impl Workspace {
         }
     }
 
+    /// Starts the review of a recipe's column; the recipe remembers how the file was read.
     pub fn start_review(
         &self,
         source: &CsvSource,
-        recipe: Recipe,
+        mut recipe: Recipe,
         prepared: &[PreparedStep],
     ) -> Result<ReviewSession> {
+        recipe.input.remember_reading(source.reading());
         let values = source.column_values(&recipe.input.column)?;
         let rows = values.len();
         let wanted_rows: Vec<usize> = prepared

@@ -8,7 +8,7 @@ use splitter_core::{
     SessionInput, Suggestion, Suggestions, TextEncoding,
 };
 use splitter_core::{Candidate, ContentHash, CsvDialect, ProposalKind, RuleDefinition};
-use splitter_core::{CsvSource, FileColumns, ReadingSettings};
+use splitter_core::{CsvSource, FileColumns, NormalizeOp, PreparationRule, ReadingSettings};
 use std::path::Path;
 use support::generated::{Generated, ROWS, Seeded};
 
@@ -138,10 +138,23 @@ fn spelling_variants_become_confirmed_spellings() {
 }
 
 #[test]
-fn extra_whitespace_is_cleaned() {
-    let suggestion = found(Rule::ExtraWhitespace, Generated::mixed_text(11));
+fn extra_whitespace_is_cleaned_by_a_preparation_rule_for_the_column() {
+    let mut suggestion = found(Rule::ExtraWhitespace, Generated::mixed_text(11));
     assert_eq!(suggestion.rows, Generated::DOUBLE_SPACE_ROWS);
-    assert_eq!(change(&suggestion), PreparedChange::CleanSpaces);
+    assert_eq!(
+        suggestion.preparation_rule(COLUMN),
+        Some(PreparationRule::for_column(
+            NormalizeOp::CollapseSpaces,
+            COLUMN
+        ))
+    );
+    suggestion.answer = Answer::Change;
+    assert!(
+        suggestion
+            .prepared_step(COLUMN, &ColumnSuffixes::default())
+            .is_none(),
+        "the reading cleans the cells, no step of the recipe"
+    );
 }
 
 #[test]
@@ -290,26 +303,6 @@ fn prepared_steps_come_first_in_the_review() {
         .expect("the first proposal comes from the column check");
     assert_eq!(first.candidate.proposer, step.rule.name());
     assert!(first.stats.matched_rows > 0);
-}
-
-#[test]
-fn cleaning_spaces_is_set_on_the_recipe_and_the_sample() {
-    let values = Generated::mixed_text(11);
-    let prepared = [PreparedStep {
-        rule: Rule::ExtraWhitespace,
-        display: String::new(),
-        change: PreparedChange::CleanSpaces,
-        rows: Generated::DOUBLE_SPACE_ROWS.to_vec(),
-    }];
-    let session = review(&values, &prepared);
-    assert!(session.recipe().input.clean_spaces);
-    assert!(
-        session
-            .sample()
-            .cells()
-            .iter()
-            .all(|cell| !cell.contains("  "))
-    );
 }
 
 #[test]

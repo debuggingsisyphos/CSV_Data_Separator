@@ -225,7 +225,11 @@ list.
     shapes, zero amounts, recurring parts, same as another column, spelling variants, extra spaces,
     brackets at the end, placeholders), and has an answer that is already set and can be switched, such as
     *Leave* / *Move to column "‹name› Note"*. The rules count structure and notation only and know
-    nothing about what a column means; at most six are shown, the weaker ones are counted.
+    nothing about what a column means; at most six are shown, the weaker ones are counted. Extra spaces
+    are answered by **Clean up with a rule**, which adds a rule for the column to the reading of step 1.
+    A recipe made on cells prepared by rules this file's reading lacks names them, with **Add for this
+    column**. In a folder, the header names characters the accepted files did not have, with **Look at
+    reading**.
   - When no answer changes the column, the bar offers **Leave as is, next column** (Enter or K), with
     **Expect these shapes in the next files too** ticked below the suggestions (see *Working through a
     folder*); **Split anyway…** beside it opens the review without changes. When an answer changes the
@@ -304,6 +308,9 @@ list.
   **Never propose…** (hard decline, asks first). Outside a text field the keys are the same as in the
   terminal: A accept, I ignore, S skip, D not now, X never, U undo (also Ctrl+Z). After each decision a
   short message offers **Undo**.
+- **Prepare this column…** at the top right opens the rule editor of step 1 for the column, with the cells
+  it would change counted as you type. Adding the rule reads the file again; the review goes on with the
+  prepared values, and the steps accepted so far stay.
 - Changes chosen in the column check arrive first, marked *from the column check* and named by the text
   they take. Where the check chose to remove text (a copy of another column, placeholders, zero amounts),
   **Ignore as noise** is the highlighted button and comes first.
@@ -341,7 +348,11 @@ proposal** lists the corrections; untick one that is no typo (it goes to `not_ty
 are kept as `aliases`. Recipes made before keep `typos` off, so their output does not change.
 
 `clean_spaces = true` in `[input]` turns runs of spaces into one and trims each cell before the steps see
-it; the column check's *Clean up spaces* answer sets it. Recipes without it read cells as they are.
+it; recipes that have it keep working. New recipes leave this to the reading: the column check's
+**Clean up with a rule** adds a `collapse_spaces` rule for the column, which also cleans it in the output.
+A recipe records how its file was read (`[input.reading]`, used by `apply --recipe` outside a project) and
+the rules that prepared its column (`prepared_with`, for information). Applied where the reading lacks one
+of them, the report warns, and the window offers to add them for the column.
 
 Files are written next to their place and moved there only when complete: a crash or a failed run keeps
 the previous recipe, checklist or split file and leaves no half-written file.

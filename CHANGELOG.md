@@ -53,6 +53,14 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
   rail goes back to the page, and a dialog names the decided columns a new reading would undo.
 - A title row without delimiters no longer hides behind "more fields than the header": the finding
   offers to read the column names from the row further down.
+- **Preparation from the other steps.** Extra spaces in a column are cleaned with **Clean up with a
+  rule**, a `collapse_spaces` rule for the column in the reading, so the column is clean in the output
+  too, kept or split. **Prepare this column…** in the review adds a rule for the column and goes on with
+  the prepared values; accepted steps stay. A recipe records how its file was read (`[input.reading]`)
+  and the rules that prepared its column (`prepared_with`); used where the reading lacks one of them,
+  it warns and the window offers **Add for this column**. Outside a project, `splitter apply --recipe`
+  reads files as the recipe remembers. A later file of a folder names the characters the folder's
+  accepted files did not have, with a link to step 1.
 - The decision log gains `reading_confirmed` (schema 5) with the cells each rule changed and the
   columns to check again. Reports (version 3) gain `reading` with the rules and their counts, and
   count their rows without a recipe.

@@ -25,6 +25,13 @@ impl PreparationRule {
         }
     }
 
+    pub fn for_column(op: NormalizeOp, column: &str) -> Self {
+        Self {
+            op,
+            scope: ColumnScope::Columns(vec![column.to_string()]),
+        }
+    }
+
     /// A map in a preparation rule brings its table along and keeps values it does not know.
     fn check(self) -> std::result::Result<Self, String> {
         if let NormalizeOp::Map(lookup) = &self.op {

@@ -1,4 +1,5 @@
 use crate::csv_source::TextEncoding;
+use crate::normalize::NormalizeOp;
 use crate::split::FieldStatus;
 use serde::{Serialize, Serializer};
 use std::fmt;
@@ -41,6 +42,11 @@ pub enum Warning {
         second_column: String,
         rows: usize,
         examples: Vec<String>,
+    },
+    /// The recipe was made on cells prepared in ways this reading leaves out.
+    MissingPreparation {
+        column: String,
+        rules: Vec<NormalizeOp>,
     },
     /// A column kept with "expect these shapes" shows other shapes in more than a few rows.
     UnexpectedShapes {
@@ -103,6 +109,14 @@ impl fmt::Display for Warning {
                 "{first_column} and {second_column} take the same text in {rows} rows ({})",
                 examples.join(", ")
             ),
+            Self::MissingPreparation { column, rules } => {
+                let rules: Vec<String> = rules.iter().map(ToString::to_string).collect();
+                write!(
+                    formatter,
+                    "{column}: the recipe was made on cells prepared with \"{}\", which this reading leaves out",
+                    rules.join("\", \"")
+                )
+            }
             Self::UnexpectedShapes {
                 column,
                 shapes,

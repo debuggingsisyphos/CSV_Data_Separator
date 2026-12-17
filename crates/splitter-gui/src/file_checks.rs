@@ -1,12 +1,13 @@
 use crate::column_inspection::{BackgroundChecks, ColumnInspection};
 use crate::language::texts;
-use crate::opened_csv::{OpenedCsv, RecipeCheck, RecipeStatus};
+use crate::opened_csv::{OpenedCsv, RecipeCheck, RecipeStatus, SessionReadings};
 use crate::widgets::VALUE_SEPARATOR;
 use anyhow::Context as _;
 use splitter_core::{
-    AcceptedFile, Checklist, ColumnCheck, ColumnProgress, ColumnToReview, ColumnVerdict,
-    DecisionLog, FileColumns, FilePlan, InputSettings, PreparedStep, RaggedRows, Recipe,
-    RecipeShelf, ReviewSession, SessionInput,
+    AcceptedFile, Checklist, ColumnCheck, ColumnFingerprints, ColumnProgress, ColumnToReview,
+    ColumnVerdict, DecisionLog, FileColumns, FilePlan, InputSettings, NormalizeOp, PreparationRule,
+    PreparedStep, RaggedRows, ReadingChange, ReadingSettings, Recipe, RecipeShelf, ReviewSession,
+    SessionInput,
 };
 use std::path::{Path, PathBuf};
 
@@ -160,11 +161,18 @@ impl FileChecks {
     const NEXT_STATES: [ColumnState; 2] = [ColumnState::ToCheck, ColumnState::InProgress];
 
     pub fn new(opened: OpenedCsv) -> anyhow::Result<Self> {
+        let names = opened.source.headers().to_vec();
+        Self::checking(opened, names)
+    }
+
+    /// The file's columns, with these profiled on a thread of their own.
+    fn checking(opened: OpenedCsv, to_profile: Vec<String>) -> anyhow::Result<Self> {
         let workspace = &opened.workspace;
         let checklist = workspace.checklist()?;
         let file_key = workspace.project_path(&opened.path);
-        let names: Vec<String> = opened.source.headers().to_vec();
-        let columns = names
+        let columns = opened
+            .source
+            .headers()
             .iter()
             .map(|name| FileColumn {
                 name: name.clone(),
@@ -176,7 +184,7 @@ impl FileChecks {
             .collect();
         let file_columns = FileColumns::read(&opened.source)?;
         let ragged = file_columns.ragged_rows().clone();
-        let checks = BackgroundChecks::start(file_columns, names);
+        let checks = BackgroundChecks::start(file_columns, to_profile);
         Ok(Self {
             ragged,
             shelf: workspace.recipe_shelf(),
@@ -192,6 +200,94 @@ impl FileChecks {
             recipe: 0,
             opened,
         })
+    }
+
+    /// Reads the file again with these rules added to its reading, which is kept as the file's
+    /// (or its folder's, for the folder's first reading). Columns whose values stay as they were
+    /// keep their verdicts and profiles; the others are profiled again and to be looked at again:
+    /// a split column stays with its recipe, in progress. Returns what changed.
+    pub fn prepare_further(&mut self, rules: &[PreparationRule]) -> anyhow::Result<ReadingChange> {
+        let path = self.opened.path.clone();
+        let reading = rules.iter().cloned().fold(
+            self.opened.source.reading().clone(),
+            ReadingSettings::with_rule,
+        );
+        let workspace = &self.opened.workspace;
+        let source = workspace.open_csv(&path, &reading)?;
+        let change = ReadingChange::between(
+            &ColumnFingerprints::of(&self.opened.source)?,
+            &ColumnFingerprints::of(&source)?,
+        );
+        match workspace.project() {
+            Some(_) => {
+                workspace.confirm_reading(&path, &source)?;
+            }
+            None => SessionReadings::keep(&path, reading),
+        }
+        let is_changed = |name: &str| change.touched().any(|touched| touched == name);
+        let to_profile = self
+            .columns
+            .iter()
+            .filter(|column| column.is_being_read() || is_changed(&column.name))
+            .map(|column| column.name.clone())
+            .collect();
+        let mut opened = OpenedCsv::of_source(OpenedCsv::workspace_of(&path), &path, source)?;
+        opened.reading_change = change.clone();
+        let mut checks = Self::checking(opened, to_profile)?;
+        let without_project = checks.opened.workspace.project().is_none();
+        let mut resumed = Vec::new();
+        for column in &mut checks.columns {
+            let Some(before) = self
+                .columns
+                .iter_mut()
+                .find(|known| known.name == column.name)
+            else {
+                continue;
+            };
+            if is_changed(&column.name) {
+                match before.verdict.take() {
+                    Some(ColumnVerdict::Split { recipe, .. }) => {
+                        resumed.push((column.name.clone(), recipe));
+                    }
+                    Some(ColumnVerdict::Keep { .. }) => column.sent_back = true,
+                    None => {}
+                }
+                continue;
+            }
+            column.inspection = before.inspection.take();
+            column.sent_back = before.sent_back;
+            if without_project {
+                column.verdict = before.verdict.clone();
+            }
+        }
+        checks.key_column = self.key_column.take();
+        checks.selected = self.selected.take();
+        checks.chosen_by_hand = self.chosen_by_hand;
+        checks.recipes = std::mem::take(&mut self.recipes);
+        checks.recipe = self.recipe;
+        for (column, recipe) in resumed {
+            checks.decide(
+                &column,
+                Some(ColumnVerdict::Split {
+                    recipe,
+                    done: false,
+                }),
+            )?;
+        }
+        *self = checks;
+        Ok(change)
+    }
+
+    /// What prepared the cells when the chosen recipe was saved that the reading now leaves out.
+    pub fn missing_preparation(&self) -> Vec<NormalizeOp> {
+        self.recipe()
+            .and_then(RecipeCheck::existing)
+            .map(|recipe| {
+                recipe
+                    .input
+                    .missing_preparation(self.opened.source.reading())
+            })
+            .unwrap_or_default()
     }
 
     pub fn columns(&self) -> &[FileColumn] {
@@ -607,11 +703,7 @@ impl FileChecks {
         };
         let output_name = output.as_deref().map(|path| workspace.project_path(path));
         let rows = self.opened.profile.rows;
-        let accepted = AcceptedFile {
-            sha256: source.fingerprint().clone(),
-            rows,
-            output: output_name.clone(),
-        };
+        let accepted = AcceptedFile::of(source, rows, output_name.clone())?;
         self.checklist.accept(&self.file_key, accepted);
         workspace.save_checklist(&self.checklist)?;
         let input = SessionInput::describe(source, rows);

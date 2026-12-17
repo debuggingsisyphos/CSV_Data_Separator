@@ -1,5 +1,7 @@
 use crate::csv_source::{CsvSource, RaggedRows};
 use crate::error::Result;
+use crate::normalize::NormalizeOp;
+use crate::preparation::PreparationRule;
 use crate::profile::{
     AmountFilter, CharacterIssue, ColumnProfile, FrequentValues, PartKind, ProfileView, RowFilter,
     is_filled,
@@ -78,7 +80,7 @@ impl Rule {
     /// The answer the rule sets before the analyst decides.
     fn proposed_answer(self) -> Answer {
         match self {
-            Self::ZeroAmounts | Self::BracketedTail => Answer::Leave,
+            Self::ZeroAmounts | Self::BracketedTail | Self::ExtraWhitespace => Answer::Leave,
             _ => Answer::Change,
         }
     }
@@ -373,12 +375,25 @@ impl Suggestion {
         self.answer == self.rule.proposed_answer()
     }
 
+    /// The preparation rule that settles the finding for the column, where the reading is the
+    /// place to change its cells: they are then clean in the output too, kept or split.
+    pub fn preparation_rule(&self, column: &str) -> Option<PreparationRule> {
+        match self.finding {
+            Finding::ExtraWhitespace => Some(PreparationRule::for_column(
+                NormalizeOp::CollapseSpaces,
+                column,
+            )),
+            _ => None,
+        }
+    }
+
     /// What a Change answer becomes in the review of the column's values.
     pub fn prepared_step(&self, column: &str, suffixes: &ColumnSuffixes) -> Option<PreparedStep> {
         if self.answer == Answer::Leave {
             return None;
         }
         let change = match &self.finding {
+            Finding::ExtraWhitespace => return None,
             Finding::RareShapes { shapes, .. } => PreparedChange::Extract {
                 pattern: Self::whole_value(shapes.iter().map(Shape::value_pattern)),
                 column: format!("{column} {}", suffixes.note),
@@ -391,7 +406,6 @@ impl Suggestion {
                 pattern: pattern.clone(),
             },
             Finding::SpellingVariants { aliases } => PreparedChange::Unify(aliases.clone()),
-            Finding::ExtraWhitespace => PreparedChange::CleanSpaces,
             Finding::BracketedTail => PreparedChange::Extract {
                 pattern: Self::BRACKETED_TAIL_PATTERN.to_string(),
                 column: format!("{column} {}", suffixes.bracketed),
@@ -499,7 +513,6 @@ pub enum PreparedChange {
     Ignore { pattern: String },
     PreferParts(PartKind),
     Unify(BTreeMap<String, String>),
-    CleanSpaces,
 }
 
 /// Every rule's suggestion for a column, strongest first.

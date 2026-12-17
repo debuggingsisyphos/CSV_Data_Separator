@@ -66,14 +66,21 @@ impl ReadingArgs {
             })
     }
 
-    fn reading_of(&self, workspace: &Workspace, path: &Path) -> anyhow::Result<ReadingSettings> {
-        Ok(self.applied_to(workspace.reading_of(path)?))
+    fn open_csv(&self, workspace: &Workspace, path: &Path) -> anyhow::Result<CsvSource> {
+        self.open_csv_for(workspace, path, &[])
     }
 
-    fn open_csv(&self, workspace: &Workspace, path: &Path) -> anyhow::Result<CsvSource> {
-        let source = self
-            .reading_of(workspace, path)
-            .and_then(|reading| Ok(workspace.open_csv(path, &reading)?))
+    /// Opens the file as the project keeps it, or outside a project as the recipes remember.
+    fn open_csv_for(
+        &self,
+        workspace: &Workspace,
+        path: &Path,
+        recipes: &[Recipe],
+    ) -> anyhow::Result<CsvSource> {
+        let source = workspace
+            .reading_for_recipes(path, recipes)
+            .map(|kept| self.applied_to(kept))
+            .and_then(|reading| workspace.open_csv(path, &reading))
             .with_context(|| format!("{} {}", messages::READING, path.display()))?;
         if let Some(problem) = source.encoding_problem() {
             eprint!("{}", ProblemReport::from(problem));
@@ -350,7 +357,7 @@ impl ApplyCommand {
             .iter()
             .map(|path| Recipe::load(path))
             .collect::<Result<Vec<Recipe>, _>>()?;
-        let source = reading.open_csv(&workspace, &self.csv)?;
+        let source = reading.open_csv_for(&workspace, &self.csv, &recipes)?;
         let out_path = self
             .out
             .clone()

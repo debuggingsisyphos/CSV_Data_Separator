@@ -1,6 +1,8 @@
 use crate::csv_source::{CsvDialect, TextEncoding};
 use crate::error::{Result, SplitterError};
 use crate::identity::{ProposalId, RecipeId, StepId, now_timestamp};
+use crate::normalize::NormalizeOp;
+use crate::reading::ReadingSettings;
 use crate::rule::RuleDefinition;
 use crate::split::CompiledRecipe;
 use crate::step::{ProposalKind, Step};
@@ -44,6 +46,14 @@ pub struct InputSettings {
     /// Runs of spaces become one space and the ends are trimmed before splitting.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub clean_spaces: bool,
+    /// How the file was read when the recipe was saved, where that differs from the default;
+    /// outside a project `apply` reads files this way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading: Option<ReadingSettings>,
+    /// What the reading's preparation rules did to the column's cells when the recipe was
+    /// saved. For information: the rules run from the reading, not from here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prepared_with: Vec<NormalizeOp>,
 }
 
 fn has_header_by_default() -> bool {
@@ -59,7 +69,26 @@ impl InputSettings {
             encoding: dialect.encoding,
             has_header: true,
             clean_spaces: false,
+            reading: None,
+            prepared_with: Vec::new(),
         }
+    }
+
+    /// Remembers how the file was read and what prepared the column's cells.
+    pub fn remember_reading(&mut self, reading: &ReadingSettings) {
+        let settings = reading.without_rules();
+        self.reading = (settings != ReadingSettings::default()).then_some(settings);
+        self.prepared_with = reading.ops_for(&self.column).cloned().collect();
+    }
+
+    /// What prepared the column's cells when the recipe was saved and this reading leaves out.
+    pub fn missing_preparation(&self, reading: &ReadingSettings) -> Vec<NormalizeOp> {
+        let applied: Vec<&NormalizeOp> = reading.ops_for(&self.column).collect();
+        self.prepared_with
+            .iter()
+            .filter(|op| !applied.contains(op))
+            .cloned()
+            .collect()
     }
 
     /// The cell as the steps see it.
@@ -319,11 +348,22 @@ struct CompactLayout;
 impl CompactLayout {
     const INLINE_KEYS: [&'static str; 4] = ["aliases", "range", "origin", "stats"];
     const LIST_KEY: &'static str = "normalize";
+    const INPUT_KEY: &'static str = "input";
+    const PREPARED_WITH_KEY: &'static str = "prepared_with";
     const LIST_INDENT: &'static str = "\n    ";
     const KEY_SUFFIX: &'static str = " ";
 
     fn apply(plain: &str) -> String {
         let mut document: DocumentMut = plain.parse().expect("serialized recipes are valid TOML");
+        if let Some(input) = document
+            .get_mut(Self::INPUT_KEY)
+            .and_then(Item::as_table_mut)
+        {
+            if let Some(prepared_with) = input.get_mut(Self::PREPARED_WITH_KEY) {
+                Self::inline_list(prepared_with);
+                Self::space_before_equals(input);
+            }
+        }
         if let Some(steps) = document.get_mut("steps").and_then(Item::as_table_mut) {
             for (_, step) in steps.iter_mut() {
                 if let Some(step) = step.as_table_mut() {

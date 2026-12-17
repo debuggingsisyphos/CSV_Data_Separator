@@ -29,6 +29,7 @@ fn accepted(text: &str, output: Option<&str>) -> AcceptedFile {
         sha256: ContentHash::of(text.as_bytes()),
         rows: ROWS,
         output: output.map(str::to_string),
+        characters: None,
     }
 }
 

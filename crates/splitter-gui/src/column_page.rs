@@ -8,7 +8,7 @@ use eframe::egui::{
     Align, Button, Frame, Key, Label, Layout, Modifiers, RichText, ScrollArea, TextFormat,
     TextStyle, Ui, scroll_area::ScrollBarVisibility,
 };
-use splitter_core::{Answer, CharacterIssue, RowFilter, Span, Suggestion};
+use splitter_core::{Answer, CharacterIssue, PreparationRule, RowFilter, Span, Suggestion};
 
 /// A column being judged: its values on the left, a view of its profile on the right, the
 /// suggestions and what follows from them below.
@@ -206,11 +206,12 @@ impl ColumnPage<'_> {
         }
     }
 
-    pub fn suggestions(&mut self, ui: &mut Ui) {
+    /// The suggestions with their answers; returns the preparation rule one of them asked for.
+    pub fn suggestions(&mut self, ui: &mut Ui) -> Option<PreparationRule> {
         let says = Self::says();
         let suggestions = self.inspection.suggestions();
         if suggestions.is_empty() {
-            return;
+            return None;
         }
         ui.horizontal(|ui| {
             let title = format!("{} ({})", says.suggestions_title, suggestions.all().len());
@@ -222,17 +223,32 @@ impl ColumnPage<'_> {
         let hidden = suggestions.hidden();
         let mut answered = None;
         let mut opened = None;
+        let mut prepared = None;
         for (index, suggestion) in shown.iter().enumerate() {
             Frame::group(ui.style()).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let mut answer = suggestion.answer;
-                        let change = says.change(suggestion.rule, &column);
-                        ui.selectable_value(&mut answer, Answer::Change, change);
-                        ui.selectable_value(&mut answer, Answer::Leave, says.leave);
-                        if answer != suggestion.answer {
-                            answered = Some((index, answer));
+                        match suggestion.preparation_rule(&column) {
+                            Some(rule) => {
+                                let reading = &texts().reading;
+                                let clicked = ui
+                                    .button(reading.clean_with_rule)
+                                    .on_hover_text(reading.clean_with_rule_hint)
+                                    .clicked();
+                                if clicked {
+                                    prepared = Some(rule);
+                                }
+                            }
+                            None => {
+                                let mut answer = suggestion.answer;
+                                let change = says.change(suggestion.rule, &column);
+                                ui.selectable_value(&mut answer, Answer::Change, change);
+                                ui.selectable_value(&mut answer, Answer::Leave, says.leave);
+                                if answer != suggestion.answer {
+                                    answered = Some((index, answer));
+                                }
+                            }
                         }
                         ui.with_layout(Layout::top_down(Align::Min), |ui| {
                             if self.evidence(ui, suggestion) {
@@ -252,6 +268,7 @@ impl ColumnPage<'_> {
         if let Some(index) = opened {
             self.inspection.show_suggestion(index);
         }
+        prepared
     }
 
     /// What a suggestion found and its examples; returns whether its view was asked for.

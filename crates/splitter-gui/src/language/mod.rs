@@ -7,7 +7,8 @@ pub use column_check::{ColumnCheckTexts, Layer, Template};
 pub use reading::{ReadingTexts, columns_listed, is_unseen, visible};
 
 use splitter_core::{
-    FieldStatus, Fix, Location, OnMultiple, Problem, ProblemKind, ProposalKind, StepKind, Warning,
+    FieldStatus, Fix, Location, NormalizeOp, OnMultiple, Problem, ProblemKind, ProposalKind,
+    StepKind, Warning,
 };
 use std::str::FromStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -426,6 +427,7 @@ pub struct Texts {
     pub warning_extra_fields: Template,
     pub warning_overlapping_claims: Template,
     pub warning_unexpected_shapes: Template,
+    pub warning_missing_preparation: Template,
     pub shared_claim: Template,
     pub shared_claim_hint: &'static str,
     pub check_every_column_first: &'static str,
@@ -600,7 +602,14 @@ impl ProblemTexts {
 
 impl Texts {
     pub const ONE_PLACE: usize = 1;
+    const RULE_SEPARATOR: &'static str = "; ";
     const PERCENT: f64 = 100.0;
+
+    /// Preparation rules as a list; each is worded as in the rule list of step 1.
+    pub fn rules_listed(&self, rules: &[NormalizeOp]) -> String {
+        let named: Vec<String> = rules.iter().map(|op| self.reading.operation(op)).collect();
+        named.join(Self::RULE_SEPARATOR)
+    }
 
     pub fn percent(&self, share: f64) -> String {
         format!("{} %", self.decimal(share * Self::PERCENT, Self::ONE_PLACE))
@@ -655,6 +664,9 @@ impl Texts {
                 &self.number(*rows),
                 &examples.join(", "),
             ]),
+            Warning::MissingPreparation { column, rules } => self
+                .warning_missing_preparation
+                .fill(&[column, &self.rules_listed(rules)]),
             Warning::UnexpectedShapes {
                 column,
                 shapes,

@@ -372,6 +372,15 @@ impl CharacterInventory {
         listed
     }
 
+    /// The unusual characters that are not among those seen elsewhere.
+    pub fn unusual_besides(&self, seen: &BTreeSet<char>) -> Vec<char> {
+        self.unusual
+            .keys()
+            .filter(|character| !seen.contains(character))
+            .copied()
+            .collect()
+    }
+
     /// How a character is named in lists, such as `U+00A0`.
     pub fn code_point(character: char) -> String {
         format!("U+{:04X}", u32::from(character))

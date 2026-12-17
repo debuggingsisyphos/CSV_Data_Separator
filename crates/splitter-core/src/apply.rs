@@ -525,6 +525,13 @@ impl ApplyStatistics {
                 file_encoding: file.encoding,
             });
         }
+        let missing = recipe.input.missing_preparation(source.reading());
+        if !missing.is_empty() {
+            warnings.push(Warning::MissingPreparation {
+                column: recipe.input.column.clone(),
+                rules: missing,
+            });
+        }
         ApplyReport {
             report_version: REPORT_VERSION,
             recipe: recipe.name.clone(),

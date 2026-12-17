@@ -3,7 +3,7 @@ use crate::column_page::ColumnPage;
 use crate::file_checks::{ColumnState, FileChecks, FileColumn, FileStage};
 use crate::file_dialog::FileChoice;
 use crate::graphics::{Mark, ShareBar};
-use crate::language::{Layer, texts};
+use crate::language::{Layer, texts, visible};
 use crate::notices::{Offer, Remedy, StatusLine};
 use crate::opened_csv::{OpenedCsv, RecipeStatus};
 use crate::pages::FileOutputPage;
@@ -13,7 +13,9 @@ use eframe::egui::{
     Button, CentralPanel, CollapsingHeader, ComboBox, Grid, KeyboardShortcut, Modifiers, Panel,
     RichText, ScrollArea, Ui,
 };
-use splitter_core::{CsvFolder, Fix, RaggedRows, ReadingSettings, TextEncoding};
+use splitter_core::{
+    CsvFolder, Fix, NormalizeOp, PreparationRule, RaggedRows, ReadingSettings, TextEncoding,
+};
 use std::path::Path;
 use std::time::Duration;
 
@@ -30,6 +32,7 @@ enum Action {
     ShowColumns,
     Accept,
     NextFile,
+    Prepare(Vec<PreparationRule>),
 }
 
 /// One file's columns as a to-do list: each is judged from its profile and the suggestions, then
@@ -162,7 +165,7 @@ impl FileScreen {
     /// Shows the file, as part of a folder when one is given.
     pub fn show(&mut self, ui: &mut Ui, folder: Option<&CsvFolder>) -> Option<Transition> {
         let in_folder = folder.is_some();
-        if self.checks.receive_checks() {
+        if self.checks.receive_checks() || self.checks.opened.new_characters.is_looking() {
             ui.ctx().request_repaint_after(Self::READING_REPAINT);
         }
         let mut transition = Panel::top("file_header")
@@ -376,9 +379,35 @@ impl FileScreen {
                 self.output = Some(page);
             }),
             Action::ShowColumns => Ok(()),
+            Action::Prepare(rules) => {
+                let decided = self.decided_columns();
+                self.checks.prepare_further(&rules).map(|change| {
+                    let mut said = Self::rules_added(&rules);
+                    let undone: Vec<String> = change.among(&decided).touched().cloned().collect();
+                    if !undone.is_empty() {
+                        let columns = undone.join(VALUE_SEPARATOR);
+                        let again = texts().columns_to_check_again.fill(&[&columns]);
+                        said = format!("{said}{VALUE_SEPARATOR}{again}");
+                    }
+                    self.status.info(said);
+                })
+            }
         };
         self.status.report(outcome);
         None
+    }
+
+    /// What a status line says about rules added from a later step.
+    pub fn rules_added(rules: &[PreparationRule]) -> String {
+        let says = texts();
+        let ops: Vec<NormalizeOp> = rules.iter().map(|rule| rule.op.clone()).collect();
+        let scope = rules
+            .first()
+            .map(|rule| says.reading.scope(&rule.scope))
+            .unwrap_or_default();
+        says.reading
+            .rule_added
+            .fill(&[&scope, &says.rules_listed(&ops)])
     }
 
     fn header(&mut self, ui: &mut Ui, folder: Option<&CsvFolder>) -> Option<Transition> {
@@ -396,6 +425,9 @@ impl FileScreen {
                 ui.weak(Self::BREADCRUMB_SEPARATOR);
             }
             created = self.identity(ui);
+            if self.new_characters_note(ui) {
+                transition = Some(Transition::RevisitReading);
+            }
         });
         if let Some(created) = created
             && self.status.report(created).is_some()
@@ -411,6 +443,31 @@ impl FileScreen {
                 .map(|screen| Transition::OpenFile(Box::new(screen)));
         }
         transition
+    }
+
+    /// The characters the folder's accepted files did not have, with a way to the reading;
+    /// returns whether that way was taken.
+    fn new_characters_note(&mut self, ui: &mut Ui) -> bool {
+        let found = self.checks.opened.new_characters.found();
+        if found.is_empty() {
+            return false;
+        }
+        let says = &texts().reading;
+        let listed: Vec<String> = found
+            .iter()
+            .map(|&character| visible(&character.to_string()))
+            .collect();
+        ui.separator();
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            says.new_characters.of(found.len()),
+        )
+        .on_hover_text(format!(
+            "{}: {}",
+            says.new_characters_hint,
+            listed.join(" ")
+        ));
+        ui.link(says.look_at_reading).clicked()
     }
 
     /// The file's name, how it was read and its project; returns a project created here.
@@ -648,13 +705,16 @@ impl FileScreen {
                     .checks
                     .selected_inspection_mut()
                     .filter(|inspection| !inspection.suggestions().is_empty());
+                let mut prepared = None;
                 if let Some(inspection) = with_suggestions {
-                    ScrollArea::vertical()
+                    prepared = ScrollArea::vertical()
                         .id_salt("suggestions")
                         .max_height(most)
-                        .show(ui, |ui| ColumnPage { inspection }.suggestions(ui));
+                        .show(ui, |ui| ColumnPage { inspection }.suggestions(ui))
+                        .inner;
                     ui.separator();
                 }
+                let missing = self.missing_rules_offer(ui, name);
                 match self.checks.selected_inspection_mut() {
                     Some(inspection) => ColumnPage::follow_up(ui, inspection),
                     None => {
@@ -665,11 +725,43 @@ impl FileScreen {
                     .id_salt("recipe_settings")
                     .default_open(false)
                     .show(ui, |ui| self.recipe_rows(ui));
-                None
+                prepared
+                    .map(|rule| vec![rule])
+                    .or(missing)
+                    .map(Action::Prepare)
             }
         };
         ui.add_space(Self::SECTION_SPACING / 2.0);
         action
+    }
+
+    /// The rules the chosen recipe was made with that the reading leaves out for the column,
+    /// with the offer to add them; returns them when the offer is taken.
+    fn missing_rules_offer(&self, ui: &mut Ui, column: &str) -> Option<Vec<PreparationRule>> {
+        let missing = self.checks.missing_preparation();
+        if missing.is_empty() {
+            return None;
+        }
+        let says = &texts().reading;
+        let added = ui
+            .horizontal_wrapped(|ui| {
+                let listed = texts().rules_listed(&missing);
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    says.missing_rules.fill(&[&listed]),
+                );
+                ui.button(says.add_missing_rules)
+                    .on_hover_text(says.add_missing_rules_hint)
+                    .clicked()
+            })
+            .inner;
+        ui.separator();
+        added.then(|| {
+            missing
+                .into_iter()
+                .map(|op| PreparationRule::for_column(op, column))
+                .collect()
+        })
     }
 
     /// Every column is settled: what accepting does, or where the accepted file's output went.

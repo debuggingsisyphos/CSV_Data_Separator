@@ -129,6 +129,18 @@ pub struct ReadingTexts {
     pub letters: Template,
     pub only_plain_characters: &'static str,
     pub columns_counted: Counted,
+
+    pub clean_with_rule: &'static str,
+    pub clean_with_rule_hint: &'static str,
+    pub prepare_column: &'static str,
+    pub prepare_column_hint: &'static str,
+    pub rule_added: Template,
+    pub missing_rules: Template,
+    pub add_missing_rules: &'static str,
+    pub add_missing_rules_hint: &'static str,
+    pub new_characters: Counted,
+    pub new_characters_hint: &'static str,
+    pub look_at_reading: &'static str,
 }
 
 impl ReadingTexts {

@@ -7,6 +7,8 @@ use splitter_core::{
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, channel};
+use std::thread;
 
 /// The readings confirmed in layer 1 for files outside a project, for as long as the window is
 /// open: a project keeps them in its checklist instead.
@@ -33,6 +35,56 @@ impl SessionReadings {
     }
 }
 
+/// The characters of a file that the accepted files of its folder did not have, looked for on
+/// a thread of its own, since it reads the whole file.
+pub struct NewCharacters {
+    arriving: Option<Receiver<Vec<char>>>,
+    found: Vec<char>,
+}
+
+impl NewCharacters {
+    fn look_for(path: &Path, reading: &ReadingSettings) -> Self {
+        let (sender, arriving) = channel();
+        let (path, reading) = (path.to_path_buf(), reading.clone());
+        thread::spawn(move || {
+            let workspace = OpenedCsv::workspace_of(&path);
+            let found = workspace
+                .open_csv(&path, &reading)
+                .and_then(|source| workspace.new_characters(&path, &source))
+                .unwrap_or_default();
+            sender.send(found).ok();
+        });
+        Self {
+            arriving: Some(arriving),
+            found: Vec::new(),
+        }
+    }
+
+    fn none() -> Self {
+        Self {
+            arriving: None,
+            found: Vec::new(),
+        }
+    }
+
+    /// The new characters found so far: none until the look is done.
+    pub fn found(&mut self) -> &[char] {
+        if let Some(found) = self
+            .arriving
+            .as_ref()
+            .and_then(|arriving| arriving.try_recv().ok())
+        {
+            self.found = found;
+            self.arriving = None;
+        }
+        &self.found
+    }
+
+    pub fn is_looking(&self) -> bool {
+        self.arriving.is_some()
+    }
+}
+
 pub struct OpenedCsv {
     pub path: PathBuf,
     pub workspace: Workspace,
@@ -40,6 +92,7 @@ pub struct OpenedCsv {
     pub profile: SourceProfile,
     /// The columns whose decisions a new reading undid, when the file was opened read anew.
     pub reading_change: ReadingChange,
+    pub new_characters: NewCharacters,
 }
 
 impl OpenedCsv {
@@ -89,12 +142,17 @@ impl OpenedCsv {
     /// The file already read with the reading it is to be checked with.
     pub fn of_source(workspace: Workspace, path: &Path, source: CsvSource) -> anyhow::Result<Self> {
         let profile = source.profile()?;
+        let new_characters = match workspace.project() {
+            Some(_) => NewCharacters::look_for(path, source.reading()),
+            None => NewCharacters::none(),
+        };
         Ok(Self {
             path: path.to_path_buf(),
             workspace,
             source,
             profile,
             reading_change: ReadingChange::default(),
+            new_characters,
         })
     }
 

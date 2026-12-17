@@ -2,10 +2,12 @@ use crate::app::Transition;
 use crate::decision_bar::DecisionBar;
 use crate::file_checks::FileChecks;
 use crate::file_dialog::FileChoice;
+use crate::file_screen::FileScreen;
 use crate::language::{Layer, texts};
 use crate::notices::{InlineError, Offer, Remedy, StatusLine, Toast};
 use crate::pages::{ApplyPage, ManualRuleDialog, TestPage};
 use crate::proposal_view::{ProposalEditor, ProposalSummary};
+use crate::rule_editor::{ColumnPreparation, EditorOutcome};
 use crate::todo_list::TodoList;
 use crate::tutorial::{Moment, Tutorial};
 use crate::widgets::{
@@ -195,6 +197,7 @@ pub struct ReviewScreen {
     todo: TodoList,
     decision_bar: DecisionBar,
     manual_rule: Option<ManualRuleDialog>,
+    preparing: Option<ColumnPreparation>,
     apply: ApplyPage,
     test: TestPage,
     toast: Option<Toast>,
@@ -227,6 +230,7 @@ impl ReviewScreen {
             preview_rows: PreviewRows::Spread,
             decision_bar,
             manual_rule: None,
+            preparing: None,
             toast: None,
             status: StatusLine::default(),
             tutorial: None,
@@ -263,6 +267,7 @@ impl ReviewScreen {
                 });
             }
         }
+        self.preparation(ui.ctx());
         command = command.or(self.dialogs(ui.ctx()));
         command = command.or(self.toast(ui.ctx()));
         command = command.or(self.shortcut(ui));
@@ -333,7 +338,36 @@ impl ReviewScreen {
     }
 
     fn has_dialog_open(&self) -> bool {
-        self.manual_rule.is_some() || self.decision_bar.is_confirming()
+        self.manual_rule.is_some() || self.preparing.is_some() || self.decision_bar.is_confirming()
+    }
+
+    /// The rule editor for the column; a rule added reads the file again and restarts the
+    /// review on the prepared values with the recipe as it stands.
+    fn preparation(&mut self, context: &Context) {
+        let Some(outcome) = self
+            .preparing
+            .as_mut()
+            .and_then(|preparing| preparing.show(context))
+        else {
+            return;
+        };
+        self.preparing = None;
+        let EditorOutcome::Done(rule, _) = outcome else {
+            return;
+        };
+        let rules = [rule];
+        let restarted = self.file.prepare_further(&rules).and_then(|_| {
+            let opened = &self.file.opened;
+            let recipe = self.session.recipe().clone();
+            Ok(opened.workspace.start_review(&opened.source, recipe, &[])?)
+        });
+        if let Some(session) = self.status.report(restarted) {
+            self.decision_bar.follow(&session);
+            self.view = SessionView::of(&session, self.preview_rows);
+            self.todo = TodoList::new(&session);
+            self.session = session;
+            self.status.info(FileScreen::rules_added(&rules));
+        }
     }
 
     fn practice_strip(&mut self, ui: &mut Ui) {
@@ -483,6 +517,16 @@ impl ReviewScreen {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let says = &texts().reading;
+                if self.tutorial.is_none()
+                    && ui
+                        .button(says.prepare_column)
+                        .on_hover_text(says.prepare_column_hint)
+                        .clicked()
+                {
+                    let column = &self.session.recipe().input.column;
+                    self.preparing = Some(ColumnPreparation::open(&self.file.opened, column));
+                }
                 if self.tab == Tab::Review
                     && ui
                         .button(texts().manual_rule)
