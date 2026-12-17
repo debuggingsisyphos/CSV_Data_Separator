@@ -43,6 +43,10 @@ Ein Wort abwählen, das kein Tippfehler ist; die ausgewählten bleiben im Rezept
         one: "Zeile",
         many: "Zeilen",
     },
+    left_out_columns: Counted {
+        one: "leere Spalte ohne Namen ausgelassen",
+        many: "leere Spalten ohne Namen ausgelassen",
+    },
     project: "Projekt",
     no_project_hint: "Das Rezept wird als einzelne Datei neben der CSV gespeichert, und es wird kein Entscheidungsprotokoll geschrieben. \
 Ein Projekt hält Rezepte, Goldstandard-Dateien, Entscheidungsprotokolle und Ausgaben zusammen.",
@@ -415,6 +419,7 @@ Ihre Dateien werden nicht angefasst",
         file_syntax: "Die Datei hat einen Syntaxfehler",
         no_header: "Die Datei hat keine Kopfzeile",
         duplicate_header: "Ein Spaltenname kommt mehrfach vor",
+        unnamed_columns: "Mehrere Spalten mit Werten haben keinen Namen",
         unknown_column: "Die Datei hat diese Spalte nicht",
         invalid_regex: "Der reguläre Ausdruck ist ungültig",
         invalid_recipe: "Das Rezept ist ungültig",

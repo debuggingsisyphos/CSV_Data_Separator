@@ -24,6 +24,8 @@ pub enum SplitterError {
     MissingHeader,
     #[error("the header name '{0}' occurs more than once")]
     DuplicateHeader(String),
+    #[error("columns {} have no name but hold values", list_numbers(.0))]
+    UnnamedColumns(Vec<usize>),
     #[error("column '{0}' not found in the input")]
     MissingColumn(String),
     #[error("invalid regex '{pattern}': {reason}")]
@@ -97,6 +99,13 @@ impl SplitterError {
                 "a column name occurs more than once",
             )
             .at(Location::Column(name.clone())),
+            Self::UnnamedColumns(numbers) => Problem::new(
+                ProblemKind::UnnamedColumns,
+                format!(
+                    "columns {} have no name but hold values",
+                    list_numbers(numbers)
+                ),
+            ),
             Self::MissingColumn(column) => Problem::new(
                 ProblemKind::UnknownColumn,
                 format!("the file has no column '{column}'"),
@@ -155,6 +164,15 @@ impl SplitterError {
                 position: None,
             })
             .because(source)
+    }
+}
+
+/// `2, 3 and 5`.
+fn list_numbers(numbers: &[usize]) -> String {
+    let texts: Vec<String> = numbers.iter().map(usize::to_string).collect();
+    match texts.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => texts.concat(),
     }
 }
 

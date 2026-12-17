@@ -93,6 +93,15 @@ impl fmt::Display for InspectView<'_> {
         formatter.writeln_labeled(messages::LABEL_ENCODING, dialect.encoding.label())?;
         formatter.writeln_labeled(messages::LABEL_DELIMITER, dialect.delimiter_label())?;
         formatter.writeln_labeled(messages::LABEL_ROWS, self.profile.rows)?;
+        let left_out = self.source.left_out_columns();
+        if left_out > 0 {
+            let noun = if left_out == 1 {
+                messages::EMPTY_UNNAMED_COLUMN
+            } else {
+                messages::EMPTY_UNNAMED_COLUMNS
+            };
+            formatter.writeln_labeled(messages::LABEL_LEFT_OUT, format!("{left_out} {noun}"))?;
+        }
         write!(formatter, "{}", RaggedLines(&self.profile.ragged))?;
         writeln!(formatter, "{}", style(messages::LABEL_COLUMNS).bold())?;
         let name_width = widest(

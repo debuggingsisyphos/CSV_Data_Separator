@@ -184,7 +184,69 @@ pub struct CsvSource {
     text: String,
     dialect: CsvDialect,
     fingerprint: ContentHash,
-    headers: Vec<String>,
+    header: HeaderRow,
+}
+
+/// The first row's names and where the columns read sit in the file. A column without a name
+/// that is empty in every row is left out: spreadsheets leave such columns behind when cells
+/// beyond the data were once touched.
+#[derive(Debug, Clone, Default)]
+struct HeaderRow {
+    names: Vec<String>,
+    positions: Vec<usize>,
+    width: usize,
+}
+
+impl HeaderRow {
+    fn read(source: &CsvSource) -> Result<Self> {
+        let names: Vec<String> = source
+            .reader()
+            .headers()?
+            .iter()
+            .map(|header| header.trim().to_string())
+            .collect();
+        if names.iter().all(String::is_empty) {
+            return Err(SplitterError::MissingHeader);
+        }
+        let unnamed: Vec<usize> = (0..names.len())
+            .filter(|&position| names[position].is_empty())
+            .collect();
+        let unnamed_with_values = source.positions_with_values(&unnamed)?;
+        if unnamed_with_values.len() > 1 {
+            let numbers = unnamed_with_values.iter().map(|position| position + 1);
+            return Err(SplitterError::UnnamedColumns(numbers.collect()));
+        }
+        let positions: Vec<usize> = (0..names.len())
+            .filter(|position| {
+                !names[*position].is_empty() || unnamed_with_values.contains(position)
+            })
+            .collect();
+        let mut seen = BTreeSet::new();
+        for &position in &positions {
+            if !seen.insert(&names[position]) {
+                return Err(SplitterError::DuplicateHeader(names[position].clone()));
+            }
+        }
+        Ok(Self {
+            names: positions
+                .iter()
+                .map(|&position| names[position].clone())
+                .collect(),
+            positions,
+            width: names.len(),
+        })
+    }
+
+    fn fields(&self, record: &csv::StringRecord) -> Vec<String> {
+        self.positions
+            .iter()
+            .map(|&position| record.get(position).unwrap_or_default().to_string())
+            .collect()
+    }
+
+    fn left_out(&self) -> usize {
+        self.width - self.positions.len()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -241,9 +303,9 @@ impl CsvSource {
                 encoding,
             },
             fingerprint,
-            headers: Vec::new(),
+            header: HeaderRow::default(),
         };
-        source.headers = source.read_headers()?;
+        source.header = HeaderRow::read(&source)?;
         Ok(source)
     }
 
@@ -258,23 +320,21 @@ impl CsvSource {
         })
     }
 
-    fn read_headers(&self) -> Result<Vec<String>> {
-        let headers: Vec<String> = self
-            .reader()
-            .headers()?
-            .iter()
-            .map(|header| header.trim().to_string())
-            .collect();
-        if headers.iter().all(String::is_empty) {
-            return Err(SplitterError::MissingHeader);
-        }
-        let mut seen = BTreeSet::new();
-        for header in &headers {
-            if !seen.insert(header) {
-                return Err(SplitterError::DuplicateHeader(header.clone()));
+    /// Which of the given positions hold a value in some row.
+    fn positions_with_values(&self, positions: &[usize]) -> Result<Vec<usize>> {
+        let mut empty: Vec<usize> = positions.to_vec();
+        for record in self.reader().into_records() {
+            if empty.is_empty() {
+                break;
             }
+            let record = record?;
+            empty.retain(|&position| record.get(position).unwrap_or_default().trim().is_empty());
         }
-        Ok(headers)
+        Ok(positions
+            .iter()
+            .copied()
+            .filter(|position| !empty.contains(position))
+            .collect())
     }
 
     fn reader(&self) -> csv::Reader<&[u8]> {
@@ -305,11 +365,17 @@ impl CsvSource {
     }
 
     pub fn headers(&self) -> &[String] {
-        &self.headers
+        &self.header.names
+    }
+
+    /// How many columns without a name and without values were left out.
+    pub fn left_out_columns(&self) -> usize {
+        self.header.left_out()
     }
 
     pub fn column_index(&self, column: &str) -> Result<usize> {
-        self.headers
+        self.header
+            .names
             .iter()
             .position(|header| header == column)
             .ok_or_else(|| SplitterError::MissingColumn(column.to_string()))
@@ -323,15 +389,12 @@ impl CsvSource {
     }
 
     pub fn source_records(&self) -> impl Iterator<Item = Result<SourceRecord>> + '_ {
-        let width = self.headers.len();
         self.reader().into_records().map(move |record| {
             let record = record?;
             Ok(SourceRecord {
                 line: record.position().map_or(0, csv::Position::line),
-                width: RecordWidth::of(record.len(), width),
-                fields: (0..width)
-                    .map(|index| record.get(index).unwrap_or_default().to_string())
-                    .collect(),
+                width: RecordWidth::of(record.len(), self.header.width),
+                fields: self.header.fields(&record),
             })
         })
     }
@@ -361,7 +424,7 @@ impl CsvSource {
     }
 
     pub fn profile(&self) -> Result<SourceProfile> {
-        let mut filled_rows = vec![0; self.headers.len()];
+        let mut filled_rows = vec![0; self.header.names.len()];
         let mut rows = 0;
         let mut ragged = RaggedRows::default();
         for record in self.source_records() {
@@ -375,7 +438,8 @@ impl CsvSource {
             }
         }
         let columns = self
-            .headers
+            .header
+            .names
             .iter()
             .zip(filled_rows)
             .map(|(name, filled_rows)| ColumnFill {

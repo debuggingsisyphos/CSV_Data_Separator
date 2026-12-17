@@ -113,6 +113,40 @@ fn duplicate_headers_are_rejected() {
 }
 
 #[test]
+fn empty_columns_without_a_name_are_left_out() {
+    let source = source(
+        b"ID;;Beschreibung;;\n1;;\"Kabel, 2 m / \"\"Pro\"\"\";;\n2;; Monitor 27\", 4K;;\n",
+        COMMA,
+    );
+    assert_eq!(source.headers(), ["ID", "Beschreibung"]);
+    assert_eq!(source.left_out_columns(), 3);
+    let records: Vec<Vec<String>> = source.records().map(Result::unwrap).collect();
+    assert_eq!(
+        records,
+        [["1", "Kabel, 2 m / \"Pro\""], ["2", " Monitor 27\", 4K"]]
+    );
+    assert!(source.profile().unwrap().ragged.is_empty());
+}
+
+#[test]
+fn one_column_without_a_name_but_with_values_is_read() {
+    let source = source(b";Wert\n0;a\n1;b\n", COMMA);
+    assert_eq!(source.headers(), ["", "Wert"]);
+    assert_eq!(source.column_values("").unwrap(), ["0", "1"]);
+}
+
+#[test]
+fn several_columns_without_a_name_but_with_values_are_rejected() {
+    let result = CsvSource::from_bytes(
+        "x.csv",
+        b"a;;;b;\n1;x;y;2;\n",
+        SEMICOLON,
+        DialectOverrides::default(),
+    );
+    assert!(matches!(result, Err(SplitterError::UnnamedColumns(positions)) if positions == [2, 3]));
+}
+
+#[test]
 fn unknown_column_is_reported() {
     let source = source(b"a;b\n1;2\n", SEMICOLON);
     assert!(matches!(

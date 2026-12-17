@@ -23,6 +23,9 @@ pub const LABEL_DELIMITER: &str = "Delimiter";
 pub const LABEL_ROWS: &str = "Rows";
 pub const LABEL_EXTRA_FIELDS: &str = "Extra fields";
 pub const LABEL_SHORT_ROWS: &str = "Short rows";
+pub const LABEL_LEFT_OUT: &str = "Left out";
+pub const EMPTY_UNNAMED_COLUMN: &str = "empty column without a name";
+pub const EMPTY_UNNAMED_COLUMNS: &str = "empty columns without a name";
 pub const LABEL_COLUMNS: &str = "Columns (filled rows)";
 pub const LABEL_SAMPLE_VALUES: &str = "Sample values of";
 

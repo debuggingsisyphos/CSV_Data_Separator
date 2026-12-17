@@ -53,12 +53,16 @@ impl OpenedCsv {
 
     pub fn describe(&self) -> String {
         let dialect = self.source.dialect();
-        [
+        let left_out = self.source.left_out_columns();
+        let mut parts = vec![
             dialect.encoding.label().to_string(),
             format!("{} \"{}\"", texts().delimiter, dialect.delimiter_label()),
             texts().rows.of(self.profile.rows),
-        ]
-        .join(VALUE_SEPARATOR)
+        ];
+        if left_out > 0 {
+            parts.push(texts().left_out_columns.of(left_out));
+        }
+        parts.join(VALUE_SEPARATOR)
     }
 }
 

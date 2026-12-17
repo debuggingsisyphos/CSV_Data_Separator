@@ -21,6 +21,11 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
 
 ### Fixes
 
+- A file whose first row ends in empty columns (`ID;Beschreibung;;`, as spreadsheets often save it) was
+  rejected with "a column name occurs more than once" for the column `''`. Columns without a name that
+  are empty in every row are now left out, also from the split file, and the file header says how
+  many. Several columns without
+  a name that do hold values give an error that names their positions.
 - **Ignore as noise** on a category proposal (`Notebook | Ultrabook | …`) failed with "the recipe is not
   valid"; the category is now removed from the leftover text, only with the values kept in **Refine**.
 

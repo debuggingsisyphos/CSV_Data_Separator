@@ -149,6 +149,7 @@ pub struct Texts {
 
     pub delimiter: &'static str,
     pub rows: Counted,
+    pub left_out_columns: Counted,
     pub project: &'static str,
     pub no_project_hint: &'static str,
     pub create_project: &'static str,
@@ -484,6 +485,7 @@ pub struct ProblemTexts {
     pub file_syntax: &'static str,
     pub no_header: &'static str,
     pub duplicate_header: &'static str,
+    pub unnamed_columns: &'static str,
     pub unknown_column: &'static str,
     pub invalid_regex: &'static str,
     pub invalid_recipe: &'static str,
@@ -519,6 +521,7 @@ impl ProblemTexts {
             ProblemKind::FileSyntax => self.file_syntax,
             ProblemKind::NoHeader => self.no_header,
             ProblemKind::DuplicateHeader => self.duplicate_header,
+            ProblemKind::UnnamedColumns => self.unnamed_columns,
             ProblemKind::UnknownColumn => self.unknown_column,
             ProblemKind::InvalidRegex => self.invalid_regex,
             ProblemKind::InvalidRecipe => self.invalid_recipe,

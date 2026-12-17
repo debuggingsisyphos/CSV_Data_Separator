@@ -43,6 +43,10 @@ Untick a word that is no misspelling; the ticked ones are kept in the recipe as 
         one: "row",
         many: "rows",
     },
+    left_out_columns: Counted {
+        one: "empty column without a name left out",
+        many: "empty columns without a name left out",
+    },
     project: "Project",
     no_project_hint: "The recipe is saved as a single file next to the CSV and no decision log is written. \
 A project keeps recipes, gold files, decision logs and output together.",
@@ -413,6 +417,7 @@ none of your files are touched",
         file_syntax: "The file has a syntax error",
         no_header: "The file has no header row",
         duplicate_header: "A column name occurs more than once",
+        unnamed_columns: "Several columns with values have no name",
         unknown_column: "The file has no such column",
         invalid_regex: "The regular expression is not valid",
         invalid_recipe: "The recipe is not valid",
