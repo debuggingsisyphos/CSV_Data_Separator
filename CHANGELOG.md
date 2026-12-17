@@ -8,15 +8,16 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
 
 ### Changes
 
-- A bar along the bottom of the window holds the way back (left, Alt+↑) and the way on (right, Enter
-  when it is the recommended one) on every screen: **Leave as is**, **Continue to 3**, **Next column**,
-  **Keep all as they are**, **Accept file**, **Next file**, **Back to columns**, **Column done**. The
-  header only says what is open; **Other file…** and **Close** became **‹ Other file or folder**.
+- **One place to move on.** A bar along the bottom of every screen holds the way back on the left
+  (Alt+↑) and the way on at the right, filled and taking Enter when it is the recommended move, with a
+  sentence on where things stand: **Open** on the start card; **Create project in this folder** and
+  **Continue to 2: check columns** in a folder; **Leave as is**, **Continue to 3**, **Next column**,
+  **Keep all as they are**, **Accept file** and **Next file** on a column; **Column done** and
+  **End practice** in the review. Headers only say what is open: **Close**, **Other file…** and
+  **Other folder…** became **‹ Other file or folder**, and the start card it leads to keeps the path
+  that was open.
 - Enter on a column with nothing to change leaves it as it is and opens the next column; **Split
   anyway…** is a click.
-- The folder screen and the start card use the same bar: **Create project in this folder**, **Continue
-  to 2: check columns**, **Open**. **‹ Other file or folder** replaces the folder's **Close** and
-  **Other folder…**, and the start card it leads to keeps the path that was open.
 
 ### Fixes
 

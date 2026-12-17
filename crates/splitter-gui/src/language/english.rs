@@ -318,7 +318,7 @@ Naming the leftover column counts as the rest.",
     try_practice_hint: "A short guided review of example data in a temporary folder; \
 none of your files are touched",
     practice: "Practice",
-    practice_done: "Well done, that is all you need. End the practice to start with your own file.",
+    practice_done: "Well done, that is all you need. End practice at the bottom right (Enter) to start with your own file.",
     practice_ended: "Practice ended. Choose your own file to start.",
     end_practice: "End practice",
     end_practice_hint: "Go back to the start screen",

@@ -173,8 +173,7 @@ scripted.
 ## The graphical interface
 
 `splitter-gui` does the same review in a window. Start it, choose a CSV file and press **Open** (or
-Enter); its columns then appear as a to-do list. On every screen the bar along the bottom holds the way
-back on the left (Alt+↑) and the way on at the right (Enter while it is filled).
+Enter); its columns then appear as a to-do list.
 
 - New to it? **Practise with example data** on the start screen opens a short guided review of the bundled
   processor list in a temporary folder. A strip at the top gives one task at a time (accept, rename,
@@ -183,15 +182,19 @@ back on the left (Alt+↑) and the way on at the right (Enter while it is filled
 - **Three steps.** A narrow rail at the left of every screen shows where you are: **1 File**, **2 Column**,
   **3 Values**, with the names of the file and column filled in. A step already reached can be clicked to
   go back. In a narrow window the rail shrinks to its numbers.
+- **The step bar.** Along the bottom of every screen, always in the same place: the way back on the left
+  (also Alt+↑), the way on at the right, filled and taking Enter when it is the recommended move, at
+  most one other choice beside it, and between them a sentence on where things stand (shortened in a
+  narrow window, in full on hover). The way on opens the path on the start card; in a folder it creates
+  the project, then opens the selected file; on a column it leaves the column as it is or continues to
+  step 3, then goes to the next column and finally accepts the file; in the review it finishes the
+  column. The way back leads from the review to the columns, from a file to its folder, and from a
+  folder or a single file to the start card, which keeps the path in its field. The header above only
+  says what is open.
 - **The column check (step 2).** When a file opens, each column is read over all its rows in the
   background; the list shows "…" until a column is ready. A column with suggestions is listed under
   **To check** with their number; the others are folded under **Looks fine** and kept together with
   **Keep all as they are**. Kept and split columns move to **Done**; **Reopen** takes a decision back.
-  - The bar along the bottom of the window always shows the way back on the left (**‹ Other file or
-    folder**, in a folder **‹ Back to folder**, also Alt+↑) and the way on at the right, filled and taking
-    Enter when it is the recommended one: the decision on the selected column, **Next column** after a
-    decision, **Keep all as they are** once only the columns that look fine are left, then the acceptance
-    of the file. The sentence between them says how far the column or file is.
   - In the middle are the column's values, all rows with their numbers (`·` marks a space that is easy to
     miss). Beside them is one view at a time; ← and → page through them: **Shapes** (digit runs as 9,
     letter runs as a), **Distribution of amounts** (German or English notation, with currency symbols),
@@ -213,23 +216,22 @@ back on the left (Alt+↑) and the way on at the right (Enter while it is filled
   `<file>_<column>.toml` when the first name is taken by a recipe for another column), another recipe
   for the same column in the project or folder, or one of your choice (**Open…**, **New as…**, under
   **Recipe and key column** below the buttons). In the
-  review, the bar along the bottom of the window holds **‹ Back to columns** (Alt+↑), which leaves the
-  column in progress, and **Column done, next column ›**, which saves the recipe, marks the column as
-  split and goes on with the next one. It is filled, and takes Enter, once no suggestion is open; while
-  one is open, Enter accepts the suggestion. In the practice the bar offers **End practice**.
+  review, **‹ Back to columns** leaves the column in progress, and **Column done, next column** saves
+  the recipe, marks the column as split and goes on with the next one. It takes Enter once no
+  suggestion is open; while one is open, Enter accepts the suggestion. In the practice the bar offers
+  **End practice**.
 - In a project the decisions are saved in `checks.toml` and logged, so the list looks the same the next
   time you open the file. Without a project they last until the file is closed; **Create project…** in
   the header keeps them.
-- When every column is checked, **Accept file** (Enter) in the bar writes the split file to `out/`, named
-  after the file, and marks the file as accepted. A file whose columns are all kept is accepted without writing
+- When every column is checked, **Accept file** writes the split file to `out/`, named after the file,
+  and marks the file as accepted. A file whose columns are all kept is accepted without writing
   anything.
 - From the command line, `splitter-gui delivery.csv` opens the file, and naming a column or recipe starts
   its review right away: `splitter-gui delivery.csv --column Bezeichnung` (also `--recipe FILE` or
   `--name NAME`).
 - The start card takes a CSV file or a folder: type or paste its path, pick it with **Choose file…** or
-  **Choose folder…**, or drop it onto the window. The bar says what the path is (a file, a folder, or
-  nothing); **Open** (or Enter) starts with it. Going back from a file or folder (**‹ Other file or
-  folder**) returns here with its path still in the field.
+  **Choose folder…**, or drop it onto the window. The step bar says what the path is (a file, a folder,
+  or nothing); **Open** (or Enter) starts with it.
 - The choose buttons open your system's file dialog. On Linux that needs the desktop's file chooser
   (`xdg-desktop-portal`) or `zenity`; without either, splitter says so, and typing the path still works.
 - The interface starts in the computer's language when it has it, else in English. **Language** on the
@@ -246,11 +248,11 @@ back on the left (Alt+↑) and the way on at the right (Enter while it is filled
 ### Working through a folder
 
 - A folder opened from the start card (or with `splitter-gui exports/`) lists the CSV files directly in the folder, without gold files. A folder is checked inside a project;
-  if there is none, **Create project in this folder** (Enter) in the bar makes one.
+  if there is none, **Create project in this folder** makes one.
 - Each file is *new*, *in progress*, *accepted* or *changed* (accepted, but its content changed since).
-  **Continue to 2: check columns** (Enter) opens the selected file; an accepted one can be looked at
-  again (**Look at it again**). The header shows where the file is in the folder (`exports (2/4 files) ›
-  maerz.csv`), and **‹ Back to folder** in the bar leads back.
+  **Continue to 2: check columns** opens the selected file; an accepted one can be looked at again
+  (**Look at it again**). The header shows where the file is in the folder (`exports (2/4 files) ›
+  maerz.csv`).
 - In a folder, **Accept and open the next file** goes straight on to the next file still to check. When
   every file is accepted, the folder shows how many files were accepted, columns kept and split, and rows
   written.

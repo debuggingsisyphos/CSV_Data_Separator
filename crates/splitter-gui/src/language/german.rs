@@ -318,7 +318,7 @@ Die Restspalte zu benennen zählt als der Rest.",
     try_practice_hint: "Eine kurze geführte Prüfung von Beispieldaten in einem temporären Ordner; \
 Ihre Dateien werden nicht angefasst",
     practice: "Übung",
-    practice_done: "Gut gemacht, mehr braucht es nicht. Beenden Sie die Übung, um mit Ihrer eigenen Datei zu beginnen.",
+    practice_done: "Gut gemacht, mehr braucht es nicht. Beenden Sie die Übung unten rechts (Enter), um mit Ihrer eigenen Datei zu beginnen.",
     practice_ended: "Übung beendet. Wählen Sie Ihre eigene Datei, um zu beginnen.",
     end_practice: "Übung beenden",
     end_practice_hint: "Zurück zum Startbildschirm",
