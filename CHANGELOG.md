@@ -4,6 +4,13 @@ Changes that users of `splitter` and `splitter-gui` notice. A release's notes ar
 here, so the version bump renames **Unreleased** to the new version (`## 0.5.0`). Earlier versions are
 described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_Separator/releases).
 
+## Unreleased
+
+### Fixes
+
+- **Ignore as noise** on a category proposal (`Notebook | Ultrabook | …`) failed with "the recipe is not
+  valid"; the category is now removed from the leftover text, only with the values kept in **Refine**.
+
 ## 0.5.0
 
 ### Judging a column before splitting it

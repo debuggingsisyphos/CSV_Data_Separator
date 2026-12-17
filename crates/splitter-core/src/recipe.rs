@@ -219,11 +219,9 @@ impl Recipe {
                     self.input.column
                 )));
             }
-            if matches!(step, Step::ExtractFlag(_) | Step::Ignore(_))
-                && step.rule().values.is_some()
-            {
+            if matches!(step, Step::ExtractFlag(_)) && step.rule().values.is_some() {
                 return Err(invalid(&format!(
-                    "step {id}: `values` is only allowed on extract_value steps"
+                    "step {id}: `values` is only allowed on extract_value and ignore steps"
                 )));
             }
             if let Some(name) = step.output_column() {

@@ -367,6 +367,29 @@ fn category_vocabularies_can_be_narrowed_before_accepting() {
 }
 
 #[test]
+fn a_category_ignored_as_noise_removes_only_its_kept_values() {
+    let input = DemoInput::load(NOTEBOOKS);
+    let mut session = input.review(input.new_recipe());
+    advance_to(&mut session, "Dell | HP | Lenovo");
+    session
+        .keep_values(&["Dell".to_string(), "HP".to_string()])
+        .unwrap();
+    session.ignore().expect("a category can be ignored");
+    session.recipe().validate_structure().unwrap();
+    let preview = session.preview(input.rows, PreviewRows::Spread).unwrap();
+    let residual_of = |maker: &str| {
+        preview
+            .rows
+            .iter()
+            .find(|row| row.original.starts_with(maker))
+            .map(|row| row.residual.clone())
+            .unwrap()
+    };
+    assert!(!residual_of("Dell").contains("Dell"));
+    assert!(residual_of("Lenovo").contains("Lenovo"));
+}
+
+#[test]
 fn alternatives_can_replace_the_current_proposal() {
     let input = DemoInput::load(PROCESSORS);
     let mut session = input.review(input.new_recipe());
