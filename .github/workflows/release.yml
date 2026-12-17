@@ -35,6 +35,19 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match workspace.package.version $version"
             exit 1
           fi
+      - name: Release notes from CHANGELOG.md
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v heading="## $version" '$0 == heading { found = 1; next } found && /^## / { exit } found' CHANGELOG.md > RELEASE_NOTES.md
+          if ! grep -q '[^[:space:]]' RELEASE_NOTES.md; then
+            echo "::error::CHANGELOG.md has no section '## $version'; rename Unreleased when bumping the version"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: RELEASE_NOTES.md
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
@@ -113,8 +126,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: splitter-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
       - name: Checksums
         working-directory: dist
         run: sha256sum splitter-* > SHA256SUMS.txt
@@ -128,5 +145,6 @@ jobs:
             gh release create "$GITHUB_REF_NAME" dist/* \
               --repo "$GITHUB_REPOSITORY" \
               --title "splitter $GITHUB_REF_NAME" \
+              --notes-file RELEASE_NOTES.md \
               --generate-notes
           fi

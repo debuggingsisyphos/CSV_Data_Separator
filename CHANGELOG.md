@@ -1,0 +1,69 @@
+# Changelog
+
+Changes that users of `splitter` and `splitter-gui` notice. A release's notes are taken from its section
+here, so the version bump renames **Unreleased** to the new version (`## 0.5.0`). Earlier versions are
+described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_Separator/releases).
+
+## Unreleased
+
+### Judging a column before splitting it
+
+- A rail at the left of every screen shows the three steps **1 File**, **2 Column**, **3 Values** and leads
+  back to a step already reached.
+- The column check reads every row of each column in the background and shows the values next to one view
+  at a time: shapes, distribution of amounts, position in the file, frequent values, characters, parts,
+  spellings and length. Clicking a bar or block shows only those rows.
+- Eight generic rules (rare shapes, zero amounts, recurring parts, same as another column, spelling
+  variants, extra spaces, brackets at the end, placeholders) make suggestions with an answer already set.
+  A column with suggestions is listed under *To check*, the others under *Looks fine*.
+- Changes chosen there arrive in the review at the top of the list, marked *from the column check*. Where
+  the change removes text, **Ignore as noise** is the highlighted button.
+- **Expect these shapes in the next files too**: a kept column of a folder's next file goes back to
+  *To check*, marked *look again*, when its shapes change; `splitter check` names the new shapes
+  (warning `unexpected_shapes`).
+- `splitter profile <CSV> --column NAME` prints the views and suggestions as text.
+- New recipe setting `clean_spaces` (set by the *Clean up spaces* answer).
+- The decision log records how suggestions were answered (`suggestion_answered`, log schema 4), with
+  values as the `[log] values` setting allows.
+
+### Other changes
+
+- The start card has one path field for a file or a folder, then **Open**.
+- The review's preview shows the leftover text as it will be after accepting the current proposal.
+- Excel's "Unicode text" (UTF-16 with a byte order mark) is read; the output stays UTF-8.
+- Rows with more fields than the header are a warning (`extra_fields`); rows with fewer are counted in
+  `inspect`, the report and the GUI.
+- Two output columns taking the same text from a cell are a warning (`overlapping_claims`) and are noted
+  on the proposal in the review.
+- When a folder's next file takes over the checks, a different delimiter or encoding alone no longer
+  sends a column back for review.
+- Every file is written next to its place and moved there when complete, so a crash or a failed run
+  keeps the previous recipe, checklist or output.
+- Loading a large file needs about half the memory; the review keeps less in memory over many decisions.
+
+### Fixes
+
+- Columns whose names differ only in punctuation (`A B`, `A_B`) could get the same recipe file name, and
+  one recipe overwrote the other. A clashing name is now numbered (`_2`, `_3`, …).
+- A decision whose log entry could not be written left the review out of step with the recipe; the
+  decision is now taken back.
+- Rows a column-check suggestion pointed at were counted twice in the review's statistics.
+- Numeric ranges set in the review read numbers in the notation of the values (`1.299` as 1299 in a
+  German column).
+
+### Output changes for existing recipes
+
+- A value found twice in one cell (`16GB / 16GB`) is that value, no longer `ambiguous` and empty;
+  `on_multiple = "join"` no longer repeats a value.
+- Recipes with `has_header = false` are rejected as invalid. The setting was ignored before.
+- Reports have `report_version` 2: each warning is an object with a stable `kind`, its figures and a
+  `message`, instead of a sentence.
+- Ranges saved before keep their old reading of numbers; recipes without `clean_spaces` read cells as
+  before.
+
+### Building and releasing
+
+- Releases carry `THIRD_PARTY_LICENSES` in every archive and stop early when the tag does not match the
+  version; their notes come from this file.
+- CI builds core and CLI with Rust 1.85 and the GUI with Rust 1.95, and checks the dependencies'
+  licences with `cargo deny`.

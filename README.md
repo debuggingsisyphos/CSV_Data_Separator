@@ -68,6 +68,21 @@ by `apply`, so they are a warning there; missing fields are read as empty and ar
 splitter inspect ../delivery.csv --column Bezeichnung
 ```
 
+Judge a column before splitting it. `profile` reads every row of the column and prints the views the
+graphical column check shows (shapes, amounts, position of rare rows, frequent values, characters, parts,
+spellings, lengths) and the suggestions, each with the rule that found it and its proposed answer:
+
+```bash
+splitter profile ../delivery.csv --column Bezeichnung
+```
+
+```
+Suggestions
+  ! a number, 7 digits equals column 'Artikelnummer' of the same row  (100.0 % of rows)
+      e.g. Workstation 15,6 Zoll 32GB RAM 256GB SSD Win11 Home 4960229 · …
+      rule: same_as_other_column · see Parts · proposed: remove from the text
+```
+
 Review proposals for the column. The recipe is saved after every decision, so you can stop at any time and
 continue later with the same command. Without `--name` the recipe is named after the file, or after the
 file and the column when that name is taken by a recipe for another column, then numbered (`_2`, `_3`, …).
@@ -164,15 +179,33 @@ columns then appear as a to-do list.
   processor list in a temporary folder. A strip at the top gives one task at a time (accept, rename,
   filter the preview, decline, undo, look at a step, open the Test tab), and each is ticked off when you
   do it. None of your files are touched.
-- **Columns:** text with three or more parts per value is listed under **To check**, the column with the
-  most parts first; columns with fewer parts (numbers, codes, dates) are folded under **Look fine** and
-  kept together with **Keep all as they are**. Only the first 1,000 rows are read for this, so large
-  files open quickly. For the selected column you see sample values, how full it is and its parts per
-  value, then **Keep as it is** (K) or **Split…** (Enter). Kept and split columns move to **Done**;
-  **Reopen** takes a decision back.
-- **Split…** opens the review below with the column's recipe: the file's own (`<file>.toml`, or
+- **Three steps.** A narrow rail at the left of every screen shows where you are: **1 File**, **2 Column**,
+  **3 Values**, with the names of the file and column filled in. A step already reached can be clicked to
+  go back. In a narrow window the rail shrinks to its numbers.
+- **The column check (step 2).** When a file opens, each column is read over all its rows in the
+  background; the list shows "…" until a column is ready. A column with suggestions is listed under
+  **To check** with their number; the others are folded under **Looks fine** and kept together with
+  **Keep all as they are**. Kept and split columns move to **Done**; **Reopen** takes a decision back.
+  - In the middle are the column's values, all rows with their numbers (`·` marks a space that is easy to
+    miss). Beside them is one view at a time; ← and → page through them: **Shapes** (digit runs as 9,
+    letter runs as a), **Distribution of amounts** (German or English notation, with currency symbols),
+    **Position in the file**, **Frequent values**, **Characters**, **Parts**, **Spellings** and **Length**.
+    Views with findings come first and have an orange dot. Clicking a bar or a block shows only those rows;
+    Esc or **Show all rows ×** shows all again.
+  - Below are the suggestions. Each says what was found, with examples and the rule that found it (rare
+    shapes, zero amounts, recurring parts, same as another column, spelling variants, extra spaces,
+    brackets at the end, placeholders), and has an answer that is already set and can be switched, such as
+    *Leave* / *Move to column "‹name› Note"*. The rules count structure and notation only and know
+    nothing about what a column means; at most six are shown, the weaker ones are counted.
+  - When no answer changes the column, **Leave as is, next column** (K) is the large button, with
+    **Expect these shapes in the next files too** ticked (see *Working through a folder*). When an answer
+    changes it, **Continue to 3: split values** (Enter) opens the review with the chosen changes waiting
+    at the top of its list; nothing changes the data until it is accepted there. **Split anyway…** opens
+    the review without changes.
+- The review opens with the column's recipe: the file's own (`<file>.toml`, or
   `<file>_<column>.toml` when the first name is taken by a recipe for another column), another recipe
-  for the same column in the project or folder, or one of your choice (**Open…**, **New as…**). In the
+  for the same column in the project or folder, or one of your choice (**Open…**, **New as…**, under
+  **Recipe and key column** below the buttons). In the
   review, **Column done** saves the recipe, marks the column as split and goes on with the next column;
   **Back to columns** leaves it in progress.
 - In a project the decisions are saved in `checks.toml` and logged, so the list looks the same the next
@@ -273,6 +306,9 @@ to two values is left alone. Corrected fields get the status `corrected`. In the
 proposal** lists the corrections; untick one that is no typo (it goes to `not_typo`), the ticked ones
 are kept as `aliases`. Recipes made before keep `typos` off, so their output does not change.
 
+`clean_spaces = true` in `[input]` turns runs of spaces into one and trims each cell before the steps see
+it; the column check's *Clean up spaces* answer sets it. Recipes without it read cells as they are.
+
 Files are written next to their place and moved there only when complete: a crash or a failed run keeps
 the previous recipe, checklist or split file and leaves no half-written file.
 
@@ -318,7 +354,8 @@ cargo test --workspace
 ```
 
 Pushing a tag `vX.Y.Z` builds the binaries and publishes them as a GitHub release; the release stops
-early when the tag does not match the version in `Cargo.toml`. Each archive carries `THIRD_PARTY_LICENSES`
+early when the tag does not match the version in `Cargo.toml` or when [CHANGELOG.md](CHANGELOG.md) has no
+section for that version, whose text becomes the release notes. Each archive carries `THIRD_PARTY_LICENSES`
 next to `LICENSE`. CI also builds core and CLI with Rust 1.85 and the GUI with 1.95, and checks the
 dependencies' licences against `deny.toml` (`cargo deny check licenses`).
 
