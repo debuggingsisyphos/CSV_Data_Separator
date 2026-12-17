@@ -1179,3 +1179,113 @@ Back is in the bar and in the rail on purpose. The bar is the sequence (back, on
 1. **The start card in the same bar?** Yes: it is step 1 without a choice yet, and **Open** in the bar is where every later "go on" is.
 2. **A key for Split anyway?** No: Enter and K cover the two common ways, and splitting a column without changes is the exception.
 3. **Dropping a file onto any screen opens it?** Not in this plan; today only the start card takes drops, and that stays.
+
+## 20. Plan: reading the file (layer 1)
+
+Status: planned.
+
+### The idea
+
+Today step 1 only chooses a file. How the file is read (encoding, delimiter, which row is the header, which rows and columns are left out) is decided silently and shown as one line in the header; when it goes wrong, the analyst gets an error card or, worse, columns that are subtly wrong two steps later. Layer 1 makes the reading visible and adjustable: the file as splitter reads it with the current settings, live, next to what looks off, with a way to fix each finding. It is the one place where the file as a whole is repaired; layer 2 decides what to work on, layer 3 works on one column.
+
+### Principles
+
+- **The source file is never changed.** Every setting and repair is recorded and applied when the file is read; the output file carries the result.
+- **The preview is the processing.** The preview, layers 2 and 3, `splitter apply` and `splitter check` read the file through the same core function with the same settings, so what the analyst confirms is what is written.
+- **Nothing that removes or changes data is applied unasked.** Encoding and delimiter start with the detected values, labelled "detected" (a fixed default would show most German Excel exports as garbage). A header row other than the first, and every repair, is offered as a finding and applied only when the analyst turns it on. Leaving out empty rows and empty columns without a name is on by default, shown in the settings, since no value is lost.
+- **Technical repairs only.** Layer 1 fixes what is wrong with the file as a whole: encoding, quoting, rows above the header, empty rows and columns, invisible and control characters, spaces at the ends of cells. Anything that depends on what a value means (`Zoll` → `"`) stays a step of a column's recipe in layer 3, where it is tested and has coverage.
+- **Advice where splitter cannot repair safely.** A quote that never closes, rows with a different delimiter, a second table further down: the finding says what is wrong, on which line, and how to fix it at the source ("open the file in a text editor, not in Excel").
+- **Confirmed once, then quiet.** A reading confirmed for a folder applies to its next files; layer 1 stops again only when a file does not fit it.
+
+### Screen
+
+```
+┌ rail ┐┌ settings ──────────────┐┌ the file as read (first 200 rows) ───────────────────────┐
+│ 1 ◉  ││ Encoding  windows-1252 ▾││    1  Artikelexport Dezember                    (left out) │
+│ 2 ○  ││           (detected)    ││    2  Stand: 17.12.2026                         (left out) │
+│ 3 ○  ││ Delimiter ;  (detected) ││    3                                            (left out) │
+└──────┘│ Quotes mark fields  ☑   ││  ▶ 4  Artikelnummer │ Bezeichnung │ Preis │ ░░░░          │
+        │ Header row  4  ◂ ▸      ││    5  A-1000        │ Monitor 27"…│ 199,00│ ░░░░          │
+        │ Leave out empty rows ☑  ││    6  A-1001        │ Kabel·2 m   │ 9,90  │ ░░░░          │
+        │ Leave out empty columns ││  ░ = left out, · = non-breaking space                    │
+        │   without a name    ☑   │├ what looks off ───────────────────────────────────────────┤
+        │ Repairs                 ││  ⚠ Rows 1–3 look like a title above the table   [Header row 4] │
+        │ ☐ Non-breaking spaces   ││  ⚠ 412 cells hold non-breaking spaces            [Repair] [Show]│
+        │   → spaces (412 cells)  ││  ⓘ Line 5120: a quote opens and never closes     advice ▸      │
+        └─────────────────────────┘└──────────────────────────────────────────────────────────┘
+ ‹ Back to folder   windows-1252 · ";" · header row 4 · 1 repair     [Read like this, continue to 2 › Enter]
+```
+
+- **Settings** (left): encoding, delimiter, whether quotes mark fields, header row (also by clicking a row in the preview), the two leave-out switches, the repairs with the number of cells each changes.
+- **Preview** (centre): the first 200 rows as a grid, the header row marked, rows and columns left out greyed, invisible characters shown as in layer 2 (`·` for a non-breaking space), repaired cells marked. Every change of a setting redraws it at once.
+- **What looks off** (below): the findings over the whole file, computed in the background like the column checks of layer 2. Each has its count, **Show** (the preview jumps to those rows), and either the setting that fixes it or the advice.
+- **Step bar**: back to the folder or the start card; the sentence sums up the reading; **Read like this, continue to 2** (Enter) confirms it.
+
+### Findings
+
+| Finding | Fix in splitter | Otherwise |
+|---|---|---|
+| Text converted twice (`Ã¤`) | encoding *utf-8-twice* | — |
+| Umlauts unreadable | another encoding | — |
+| Rows above the header (title, date, empty rows) | header row n | — |
+| Several columns with values but without a name; a name twice | header row, or rename in the source | advice |
+| Empty rows, empty columns without a name | leave out (on by default) | — |
+| Non-breaking spaces | repair: become spaces | — |
+| Invisible characters (zero-width space, soft hyphen) | repair: removed | — |
+| Control characters | repair: removed | — |
+| Spaces at the ends of cells | repair: trimmed | — |
+| Rows with more fields than the header | quotes on or off, another delimiter | advice with lines |
+| A quote that never closes | quotes off, when quotes are not used for fields | advice with the line |
+| A second table further down (an empty row, then a row like a header) | — | advice with the line |
+
+### Domain (core)
+
+- `ReadingSettings`: encoding, delimiter, `quotes_mark_fields`, `header_row`, `leave_out_empty_rows`, `leave_out_unnamed_empty_columns`, `repairs: Vec<Repair>`. Serialised in `checks.toml` and in a recipe's `[input]`.
+- `Repair`: `NonBreakingSpaces`, `InvisibleCharacters`, `ControlCharacters`, `SpacesAtCellEnds`; each changes a cell and counts what it changed.
+- `ReadingSettings::detected(bytes)`: encoding and delimiter as today (`TextEncoding::detect`, `CsvDialect::detect_delimiter`), header row 1, no repairs.
+- `CsvSource::read(bytes, &ReadingSettings)` replaces today's detection inside `from_bytes`; `HeaderRow` takes the header row from the settings. The title-row search built for a17c40e becomes the finding "rows above the header", which proposes the row; it no longer changes the header row by itself.
+- `FileReading`: the first rows for the preview and the header's state (names, or the problem with them), built even when the header is not usable, so that layer 1 can show a broken file instead of an error card.
+- `ReadingFinding`: kind, count, example rows, and `Remedy` (a settings change) or advice. Computed over the whole file in the background.
+- `ColumnFingerprint`: a hash of a column's values as read. It decides which decisions a later change of the reading touches (see below).
+- Checklist: `[folders."<folder>".reading]` holds the confirmed reading of a folder, `[files."<file>".reading]` the exceptions. Logged as `reading_confirmed` with the settings and the repair counts.
+
+### When layer 1 stops
+
+| Situation | Layer 1 |
+|---|---|
+| A file with no confirmed reading (no project, or the first file of a folder) | shown; Enter confirms |
+| A file in a folder with a confirmed reading, no new finding, the columns as in the accepted files | passed; the rail shows step 1 as done with the reading |
+| A file that does not fit the folder's reading (new findings, other columns, a header problem) | shown, with what differs |
+| The analyst clicks step 1 in the rail | shown |
+
+### Changing the reading after column decisions
+
+A changed setting or repair can change column names and values. On confirming, splitter compares each column's `ColumnFingerprint` before and after: columns whose values are unchanged keep their decisions; changed columns are sent back to **To check** marked *look again* (as with expected shapes today); columns that no longer exist lose their decisions. A dialog names them before anything changes. Recipes stay; the dry run on accepting checks them as today.
+
+### Output
+
+The output is the file as read: header row and data rows, without the rows and columns left out, with the repairs, in UTF-8 (byte order mark as today). Today a file whose columns are all kept is accepted without writing anything; with layer 1, accepting writes the output whenever the reading changed something (a repair, rows or columns left out, another encoding than UTF-8), so a cleaned file for the next tool needs no extra button. The report lists the reading and the repair counts.
+
+### CLI
+
+- `splitter inspect` prints the reading, the findings and their remedies.
+- `inspect`, `profile`, `review` and `apply` take `--header-row N`, `--no-quotes` and `--repair <name>` for a single run; in a project they use the confirmed reading of the file or its folder.
+- When row 1 cannot be the header, the error proposes the row: `help: rows 1–3 look like a title; use --header-row 4`.
+- `splitter check` reports files that do not fit their folder's reading.
+
+### Phases (each one shippable)
+
+1. **Explicit reading in the core.** `ReadingSettings`, `CsvSource::read`, header row, quotes switch, leave-out switches; stored per folder and file in `checks.toml`; CLI flags; the title-row search becomes a proposal (behaviour change: no silent skip). Tests on Excel-like exports.
+2. **Findings and repairs.** `ReadingFinding` over the whole file, the four repairs, `ColumnFingerprint` and the rule for later changes, output of cleaned files, report and log. Tests per finding.
+3. **The layer-1 page.** `ReadingScreen` with settings, live preview and findings; the folder screen leads to it; the stop rules; the dialog for changes after decisions; English and German texts.
+4. **Docs and check.** README, section 14, the practice (no layer-1 lesson unless asked), screenshots in English and German at 1,360 × 900 and 960 × 640, a 200,000-row file for the background findings.
+
+### Open questions, with proposed answers
+
+1. **Starting values fixed or detected?** Detected for encoding and delimiter, labelled as such; everything that removes rows or changes values only when turned on.
+2. **Does layer 1 stop for every file?** No: for files without a confirmed reading and for files that do not fit their folder's reading.
+3. **Which repairs?** The four technical ones above. Replacements the analyst defines are left out; if wanted later, only single characters for the whole file, never text or patterns, so layer 1 does not turn into a cleaning tool.
+4. **Where is the reading kept?** Per folder in the project's `checks.toml`, with exceptions per file; outside a project for the session, and in a recipe's `[input]` when a recipe is saved, so `apply --recipe` outside a project reads the same way.
+5. **Changing the reading after decisions?** Allowed, with the fingerprint rule and a dialog that names the touched decisions.
+6. **The automatic title-row skip from a17c40e?** Stays until phase 1, which turns it into a proposal.
+7. **Preview size?** The first 200 rows, decoded from the start of the file, so a change redraws at once; findings over the whole file in the background.
