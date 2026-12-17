@@ -100,7 +100,7 @@ impl WorkingSample {
 
     pub(crate) fn measure(&self, step: &Step) -> Result<(PatternStats, RowSpans)> {
         let table = self.engine.match_table(step, self.cells())?;
-        Ok(table.measure(self.cells(), &self.covered))
+        Ok(table.measure(self.cells(), &self.covered, self.analyzed.counted_rows()))
     }
 
     pub(crate) fn corrections(&self, step: &Step) -> Result<Vec<Correction>> {

@@ -711,3 +711,45 @@ fn a_range_set_in_the_review_reads_numbers_the_way_the_values_write_them() {
         assert_eq!(extraction.range.unwrap().decimal_mark, Some(mark));
     }
 }
+
+#[test]
+fn rows_a_column_check_pinned_are_shown_once_but_not_counted() {
+    let mut values = vec!["ohne".to_string(); 19];
+    values.push("16GB".to_string());
+    let pinned = [19, 19, 0];
+    let sample = ColumnSample::evenly_spaced_including(SOURCE_COLUMN, values, 5, &pinned);
+    assert_eq!(sample.cells(), ["ohne", "ohne", "ohne", "16GB"]);
+    assert_eq!(sample.counted_rows(), 3);
+
+    let text = format!("{SOURCE_COLUMN}\nohne\n");
+    let source = CsvSource::from_bytes(
+        "pinned.csv",
+        text.as_bytes(),
+        SEMICOLON,
+        DialectOverrides::default(),
+    )
+    .unwrap();
+    let recipe = Recipe::new(
+        "pinned",
+        InputSettings::new(SOURCE_COLUMN, None, source.dialect()),
+    );
+    let config = ProjectConfig::named("demo");
+    let log = DecisionLog::discarding(&config.log, &recipe.id);
+    let session = ReviewSession::start(
+        &sample,
+        SessionInput::describe(&source, 20),
+        recipe,
+        &config,
+        Path::new("."),
+        log,
+        &[],
+    )
+    .unwrap();
+    let stats = session
+        .evaluate_pattern(StepKind::ExtractValue, r"(\d+)GB")
+        .unwrap();
+    assert_eq!(stats.matched_rows, 0);
+    assert_eq!(stats.coverage, 0.0);
+    let preview = session.preview(10, PreviewRows::Spread).unwrap();
+    assert!(preview.rows.iter().any(|row| row.original == "16GB"));
+}

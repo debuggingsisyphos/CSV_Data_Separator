@@ -5,6 +5,7 @@ use crate::profile::ColumnProfile;
 use crate::recipe::InputSettings;
 use crate::text::Tokenizer;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::str::FromStr;
 
@@ -250,7 +251,7 @@ impl CsvSource {
         if headers.iter().all(String::is_empty) {
             return Err(SplitterError::MissingHeader);
         }
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         for header in &headers {
             if !seen.insert(header) {
                 return Err(SplitterError::DuplicateHeader(header.clone()));
@@ -486,47 +487,58 @@ impl ExampleRows {
     }
 }
 
+/// The values a review works on: evenly spaced over the column, then the rows a column check
+/// pointed at that the spacing missed. Those extra rows are shown, but statistics leave them out,
+/// so that they do not lift a step's coverage, the baseline for later drift warnings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColumnSample {
     column: String,
     cells: Vec<String>,
+    extra_rows: usize,
 }
 
 impl ColumnSample {
     pub fn evenly_spaced(column: &str, values: Vec<String>, max_size: usize) -> Self {
-        let filled: Vec<String> = values
-            .into_iter()
-            .filter(|value| !value.trim().is_empty())
-            .collect();
-        let cells = if filled.len() <= max_size {
-            filled
-        } else {
-            (0..max_size)
-                .map(|position| filled[position * filled.len() / max_size].clone())
-                .collect()
-        };
-        Self {
-            column: column.to_string(),
-            cells,
-        }
+        Self::evenly_spaced_including(column, values, max_size, &[])
     }
 
-    /// An evenly spaced sample that also contains the filled values of the wanted rows.
+    /// An evenly spaced sample that also contains the filled values of the wanted rows, each
+    /// once; those the spacing did not choose come last, as extra rows.
     pub fn evenly_spaced_including(
         column: &str,
         values: Vec<String>,
         max_size: usize,
         wanted_rows: &[usize],
     ) -> Self {
-        let wanted: Vec<String> = wanted_rows
-            .iter()
-            .filter_map(|&row| values.get(row))
-            .filter(|value| !value.trim().is_empty())
-            .cloned()
+        let is_filled = |row: &usize| {
+            values
+                .get(*row)
+                .is_some_and(|value| !value.trim().is_empty())
+        };
+        let wanted: BTreeSet<usize> = wanted_rows.iter().copied().filter(is_filled).collect();
+        let filled: Vec<usize> = (0..values.len()).filter(is_filled).collect();
+        let spaced_size = max_size.saturating_sub(wanted.len());
+        let spaced: Vec<usize> = if filled.len() <= spaced_size {
+            filled
+        } else {
+            (0..spaced_size)
+                .map(|position| filled[position * filled.len() / spaced_size])
+                .collect()
+        };
+        let chosen: BTreeSet<usize> = spaced.iter().copied().collect();
+        let extra: Vec<usize> = wanted
+            .into_iter()
+            .filter(|row| !chosen.contains(row))
             .collect();
-        let mut sample = Self::evenly_spaced(column, values, max_size.saturating_sub(wanted.len()));
-        sample.cells.extend(wanted);
-        sample
+        Self {
+            column: column.to_string(),
+            extra_rows: extra.len(),
+            cells: spaced
+                .into_iter()
+                .chain(extra)
+                .map(|row| values[row].clone())
+                .collect(),
+        }
     }
 
     /// The sample as the steps of a recipe with these input settings see it.
@@ -538,6 +550,7 @@ impl ColumnSample {
                 .iter()
                 .map(|cell| input.read_cell(cell).into_owned())
                 .collect(),
+            extra_rows: self.extra_rows,
         }
     }
 
@@ -547,6 +560,11 @@ impl ColumnSample {
 
     pub fn cells(&self) -> &[String] {
         &self.cells
+    }
+
+    /// The rows statistics count: all but the extra rows at the end.
+    pub fn counted_rows(&self) -> usize {
+        self.cells.len() - self.extra_rows
     }
 
     pub fn len(&self) -> usize {

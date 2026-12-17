@@ -49,6 +49,7 @@ impl AnalyzedToken {
 
 pub struct AnalyzedSample {
     cells: Vec<String>,
+    counted_rows: usize,
     tokens: Vec<Vec<AnalyzedToken>>,
     anchors: Anchors,
     units: UnitSuffixes,
@@ -63,7 +64,8 @@ impl AnalyzedSample {
 
     pub fn analyze(sample: &ColumnSample, tokenizer: &Tokenizer) -> Self {
         let cells = sample.cells().to_vec();
-        let min_support = Self::min_support_for(cells.len());
+        let counted_rows = sample.counted_rows();
+        let min_support = Self::min_support_for(counted_rows);
         let raw_tokens: Vec<Vec<Token>> = cells
             .par_iter()
             .map(|cell| tokenizer.tokenize(cell))
@@ -85,6 +87,7 @@ impl AnalyzedSample {
             .collect();
         Self {
             cells,
+            counted_rows,
             tokens,
             anchors,
             units,
@@ -103,6 +106,11 @@ impl AnalyzedSample {
 
     pub fn cells(&self) -> &[String] {
         &self.cells
+    }
+
+    /// The rows statistics count; the extra rows after them are only shown.
+    pub fn counted_rows(&self) -> usize {
+        self.counted_rows
     }
 
     pub fn tokens(&self, row: usize) -> &[AnalyzedToken] {
@@ -312,7 +320,13 @@ impl MatchTable {
         Self { rows }
     }
 
-    pub fn measure(&self, cells: &[String], covered: &[Vec<Span>]) -> (PatternStats, RowSpans) {
+    /// The statistics over the counted rows, and the matched spans in every row.
+    pub fn measure(
+        &self,
+        cells: &[String],
+        covered: &[Vec<Span>],
+        counted_rows: usize,
+    ) -> (PatternStats, RowSpans) {
         let mut stats = PatternStats::default();
         let mut spans = RowSpans::new();
         let mut values = RowTally::default();
@@ -322,6 +336,13 @@ impl MatchTable {
         let mut example_values = BTreeSet::new();
         for (row, matches) in self.rows.iter().enumerate() {
             let open = matches.open(&covered[row]);
+            if row >= counted_rows {
+                spans.extend(open.iter().map(|found| (row, found.span.clone())));
+                if !open.is_empty() {
+                    rows_with_repeated_values.push(row);
+                }
+                continue;
+            }
             if open.is_empty() {
                 if matches.rejected_by_range {
                     stats.out_of_range_rows += 1;
@@ -356,7 +377,7 @@ impl MatchTable {
             .take(EXAMPLES)
             .map(|row| self.example(row, &cells[row], &covered[row]))
             .collect();
-        stats.coverage = crate::share(stats.matched_rows, cells.len());
+        stats.coverage = crate::share(stats.matched_rows, counted_rows);
         stats.uniqueness = crate::share(
             stats.matched_rows - stats.ambiguous_rows,
             stats.matched_rows,
@@ -567,7 +588,7 @@ impl ProposalEngine {
             .into_par_iter()
             .filter_map(|(id, candidate)| {
                 let table = self.cache.get(&id)?;
-                let (stats, spans) = table.measure(sample.cells(), covered);
+                let (stats, spans) = table.measure(sample.cells(), covered, sample.counted_rows());
                 let score = self.ranker.score(candidate.kind, &stats);
                 Some(Proposal {
                     id,
@@ -579,7 +600,7 @@ impl ProposalEngine {
                 })
             })
             .filter(|proposal| {
-                let is_wanted = pinned.contains(&proposal.id) && proposal.stats.matched_rows > 0;
+                let is_wanted = pinned.contains(&proposal.id) && !proposal.spans.is_empty();
                 is_wanted || proposal.stats.coverage >= min_coverage
             })
             .collect();
