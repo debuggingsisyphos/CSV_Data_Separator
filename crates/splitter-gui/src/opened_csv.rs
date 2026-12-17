@@ -1,7 +1,7 @@
 use crate::language::texts;
 use crate::widgets::VALUE_SEPARATOR;
 use splitter_core::project::Project;
-use splitter_core::{CsvSource, DialectOverrides, Problem, Recipe, SourceProfile, Workspace};
+use splitter_core::{CsvSource, Problem, ReadingSettings, Recipe, SourceProfile, Workspace};
 use std::path::{Path, PathBuf};
 
 pub struct OpenedCsv {
@@ -14,14 +14,32 @@ pub struct OpenedCsv {
 impl OpenedCsv {
     const GOLD_EXTENSION: &'static str = "gold.csv";
 
+    /// Opens the file as the project reads it, or with the default reading outside a project.
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        Self::open_as(path, DialectOverrides::default())
+        let workspace = Self::workspace_of(path);
+        let reading = workspace.reading_of(path)?;
+        Self::open_in(workspace, path, &reading)
     }
 
-    pub fn open_as(path: &Path, overrides: DialectOverrides) -> anyhow::Result<Self> {
-        let directory = Self::directory_of(path);
-        let workspace = Workspace::locate(&directory);
-        let source = workspace.open_csv(path, overrides)?;
+    /// Opens the file read another way, from a fix on a problem's card, and keeps that reading
+    /// in the project.
+    pub fn open_changed(
+        path: &Path,
+        change: impl FnOnce(ReadingSettings) -> ReadingSettings,
+    ) -> anyhow::Result<Self> {
+        let workspace = Self::workspace_of(path);
+        let reading = change(workspace.reading_of(path)?);
+        let opened = Self::open_in(workspace, path, &reading)?;
+        opened.workspace.remember_reading(path, &opened.source)?;
+        Ok(opened)
+    }
+
+    fn open_in(
+        workspace: Workspace,
+        path: &Path,
+        reading: &ReadingSettings,
+    ) -> anyhow::Result<Self> {
+        let source = workspace.open_csv(path, reading)?;
         let profile = source.profile()?;
         Ok(Self {
             path: path.to_path_buf(),
@@ -29,6 +47,10 @@ impl OpenedCsv {
             source,
             profile,
         })
+    }
+
+    fn workspace_of(path: &Path) -> Workspace {
+        Workspace::locate(&Self::directory_of(path))
     }
 
     fn directory_of(path: &Path) -> PathBuf {
@@ -60,6 +82,10 @@ impl OpenedCsv {
         ];
         let left_out = [
             (self.source.rows_above_header(), &texts().rows_above_header),
+            (
+                self.source.empty_rows_left_out(),
+                &texts().empty_rows_left_out,
+            ),
             (self.source.left_out_columns(), &texts().left_out_columns),
         ];
         for (count, noun) in left_out {

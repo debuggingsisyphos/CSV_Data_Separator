@@ -2,16 +2,18 @@ use crate::app::Transition;
 use crate::file_screen::FileScreen;
 use crate::graphics::{Mark, ShareBar};
 use crate::language::{Layer, texts};
-use crate::notices::StatusLine;
+use crate::notices::{Remedy, StatusLine};
 use crate::widgets::{LayerRail, StepBar, StepMove, file_name, path_label};
 use eframe::egui::{CentralPanel, Grid, Panel, RichText, ScrollArea, Ui};
 use splitter_core::project::Project;
-use splitter_core::{CsvFolder, FileState, FolderFile, Workspace};
+use splitter_core::{CsvFolder, FileState, Fix, FolderFile, Workspace};
 use std::path::{Path, PathBuf};
 
 enum FolderAction {
     Select(PathBuf),
     Open(PathBuf),
+    /// Opens the selected file read another way, as a fix on the problem's card says.
+    Reopen(Fix),
     CreateProject,
     Back,
 }
@@ -128,8 +130,10 @@ impl FolderScreen {
     }
 
     pub fn show(&mut self, ui: &mut Ui) -> Option<Transition> {
-        Panel::top("folder_header").show(ui, |ui| self.header(ui));
-        let mut action = self.step_bar().show(ui);
+        let reopen = Panel::top("folder_header")
+            .show(ui, |ui| self.header(ui))
+            .inner;
+        let mut action = self.step_bar().show(ui).or(reopen);
         let file = self
             .selected
             .as_deref()
@@ -186,10 +190,18 @@ impl FolderScreen {
                 self.selected = Some(path);
                 None
             }
-            FolderAction::Open(path) => self
-                .status
-                .report(FileScreen::open(&path))
-                .map(|screen| Transition::OpenFile(Box::new(screen))),
+            FolderAction::Open(path) => {
+                self.selected = Some(path.clone());
+                self.status
+                    .report(FileScreen::open(&path))
+                    .map(|screen| Transition::OpenFile(Box::new(screen)))
+            }
+            FolderAction::Reopen(fix) => {
+                let reopened = FileScreen::reopen(self.selected.as_deref()?, fix)?;
+                self.status
+                    .report(reopened)
+                    .map(|screen| Transition::OpenFile(Box::new(screen)))
+            }
             FolderAction::CreateProject => {
                 let created = Project::init(&self.folder.directory);
                 if let Some(project) = self.status.report(created) {
@@ -202,7 +214,7 @@ impl FolderScreen {
         }
     }
 
-    fn header(&mut self, ui: &mut Ui) {
+    fn header(&mut self, ui: &mut Ui) -> Option<FolderAction> {
         ui.horizontal(|ui| {
             ui.heading(self.folder.name())
                 .on_hover_text(self.folder.directory.display().to_string());
@@ -218,7 +230,10 @@ impl FolderScreen {
                 }
             }
         });
-        self.status.show(ui);
+        match self.status.show_offering(ui, &FileScreen::OPENING_OFFERS)? {
+            Remedy::Act(fix) => Some(FolderAction::Reopen(fix)),
+            Remedy::FileChosen(_) => None,
+        }
     }
 
     fn file_list(&self, ui: &mut Ui) -> Option<FolderAction> {

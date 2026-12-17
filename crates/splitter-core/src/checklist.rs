@@ -1,5 +1,6 @@
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
+use crate::reading::ReadingSettings;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -62,13 +63,20 @@ impl AcceptedFile {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FileChecklist {
-    #[serde(default)]
+    /// How this file is read when it differs from its folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading: Option<ReadingSettings>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub columns: BTreeMap<String, ColumnVerdict>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted: Option<AcceptedFile>,
 }
 
 impl FileChecklist {
+    fn is_empty(&self) -> bool {
+        self.reading.is_none() && self.columns.is_empty() && self.accepted.is_none()
+    }
+
     pub fn kept_columns(&self) -> usize {
         self.columns
             .values()
@@ -89,10 +97,20 @@ impl FileChecklist {
     }
 }
 
-/// The verdicts for the columns of every file in a project, kept in a human-readable file.
+/// How the files of a folder are read, unless a file says otherwise.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FolderChecklist {
+    #[serde(default)]
+    pub reading: ReadingSettings,
+}
+
+/// How the files of a project are read and what was decided about their columns, kept in a
+/// human-readable file. Folders and files are named by their path in the project.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Checklist {
     pub format_version: u32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub folders: BTreeMap<String, FolderChecklist>,
     #[serde(default)]
     pub files: BTreeMap<String, FileChecklist>,
 }
@@ -101,12 +119,16 @@ impl Default for Checklist {
     fn default() -> Self {
         Self {
             format_version: CHECKLIST_FORMAT_VERSION,
+            folders: BTreeMap::new(),
             files: BTreeMap::new(),
         }
     }
 }
 
 impl Checklist {
+    const FOLDER_SEPARATOR: char = '/';
+    const PROJECT_FOLDER: &'static str = ".";
+
     pub fn load(path: &Path) -> Result<Self> {
         if !path.exists() {
             return Ok(Self::default());
@@ -129,6 +151,41 @@ impl Checklist {
         self.files.get(file)?.columns.get(column)
     }
 
+    /// The file's own reading, else its folder's, else the default one.
+    pub fn reading_for(&self, file: &str) -> ReadingSettings {
+        let own = self
+            .files
+            .get(file)
+            .and_then(|checked| checked.reading.clone());
+        own.or_else(|| {
+            let folder = self.folders.get(Self::folder_of(file))?;
+            Some(folder.reading.clone())
+        })
+        .unwrap_or_default()
+    }
+
+    /// A file read in another way than its folder keeps its own reading; changing the reading
+    /// reopens an accepted file, since its output would change.
+    pub fn set_reading(&mut self, file: &str, reading: ReadingSettings) {
+        if self.reading_for(file) == reading {
+            return;
+        }
+        let folder_reading = self
+            .folders
+            .get(Self::folder_of(file))
+            .map(|folder| folder.reading.clone())
+            .unwrap_or_default();
+        let checked = self.files.entry(file.to_string()).or_default();
+        checked.accepted = None;
+        checked.reading = (reading != folder_reading).then_some(reading);
+        self.forget_if_empty(file);
+    }
+
+    fn folder_of(file: &str) -> &str {
+        file.rsplit_once(Self::FOLDER_SEPARATOR)
+            .map_or(Self::PROJECT_FOLDER, |(folder, _)| folder)
+    }
+
     /// Changing a verdict reopens an accepted file.
     pub fn set_verdict(&mut self, file: &str, column: &str, verdict: Option<ColumnVerdict>) {
         let checked = self.files.entry(file.to_string()).or_default();
@@ -142,7 +199,11 @@ impl Checklist {
                 columns.remove(column);
             }
         }
-        if columns.is_empty() {
+        self.forget_if_empty(file);
+    }
+
+    fn forget_if_empty(&mut self, file: &str) {
+        if self.files.get(file).is_some_and(FileChecklist::is_empty) {
             self.files.remove(file);
         }
     }
@@ -159,5 +220,69 @@ impl Checklist {
             .rev()
             .find(|(_, checked)| checked.accepted.is_some() && checked.covers_columns(headers))
             .map(|(file, checked)| (file.as_str(), checked))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reading::RowNumber;
+
+    const FILE: &str = "exporte/januar/artikel.csv";
+
+    fn from_row(number: &str) -> ReadingSettings {
+        ReadingSettings::default().with_header_row(number.parse::<RowNumber>().unwrap())
+    }
+
+    #[test]
+    fn a_file_is_read_as_its_folder_unless_it_has_its_own_reading() {
+        let mut checklist = Checklist::default();
+        assert_eq!(checklist.reading_for(FILE), ReadingSettings::default());
+        checklist.folders.insert(
+            "exporte/januar".to_string(),
+            FolderChecklist {
+                reading: from_row("4"),
+            },
+        );
+        assert_eq!(checklist.reading_for(FILE), from_row("4"));
+        assert_eq!(
+            checklist.reading_for("artikel.csv"),
+            ReadingSettings::default()
+        );
+
+        checklist.set_reading(FILE, from_row("2"));
+        assert_eq!(checklist.reading_for(FILE), from_row("2"));
+        checklist.set_reading(FILE, from_row("4"));
+        assert!(
+            checklist.file(FILE).is_none(),
+            "the folder's reading is not repeated"
+        );
+    }
+
+    #[test]
+    fn a_new_reading_reopens_an_accepted_file_and_is_kept_with_its_verdicts() {
+        let mut checklist = Checklist::default();
+        checklist.set_verdict(FILE, "Preis", Some(ColumnVerdict::keep()));
+        checklist.accept(
+            FILE,
+            AcceptedFile {
+                sha256: ContentHash::of(b"x"),
+                rows: 1,
+                output: None,
+            },
+        );
+        checklist.set_reading(FILE, from_row("3"));
+        assert!(checklist.file(FILE).unwrap().accepted.is_none());
+        checklist.set_verdict(FILE, "Preis", None);
+        assert_eq!(checklist.reading_for(FILE), from_row("3"));
+    }
+
+    #[test]
+    fn a_checklist_without_readings_is_written_as_before() {
+        let mut checklist = Checklist::default();
+        checklist.set_verdict(FILE, "Preis", Some(ColumnVerdict::keep()));
+        let text = toml_edit::ser::to_string_pretty(&checklist).unwrap();
+        assert!(!text.contains("folders"), "{text}");
+        assert!(!text.contains("reading"), "{text}");
     }
 }

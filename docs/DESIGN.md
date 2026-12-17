@@ -74,6 +74,7 @@ The original column is always kept. Any text that no accepted rule covers goes i
 crates/
   splitter-core/      library: no terminal/UI code, no printing
     io/          CSV dialect + encoding detection, column loading, sampling, input hashing
+    reading      how a file is read: ReadingSettings, header row, delimiter (see 20)
     tokenize/    tokenizer, shapes, unit-suffix learning
     propose/     Proposer trait + proposers, Ranker trait + heuristic ranker, pattern evaluation
     recipe/      data model, TOML (de)serialization, validation, format versioning + migration hook
@@ -475,7 +476,7 @@ at = "2026-12-11T10:17:40Z"
 ### Decision log
 
 - One file per session, `log/<UTC timestamp>_<user>_<session id>.jsonl`, written append-only. Separate files avoid merge conflicts when the project is synced with git.
-- Every line has the fields `schema` (currently 4), `ts`, `session`, `user`, `recipe_id` and `event`; `recipe_id` is left out on `column_checked`, `file_accepted` and `suggestion_answered`, which belong to no recipe.
+- Every line has the fields `schema` (currently 5), `ts`, `session`, `user`, `recipe_id` and `event`; `recipe_id` is left out on `column_checked`, `file_accepted`, `suggestion_answered` and `reading_confirmed`, which belong to no recipe.
 - **Events:**
   - `session_start`: input file name, sha256, row count, column, engine version
   - `proposal_shown`
@@ -484,7 +485,7 @@ at = "2026-12-11T10:17:40Z"
   - `column_checked`: input file name, sha256, column and `outcome`, the verdict (`{"verdict":"keep"}` or `{"verdict":"split","recipe":"recipes/x.toml","done":true}`), or `null` when a verdict is taken back. Written by the GUI's column checklist into a log of its own per file visit.
   - `file_accepted`: input file name, sha256, row count and the output written (`null` when every column is kept).
   - `suggestion_answered`: input file name, sha256, column, `rule` (its stable name), `answer` (`leave` or `change`), `pre_set` (the analyst kept the rule's own answer), `rows` it is about and `examples`, which follow the privacy setting (hashed, or left out with `"none"`). Written by the GUI for each suggestion shown when the column is kept or opened for splitting, not for every change of an answer.
-- Schema 2 added `column_checked` and the optional `recipe_id`, schema 3 `file_accepted`, schema 4 `suggestion_answered`; older lines stay valid.
+- Schema 2 added `column_checked` and the optional `recipe_id`, schema 3 `file_accepted`, schema 4 `suggestion_answered`, schema 5 `reading_confirmed` (the file and how it is read, only what differs from the default reading); older lines stay valid.
 - **Privacy:** with `values = "hashed"`, example values and top values are replaced by sha256 hashes; with `"none"` they are left out.
 - **Purpose:** training data for a later ranking model. Record features, not just outcomes.
 
@@ -560,7 +561,7 @@ splitter check  <FOLDER>
 
 - **Encoding:** strip a UTF-8 BOM; a UTF-16 byte order mark means UTF-16 (see 14). Valid UTF-8 is read as UTF-8; anything else as Windows-1252.
 - **Delimiter:** try `;`, `,`, `\t` and `|` with a real CSV parser on the first 100 records, and choose the one that gives a consistent field count greater than 1. On a tie, choose `;` for `de-*` locales and `,` otherwise.
-- A header row is assumed. Duplicate header names are an error. A column without a name that is empty in every row is left out (spreadsheets save such columns when cells beyond the data were once touched; `inspect` and the GUI's file header say how many); one column without a name that holds values is read (e.g. the index column pandas writes), several are an error (`unnamed_columns`) that names their positions. When the first row cannot be the header (empty, or several columns with values but without a name, as with a title such as "Artikelexport Dezember;;;;" above the table), the header is the first of the first 20 rows that can be one and holds more than twice as many values as every row above it; the rows above are left out and counted (`rows_above_header`). The condition keeps a header with gaps (`a;;;b`) from being skipped for a fuller data row.
+- A header row is assumed. Duplicate header names are an error. A column without a name that is empty in every row is left out (spreadsheets save such columns when cells beyond the data were once touched; `inspect` and the GUI's file header say how many); one column without a name that holds values is read (e.g. the index column pandas writes), several are an error (`unnamed_columns`) that names their positions. When the first row cannot be the header (empty, or several columns with values but without a name, as with a title such as "Artikelexport Dezember;;;;" above the table), reading stops with `title_above_header`, which proposes the first of the first 20 rows that can be the header and holds more than twice as many values as every row above it (`Fix::ReadFromHeaderRow`); the condition keeps a header with gaps (`a;;;b`) from losing to a fuller data row. Read with that header row (section 20), the rows above are left out and counted (`rows_above_header`).
 
 ### Review screen (terminal)
 
@@ -1182,7 +1183,7 @@ Back is in the bar and in the rail on purpose. The bar is the sequence (back, on
 
 ## 20. Plan: reading and preparing the file (layer 1)
 
-Status: planned.
+Status: phase 1 built (see "Built in phase 1" below); phases 2–5 planned.
 
 ### The idea
 
@@ -1357,6 +1358,15 @@ The output is the file as read and prepared: header row and data rows, without t
 3. **The layer-1 page.** `ReadingScreen` with the reading settings, the preparation list, the whole-file preview with its marks, jumps, filter, detail strip and original view, the rule editor, the character list and the findings; the folder screen leads to it; the stop rules; the dialog for changes after decisions; English and German texts.
 4. **Preparation in the other layers.** **Prepare this column…** in layer 3, layer 2's whitespace suggestion as a rule, `prepared_with` in recipes and the offer to add missing rules, the note on new characters.
 5. **Docs and check.** README, section 14, the practice (no layer-1 lesson unless asked), screenshots in English and German at 1,360 × 900 and 960 × 640, a 200,000-row file for the background work.
+
+**Built in phase 1.**
+
+- `ReadingSettings` (`reading.rs`) replaces `DialectOverrides`: encoding and delimiter are `None` while left to detection, the header row is a `RowNumber` counted from 1, the delimiter a `Delimiter` (one ASCII character, `\t` for tab). `CsvSource::open` and `from_bytes` take it; the plan's name `read` was not needed. Only values that differ from the default are written.
+- A title above the table stops reading with `title_above_header` and `Fix::ReadFromHeaderRow(row)`; read with that header row, the rows above are left out and counted. `leave_out_unnamed_empty_columns = false` keeps such columns as unnamed columns, so more than one gives `unnamed_columns`. Empty rows are left out and counted (`empty_rows_left_out`), also from the output.
+- `checks.toml` holds `[folders."<folder>".reading]` (the project root is `"."`) and `[files."<file>".reading]`; a file keeps its own reading only where it differs from its folder's, and a new reading reopens an accepted file. `Workspace::reading_of` gives a file's reading, `remember_reading` keeps it and logs `reading_confirmed` (log schema 5).
+- Until the layer-1 page exists, the window sets a file's reading from the problem card: **Read from row N** and **Read repaired** (on the start card, the folder and the file) open the file that way and keep the reading for the file. A folder's reading is written by hand for now; phase 3's page confirms it.
+- The CLI takes `--header-row N` and `--no-quotes` next to `--delimiter` and `--encoding`; every command reads a file as its project keeps it, the flags win for the run.
+- Moved to phase 2: the reading in a recipe's `[input]` for `apply --recipe` outside a project. A recipe stores the encoding that was detected, and forcing it on other files would garble them without the findings that notice it.
 
 ### Decisions
 

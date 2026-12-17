@@ -1,13 +1,13 @@
 mod support;
 
 use splitter_core::{
-    CharacterIssue, ColumnSample, CsvSource, DialectOverrides, Fix, ProblemKind, RowFilter,
-    SplitterError, TextEncoding,
+    CharacterIssue, ColumnSample, CsvSource, Delimiter, Fix, ProblemKind, ReadingSettings,
+    RowFilter, RowNumber, SplitterError, TextEncoding,
 };
 use support::{COMMA, SEMICOLON, demo_text, windows_1252};
 
 fn source(bytes: &[u8], preferred: u8) -> CsvSource {
-    CsvSource::from_bytes("test.csv", bytes, preferred, DialectOverrides::default())
+    CsvSource::from_bytes("test.csv", bytes, preferred, &ReadingSettings::default())
         .expect("valid csv")
 }
 
@@ -92,11 +92,11 @@ fn quoted_fields_with_embedded_quotes_are_read_correctly() {
 
 #[test]
 fn overrides_take_precedence_over_detection() {
-    let overrides = DialectOverrides {
-        delimiter: Some(COMMA),
-        encoding: Some(TextEncoding::Windows1252),
+    let reading = ReadingSettings {
+        delimiter: Some(Delimiter::try_from(COMMA).unwrap()),
+        ..ReadingSettings::default().with_encoding(TextEncoding::Windows1252)
     };
-    let source = CsvSource::from_bytes("x.csv", b"a,b\n1,2\n", SEMICOLON, overrides).unwrap();
+    let source = CsvSource::from_bytes("x.csv", b"a,b\n1,2\n", SEMICOLON, &reading).unwrap();
     assert_eq!(source.dialect().delimiter, COMMA);
     assert_eq!(source.dialect().encoding, TextEncoding::Windows1252);
 }
@@ -107,7 +107,7 @@ fn duplicate_headers_are_rejected() {
         "x.csv",
         b"a;a\n1;2\n",
         SEMICOLON,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     );
     assert!(matches!(result, Err(SplitterError::DuplicateHeader(name)) if name == "a"));
 }
@@ -135,12 +135,26 @@ fn one_column_without_a_name_but_with_values_is_read() {
     assert_eq!(source.column_values("").unwrap(), ["0", "1"]);
 }
 
+const TITLED_EXPORT: &[u8] = b"Artikelliste M\xc3\xa4rz;;;;\n;;;;\nID;Beschreibung;Preis;;\n1;\"Kabel, 2 m / \"\"Pro\"\"\";5;;\n2;Monitor 27\", 4K;199;;\n";
+
 #[test]
-fn title_rows_above_the_header_are_left_out() {
-    let source = source(
-        b"Artikelliste M\xc3\xa4rz;;;;\n;;;;\nID;Beschreibung;Preis;;\n1;\"Kabel, 2 m / \"\"Pro\"\"\";5;;\n2;Monitor 27\", 4K;199;;\n",
-        COMMA,
-    );
+fn a_title_above_the_header_is_proposed_not_skipped() {
+    let error = CsvSource::from_bytes("x.csv", TITLED_EXPORT, COMMA, &ReadingSettings::default())
+        .err()
+        .expect("the title row cannot be the header");
+    let header_row: RowNumber = "3".parse().unwrap();
+    assert!(matches!(error, SplitterError::HeaderFurtherDown(row) if row == header_row));
+    let problem = error.problem();
+    assert_eq!(problem.kind, ProblemKind::TitleAboveHeader);
+    assert_eq!(problem.fixes, [Fix::ReadFromHeaderRow(header_row)]);
+    assert!(problem.summary.starts_with("rows 1–2 look like a title"));
+    assert!(problem.fixes[0].to_string().contains("--header-row 3"));
+}
+
+#[test]
+fn rows_above_the_named_header_row_are_left_out() {
+    let reading = ReadingSettings::default().with_header_row("3".parse().unwrap());
+    let source = CsvSource::from_bytes("x.csv", TITLED_EXPORT, COMMA, &reading).unwrap();
     assert_eq!(source.headers(), ["ID", "Beschreibung", "Preis"]);
     assert_eq!(source.rows_above_header(), 2);
     assert_eq!(source.left_out_columns(), 2);
@@ -160,7 +174,7 @@ fn a_header_with_gaps_is_not_skipped_for_a_fuller_data_row() {
         "x.csv",
         b"a;;;b\n1;x;y;2\n3;u;v;4\n",
         SEMICOLON,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     );
     assert!(matches!(result, Err(SplitterError::UnnamedColumns(_))));
 }
@@ -171,9 +185,55 @@ fn several_columns_without_a_name_but_with_values_are_rejected() {
         "x.csv",
         b"a;;;b;\n1;x;y;2;\n",
         SEMICOLON,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     );
     assert!(matches!(result, Err(SplitterError::UnnamedColumns(positions)) if positions == [2, 3]));
+}
+
+#[test]
+fn empty_columns_without_a_name_can_be_kept() {
+    let reading = ReadingSettings {
+        leave_out_unnamed_empty_columns: false,
+        ..ReadingSettings::default()
+    };
+    let one = CsvSource::from_bytes("x.csv", b"a;;b\n1;;2\n", SEMICOLON, &reading).unwrap();
+    assert_eq!(one.headers(), ["a", "", "b"]);
+    assert_eq!(one.left_out_columns(), 0);
+    let several = CsvSource::from_bytes("x.csv", b"a;;;b\n1;;;2\n", SEMICOLON, &reading);
+    assert!(
+        matches!(several, Err(SplitterError::UnnamedColumns(positions)) if positions == [2, 3])
+    );
+}
+
+#[test]
+fn empty_rows_are_left_out_and_counted_unless_kept() {
+    let bytes = b"a;b\n1;2\n;\n \t; \n3;4\n";
+    let left_out = source(bytes, SEMICOLON);
+    assert_eq!(left_out.records().count(), 2);
+    assert_eq!(left_out.empty_rows_left_out(), 2);
+    assert_eq!(left_out.profile().unwrap().rows, 2);
+
+    let reading = ReadingSettings {
+        leave_out_empty_rows: false,
+        ..ReadingSettings::default()
+    };
+    let kept = CsvSource::from_bytes("x.csv", bytes, SEMICOLON, &reading).unwrap();
+    assert_eq!(kept.records().count(), 4);
+    assert_eq!(kept.empty_rows_left_out(), 0);
+}
+
+#[test]
+fn quotes_can_be_read_as_plain_characters() {
+    let bytes = b"Artikel;Bezeichnung\n1;Monitor 27\" matt\n2;\"Kabel\n";
+    let reading = ReadingSettings {
+        quotes_mark_fields: false,
+        ..ReadingSettings::default()
+    };
+    let source = CsvSource::from_bytes("x.csv", bytes, SEMICOLON, &reading).unwrap();
+    assert_eq!(
+        source.column_values("Bezeichnung").unwrap(),
+        ["Monitor 27\" matt", "\"Kabel"]
+    );
 }
 
 #[test]
@@ -248,10 +308,7 @@ fn text_converted_twice_is_noticed_and_can_be_read_repaired() {
         "repaired.csv",
         converted_twice,
         SEMICOLON,
-        DialectOverrides {
-            encoding: Some(TextEncoding::Utf8Twice),
-            ..DialectOverrides::default()
-        },
+        &ReadingSettings::default().with_encoding(TextEncoding::Utf8Twice),
     )
     .unwrap();
     assert_eq!(

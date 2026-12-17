@@ -1,8 +1,9 @@
 use crate::checklist::{AcceptedFile, Checklist, ColumnVerdict, FileChecklist};
-use crate::csv_source::{CsvSource, DialectOverrides};
+use crate::csv_source::CsvSource;
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
 use crate::profile::{ShapeCount, ShapeTally};
+use crate::reading::ReadingSettings;
 use crate::recipe::Recipe;
 use crate::warning::Warning;
 use crate::workspace::Workspace;
@@ -176,7 +177,7 @@ impl FolderFile {
         &self,
         workspace: &Workspace,
         checklist: &Checklist,
-        overrides: DialectOverrides,
+        reading: &ReadingSettings,
     ) -> Result<FileCheck> {
         let known = match (self.state, &self.checked) {
             (FileState::Accepted, _) => return Ok(FileCheck::Accepted),
@@ -184,7 +185,7 @@ impl FolderFile {
             (FileState::Changed, Some(checked)) => Some((None, checked)),
             _ => None,
         };
-        let source = workspace.open_csv(&self.path, overrides)?;
+        let source = workspace.open_csv(&self.path, reading)?;
         let known = known.or_else(|| {
             checklist
                 .accepted_with_columns(source.headers())

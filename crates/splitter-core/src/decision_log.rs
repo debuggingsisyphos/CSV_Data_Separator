@@ -1,9 +1,11 @@
 use crate::checklist::ColumnVerdict;
+use crate::csv_source::CsvSource;
 use crate::draft::ProposalDraft;
 use crate::error::{Result, SplitterError};
 use crate::identity::{ProposalId, RecipeId, SessionId, StepId, now_timestamp};
 use crate::project::{LogSettings, ValuePrivacy};
 use crate::proposal::PatternStats;
+use crate::reading::ReadingSettings;
 use crate::recipe::ENGINE_VERSION;
 use crate::session::SessionInput;
 use crate::step::ProposalKind;
@@ -13,7 +15,7 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const LOG_SCHEMA_VERSION: u32 = 4;
+pub const LOG_SCHEMA_VERSION: u32 = 5;
 
 pub trait DecisionSink: Send {
     fn record(&mut self, record: &LogRecord) -> Result<()>;
@@ -108,6 +110,11 @@ pub enum LogEvent {
         sha256: String,
         rows: usize,
         output: Option<String>,
+    },
+    ReadingConfirmed {
+        input_file: String,
+        sha256: String,
+        reading: ReadingSettings,
     },
     SuggestionAnswered {
         input_file: String,
@@ -382,6 +389,16 @@ impl DecisionLog {
             sha256: input.sha256.to_string(),
             rows: input.rows,
             output: output.map(str::to_string),
+        })
+    }
+
+    /// How a file is to be read, as the analyst set it; only what differs from the default reading
+    /// is written.
+    pub fn reading_confirmed(&mut self, source: &CsvSource) -> Result<()> {
+        self.record(LogEvent::ReadingConfirmed {
+            input_file: source.file_name().to_string(),
+            sha256: source.fingerprint().to_string(),
+            reading: source.reading().clone(),
         })
     }
 

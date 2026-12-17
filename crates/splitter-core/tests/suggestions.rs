@@ -8,7 +8,7 @@ use splitter_core::{
     SessionInput, Suggestion, Suggestions, TextEncoding,
 };
 use splitter_core::{Candidate, ContentHash, CsvDialect, ProposalKind, RuleDefinition};
-use splitter_core::{CsvSource, DialectOverrides, FileColumns};
+use splitter_core::{CsvSource, FileColumns, ReadingSettings};
 use std::path::Path;
 use support::generated::{Generated, ROWS, Seeded};
 
@@ -345,7 +345,7 @@ fn a_file_read_once_checks_each_column_against_the_others() {
         "teile.csv",
         text.as_bytes(),
         DELIMITER as u8,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     )
     .expect("valid csv");
     let columns = FileColumns::read(&source).expect("readable");

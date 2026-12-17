@@ -4,7 +4,7 @@ use splitter_core::project::Project;
 use splitter_core::{
     AcceptedFile, Checklist, ColumnVerdict, ContentHash, CsvFolder, FilePlan, FileState,
     FolderSummary, InputSettings, REPORT_VERSION, Recipe, RuleDefinition, SessionInput, ShapeTally,
-    Step, ValueExtraction, ValueRange, Warning, Workspace,
+    SplitterError, Step, ValueExtraction, ValueRange, Warning, Workspace,
 };
 use std::path::Path;
 use support::SEMICOLON;
@@ -51,7 +51,7 @@ fn column_recipe(column: &str, output: &str, body: &str) -> Recipe {
         "artikel.csv",
         ARTICLES.as_bytes(),
         SEMICOLON,
-        Default::default(),
+        &Default::default(),
     )
     .unwrap();
     let mut recipe = Recipe::new(column, InputSettings::new(column, None, source.dialect()));
@@ -171,7 +171,7 @@ fn a_dry_run_reports_every_recipe_and_writes_nothing() {
     let workspace = project(directory.path());
     write(directory.path(), "artikel.csv", ARTICLES);
     let source = workspace
-        .open_csv(&directory.path().join("artikel.csv"), Default::default())
+        .open_csv(&directory.path().join("artikel.csv"), &Default::default())
         .unwrap();
     let recipes = [
         column_recipe("Bezeichnung", "RAM_GB", r"(\d+)GB"),
@@ -193,7 +193,7 @@ fn accepted_files_are_logged() {
         "artikel.csv",
         ARTICLES.as_bytes(),
         SEMICOLON,
-        Default::default(),
+        &Default::default(),
     )
     .unwrap();
     let mut log = workspace.checks_log().unwrap();
@@ -208,12 +208,57 @@ fn accepted_files_are_logged() {
 }
 
 #[test]
+fn a_reading_set_for_a_file_is_kept_in_the_project_and_logged() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = project(directory.path());
+    let titled = format!("Artikelexport M\u{e4}rz;;\n{ARTICLES}");
+    write(directory.path(), "exporte/maerz.csv", &titled);
+    let path = directory.path().join("exporte/maerz.csv");
+    let default = workspace.reading_of(&path).unwrap();
+    let error = workspace.open_csv(&path, &default).err().unwrap();
+    let SplitterError::HeaderFurtherDown(header_row) = error else {
+        panic!("the title is noticed: {error}");
+    };
+
+    let reading = default.with_header_row(header_row);
+    let source = workspace.open_csv(&path, &reading).unwrap();
+    workspace.remember_reading(&path, &source).unwrap();
+
+    assert_eq!(workspace.reading_of(&path).unwrap(), reading);
+    let checklist = workspace.checklist().unwrap();
+    assert!(
+        checklist
+            .file("exporte/maerz.csv")
+            .unwrap()
+            .reading
+            .is_some()
+    );
+    let log_dir = workspace.project().unwrap().log_dir();
+    let logged: Vec<serde_json::Value> = std::fs::read_dir(log_dir)
+        .unwrap()
+        .flat_map(|entry| {
+            std::fs::read_to_string(entry.unwrap().path())
+                .unwrap()
+                .lines()
+                .map(String::from)
+                .collect::<Vec<_>>()
+        })
+        .map(|line| serde_json::from_str(&line).unwrap())
+        .collect();
+    let record = logged
+        .iter()
+        .find(|record| record["event"] == "reading_confirmed")
+        .expect("the reading is logged");
+    assert_eq!(record["reading"]["header_row"], 2);
+}
+
+#[test]
 fn a_different_delimiter_alone_does_not_send_a_taken_over_column_back() {
     let directory = tempfile::tempdir().unwrap();
     let workspace = project(directory.path());
     write(directory.path(), "artikel.csv", ARTICLES);
     let source = workspace
-        .open_csv(&directory.path().join("artikel.csv"), Default::default())
+        .open_csv(&directory.path().join("artikel.csv"), &Default::default())
         .unwrap();
     let mut made_for_commas = column_recipe("Bezeichnung", "RAM_GB", r"(\d+)GB");
     made_for_commas.input.delimiter = ',';
@@ -258,7 +303,7 @@ fn a_report_lists_its_warnings_with_kind_figures_and_message() {
     let workspace = project(directory.path());
     write(directory.path(), "artikel.csv", ARTICLES);
     let source = workspace
-        .open_csv(&directory.path().join("artikel.csv"), Default::default())
+        .open_csv(&directory.path().join("artikel.csv"), &Default::default())
         .unwrap();
     let mut recipe = column_recipe("Bezeichnung", "RAM_GB", r"(\d+)GB");
     recipe.input.delimiter = ',';
@@ -302,7 +347,7 @@ fn a_kept_column_whose_shapes_changed_goes_back_to_a_person() {
 
     write(directory.path(), "februar.csv", ARTICLES);
     let same = workspace
-        .open_csv(&directory.path().join("februar.csv"), Default::default())
+        .open_csv(&directory.path().join("februar.csv"), &Default::default())
         .unwrap();
     assert!(
         plan.columns_to_review(&workspace, &same)
@@ -315,7 +360,7 @@ fn a_kept_column_whose_shapes_changed_goes_back_to_a_person() {
         .replace("2;AMD", "B-22;AMD");
     write(directory.path(), "maerz.csv", &renumbered);
     let changed = workspace
-        .open_csv(&directory.path().join("maerz.csv"), Default::default())
+        .open_csv(&directory.path().join("maerz.csv"), &Default::default())
         .unwrap();
     let reviews = plan.columns_to_review(&workspace, &changed).unwrap();
     assert_eq!(reviews.len(), 1);

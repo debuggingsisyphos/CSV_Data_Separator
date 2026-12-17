@@ -1,9 +1,9 @@
 mod support;
 
 use splitter_core::{
-    ColumnSample, CsvSource, DecimalMark, DecisionLog, DialectOverrides, GoldStandard,
-    InputSettings, OnMultiple, PreviewRows, ProjectConfig, ProposalId, Recipe, ReviewSession,
-    SessionInput, Span, Step, StepKind, ValuePrivacy, ValueRange,
+    ColumnSample, CsvSource, DecimalMark, DecisionLog, GoldStandard, InputSettings, OnMultiple,
+    PreviewRows, ProjectConfig, ProposalId, ReadingSettings, Recipe, ReviewSession, SessionInput,
+    Span, Step, StepKind, ValuePrivacy, ValueRange,
 };
 use std::path::Path;
 use support::{SEMICOLON, demo_path};
@@ -25,7 +25,7 @@ impl DemoInput {
         let source = CsvSource::open(
             &demo_path(file_name),
             SEMICOLON,
-            DialectOverrides::default(),
+            &ReadingSettings::default(),
         )
         .expect("demo file opens");
         let values = source.column_values(SOURCE_COLUMN).unwrap();
@@ -113,7 +113,7 @@ fn column_accuracies(recipe: &Recipe, gold_file: &str) -> Vec<(String, f64)> {
     let gold_source = CsvSource::open(
         &demo_path(gold_file),
         SEMICOLON,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     )
     .unwrap();
     let gold = GoldStandard::read(&gold_source, recipe).unwrap();
@@ -460,7 +460,7 @@ fn decision_log_records_features_and_respects_privacy() {
         .unwrap();
     assert_eq!(accepted["column_name"], "Kerne");
     assert_eq!(accepted["user"], "analyst");
-    assert_eq!(accepted["schema"], 4);
+    assert_eq!(accepted["schema"], 5);
     assert_eq!(accepted["proposal"]["rank"], 1);
     let example = accepted["proposal"]["stats"]["examples"][0]
         .as_str()
@@ -674,7 +674,7 @@ fn session_over(values: &[&str]) -> ReviewSession {
         "values.csv",
         text.as_bytes(),
         SEMICOLON,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     )
     .unwrap();
     let column = source.column_values(SOURCE_COLUMN).unwrap();
@@ -749,7 +749,7 @@ fn rows_a_column_check_pinned_are_shown_once_but_not_counted() {
         "pinned.csv",
         text.as_bytes(),
         SEMICOLON,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     )
     .unwrap();
     let recipe = Recipe::new(

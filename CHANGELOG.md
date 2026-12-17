@@ -18,6 +18,14 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
   that was open.
 - Enter on a column with nothing to change leaves it as it is and opens the next column; **Split
   anyway…** is a click.
+- **How a file is read is explicit.** A title above the table is no longer skipped silently: splitter
+  stops with "rows 1–3 look like a title above the table" and proposes the header row. In the window the
+  error card offers **Read from row 4**; on the command line `--header-row 4` reads it. `--no-quotes`
+  reads `"` as a plain character. In a project the reading is kept in `checks.toml`, for a file or for a
+  whole folder, and used by the window and every command; **Read repaired** is kept there too.
+- Rows without a single value are left out, also from the split file, and the file header says how
+  many.
+- The decision log gains `reading_confirmed` (schema 5).
 
 ### Fixes
 
@@ -27,9 +35,9 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
   many. Several columns without
   a name that do hold values give an error that names their positions.
 - A title above the table (`Artikelexport Dezember;;;;`, an export date, an empty row) made the first
-  row look like a header with many unnamed columns. When the first row cannot be the header, splitter
-  now takes the first of the next rows that names every column with values and is clearly fuller than
-  the rows above; those rows are left out, also from the split file, and the file header says how many.
+  row look like a header with many unnamed columns. splitter now names the row that looks like the
+  header and reads from it when asked (see above); the rows above are left out, also from the split
+  file, and the file header says how many.
 - **Ignore as noise** on a category proposal (`Notebook | Ultrabook | …`) failed with "the recipe is not
   valid"; the category is now removed from the leftover text, only with the values kept in **Refine**.
 

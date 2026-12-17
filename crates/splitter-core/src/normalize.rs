@@ -1,6 +1,7 @@
-use crate::csv_source::{CsvSource, DialectOverrides};
+use crate::csv_source::CsvSource;
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
+use crate::reading::ReadingSettings;
 use crate::rule::compile_regex;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -185,7 +186,7 @@ impl MapTable {
         path: &Path,
         recorded_path: &Path,
     ) -> Result<(BTreeMap<String, String>, FileFingerprint)> {
-        let source = CsvSource::open(path, MAP_FILE_DELIMITER, DialectOverrides::default())?;
+        let source = CsvSource::open(path, MAP_FILE_DELIMITER, &ReadingSettings::default())?;
         let mut entries = BTreeMap::new();
         for record in source.records() {
             let record = record?;

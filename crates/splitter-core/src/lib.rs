@@ -13,6 +13,7 @@ pub mod profile;
 pub mod project;
 pub mod proposal;
 pub mod proposers;
+pub mod reading;
 pub mod recipe;
 pub mod replacing_file;
 pub mod rule;
@@ -32,8 +33,8 @@ pub use apply::{
 };
 pub use checklist::{AcceptedFile, Checklist, ColumnVerdict, FileChecklist};
 pub use csv_source::{
-    ColumnFill, ColumnSample, CsvDialect, CsvSource, DialectOverrides, ExampleRows, RaggedRows,
-    RecordWidth, SourceProfile, SourceRecord, TextEncoding,
+    ColumnFill, ColumnSample, CsvDialect, CsvSource, ExampleRows, RaggedRows, RecordWidth,
+    SourceProfile, SourceRecord, TextEncoding,
 };
 pub use decision_log::{
     Decision, DecisionDetails, DecisionLog, DecisionSink, DiscardingSink, JsonLinesFile, LogEvent,
@@ -62,6 +63,7 @@ pub use proposal::{
     SharedClaim, ValueCount,
 };
 pub use proposers::{ProposalContext, Proposer};
+pub use reading::{Delimiter, ReadingSettings, RowNumber};
 pub use recipe::{DeclinedProposal, InputSettings, OutputSettings, Placement, Recipe};
 pub use replacing_file::ReplacingFile;
 pub use rule::{RuleDefinition, RuleMatch};

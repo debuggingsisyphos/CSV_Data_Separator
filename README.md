@@ -344,6 +344,19 @@ error[file_syntax]: the file has a syntax error
 
 A file whose umlauts read `Ã¤` was converted twice (often opened as windows-1252 and saved as UTF-8 again).
 splitter warns about it; `--encoding utf-8-twice` reads it repaired.
+
+When the first row cannot name the columns, as with a title above the table, splitter stops and proposes the
+row that looks like the header:
+```
+error[title_above_header]: rows 1–3 look like a title above the table; the header looks like row 4
+  = help: read the header from row 4 (`--header-row 4`)
+```
+`--header-row N` reads the column names from row N and leaves the rows above out; `--no-quotes` reads `"` as a
+plain character, for files whose values hold inches (`27"`) without quoting their fields. Empty rows are left
+out and counted. In a project, how a file is read is kept in `checks.toml` (`[files."<file>".reading]`, or
+`[folders."<folder>".reading]` for all files of a folder): the window keeps it when you choose **Read from
+row 4** or **Read repaired** on the error card, and every command reads the file that way; flags given on the
+command line win for that run.
 Excel's "Unicode text" export (UTF-16 with a byte order mark, tab-separated) is recognized and read
 (`utf-16le`, `utf-16be`); the output is always UTF-8.
 

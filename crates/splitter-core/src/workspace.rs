@@ -1,10 +1,11 @@
 use crate::apply::{ApplyJob, ApplyOptions, PlanReport};
 use crate::checklist::Checklist;
-use crate::csv_source::{ColumnSample, CsvSource, DialectOverrides};
+use crate::csv_source::{ColumnSample, CsvSource};
 use crate::decision_log::DecisionLog;
 use crate::error::{Result, SplitterError};
 use crate::evaluation::{EvaluationReport, GoldStandard};
 use crate::project::{Project, ProjectConfig};
+use crate::reading::ReadingSettings;
 use crate::recipe::Recipe;
 use crate::replacing_file::ReplacingFile;
 use crate::session::{ReviewSession, SessionInput};
@@ -247,9 +248,31 @@ impl Workspace {
         self.base_dir().join(path)
     }
 
-    pub fn open_csv(&self, path: &Path, overrides: DialectOverrides) -> Result<CsvSource> {
+    /// How the file is read: as the project's checklist says for it or its folder, else the
+    /// default reading.
+    pub fn reading_of(&self, path: &Path) -> Result<ReadingSettings> {
+        Ok(self.checklist()?.reading_for(&self.project_path(path)))
+    }
+
+    pub fn open_csv(&self, path: &Path, reading: &ReadingSettings) -> Result<CsvSource> {
         let preferred = self.config().locale.preferred_delimiter();
-        CsvSource::open(path, preferred, overrides)
+        CsvSource::open(path, preferred, reading)
+    }
+
+    /// Keeps how the file was read in the project's checklist and logs it; without a project
+    /// nothing is kept.
+    pub fn remember_reading(&self, path: &Path, source: &CsvSource) -> Result<()> {
+        if self.project.is_none() {
+            return Ok(());
+        }
+        let file = self.project_path(path);
+        let mut checklist = self.checklist()?;
+        if checklist.reading_for(&file) == *source.reading() {
+            return Ok(());
+        }
+        checklist.set_reading(&file, source.reading().clone());
+        self.save_checklist(&checklist)?;
+        self.checks_log()?.reading_confirmed(source)
     }
 
     pub fn sample(&self, source: &CsvSource, column: &str) -> Result<(ColumnSample, usize)> {

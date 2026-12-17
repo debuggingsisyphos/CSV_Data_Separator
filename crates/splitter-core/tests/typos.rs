@@ -1,9 +1,9 @@
 mod support;
 
 use splitter_core::{
-    ApplyJob, ApplyOptions, ApplyReport, ColumnSample, CsvSource, DecisionLog, DialectOverrides,
-    FieldStatus, InputSettings, PreviewRows, ProjectConfig, ProposalKind, Recipe, ReviewSession,
-    RuleDefinition, SessionInput, Step, TypoTolerance, ValueExtraction,
+    ApplyJob, ApplyOptions, ApplyReport, ColumnSample, CsvSource, DecisionLog, FieldStatus,
+    InputSettings, PreviewRows, ProjectConfig, ProposalKind, ReadingSettings, Recipe,
+    ReviewSession, RuleDefinition, SessionInput, Step, TypoTolerance, ValueExtraction,
 };
 use std::path::Path;
 use support::SEMICOLON;
@@ -18,7 +18,7 @@ fn source(text: &str) -> CsvSource {
         "test.csv",
         text.as_bytes(),
         SEMICOLON,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     )
     .unwrap()
 }

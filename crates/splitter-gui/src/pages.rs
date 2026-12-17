@@ -12,8 +12,8 @@ use eframe::egui::{
     Window,
 };
 use splitter_core::{
-    ApplyOptions, ApplyReport, DialectOverrides, EvaluationReport, FieldStatus, Fix, PlanReport,
-    Recipe, ReviewSession, StatusTally, StepKind, StepReport, Workspace,
+    ApplyOptions, ApplyReport, EvaluationReport, FieldStatus, Fix, PlanReport, Recipe,
+    ReviewSession, StatusTally, StepKind, StepReport, Workspace,
 };
 use std::path::{Path, PathBuf};
 
@@ -413,7 +413,7 @@ impl TestPage {
         recipe: &Recipe,
         gold: &Path,
     ) -> anyhow::Result<EvaluationReport> {
-        let gold = workspace.open_csv(gold, DialectOverrides::default())?;
+        let gold = workspace.open_csv(gold, &workspace.reading_of(gold)?)?;
         Ok(workspace.evaluate(recipe, &gold)?)
     }
 

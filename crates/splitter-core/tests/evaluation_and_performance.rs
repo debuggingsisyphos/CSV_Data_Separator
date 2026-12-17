@@ -1,8 +1,8 @@
 mod support;
 
 use splitter_core::{
-    ApplyJob, ApplyOptions, ColumnSample, CsvSource, DecisionLog, DialectOverrides, FlagExtraction,
-    GoldStandard, ProjectConfig, Recipe, ReviewSession, RuleDefinition, SessionInput, Step,
+    ApplyJob, ApplyOptions, ColumnSample, CsvSource, DecisionLog, FlagExtraction, GoldStandard,
+    ProjectConfig, ReadingSettings, Recipe, ReviewSession, RuleDefinition, SessionInput, Step,
     TypoTolerance, ValueRange,
 };
 use std::path::Path;
@@ -20,7 +20,7 @@ fn gold(recipe: &Recipe, text: &str) -> GoldStandard {
         "gold.csv",
         text.as_bytes(),
         SEMICOLON,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     )
     .unwrap();
     GoldStandard::read(&source, recipe).unwrap()
@@ -85,7 +85,7 @@ fn a_gold_file_without_expected_columns_is_rejected() {
         "gold.csv",
         b"Bezeichnung\nDell Latitude 5440\n",
         SEMICOLON,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     )
     .unwrap();
     assert!(GoldStandard::read(&source, &recipe).is_err());
@@ -150,7 +150,7 @@ fn a_hundred_thousand_rows_stay_within_the_time_budget() {
         "catalog.csv",
         text.as_bytes(),
         SEMICOLON,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     )
     .unwrap();
     let config = ProjectConfig::named("performance");
@@ -233,7 +233,7 @@ fn profiling_a_hundred_thousand_rows_stays_within_the_time_budget() {
         "catalog.csv",
         text.as_bytes(),
         SEMICOLON,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     )
     .unwrap();
     for column in [SOURCE_COLUMN, ID_COLUMN] {

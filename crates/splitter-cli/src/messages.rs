@@ -14,7 +14,9 @@ pub const HELP_STATUS_COLUMN: &str = "Add a column that lists the fields needing
 pub const READING: &str = "while reading";
 pub const HELP_DELIMITER: &str = "Override the detected delimiter (one character, or \\t for tab)";
 pub const HELP_ENCODING: &str = "Override the detected encoding: utf-8, windows-1252, utf-16le, utf-16be (Excel's Unicode text, detected by its byte order mark), or utf-8-twice for UTF-8 that was converted twice (Ã¤ instead of ä)";
-pub const INVALID_DELIMITER: &str = "the delimiter must be a single ASCII character or \\t";
+pub const HELP_HEADER_ROW: &str =
+    "Read the column names from this row (counted from 1); the rows above it are left out";
+pub const HELP_NO_QUOTES: &str = "Read quotes as plain characters, for files whose values contain single \" (inches) and whose fields are not quoted";
 pub const ERROR: &str = "error";
 
 pub const LABEL_FILE: &str = "File";
@@ -26,6 +28,8 @@ pub const LABEL_SHORT_ROWS: &str = "Short rows";
 pub const LABEL_LEFT_OUT: &str = "Left out";
 pub const EMPTY_UNNAMED_COLUMN: &str = "empty column without a name";
 pub const EMPTY_UNNAMED_COLUMNS: &str = "empty columns without a name";
+pub const EMPTY_ROW: &str = "empty row";
+pub const EMPTY_ROWS: &str = "empty rows";
 pub const ROW_ABOVE_HEADER: &str = "row above the header";
 pub const ROWS_ABOVE_HEADER: &str = "rows above the header";
 pub const LABEL_COLUMNS: &str = "Columns (filled rows)";

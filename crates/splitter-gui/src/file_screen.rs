@@ -13,7 +13,7 @@ use eframe::egui::{
     Button, CentralPanel, CollapsingHeader, ComboBox, Grid, KeyboardShortcut, Modifiers, Panel,
     RichText, ScrollArea, Ui,
 };
-use splitter_core::{CsvFolder, DialectOverrides, Fix, RaggedRows, TextEncoding};
+use splitter_core::{CsvFolder, Fix, RaggedRows, TextEncoding};
 use std::path::Path;
 use std::time::Duration;
 
@@ -61,13 +61,31 @@ impl FileScreen {
         }
     }
 
+    /// The fixes a problem from opening a file can offer: they open it read another way.
+    pub const OPENING_OFFERS: [Offer; 2] =
+        [Offer::Act(Fix::ReadRepaired), Offer::ReadFromProposedRow];
+
     /// Opens a file; one with the same columns as an accepted file takes over its checks.
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        Self::open_as(path, DialectOverrides::default())
+        Self::opened(OpenedCsv::open(path)?)
     }
 
-    fn open_as(path: &Path, overrides: DialectOverrides) -> anyhow::Result<Self> {
-        let mut checks = FileChecks::new(OpenedCsv::open_as(path, overrides)?)?;
+    /// Opens the file again, read as the chosen fix says; `None` for a fix that is no reading.
+    pub fn reopen(path: &Path, fix: Fix) -> Option<anyhow::Result<Self>> {
+        let opened = match fix {
+            Fix::ReadRepaired => OpenedCsv::open_changed(path, |reading| {
+                reading.with_encoding(TextEncoding::Utf8Twice)
+            }),
+            Fix::ReadFromHeaderRow(row) => {
+                OpenedCsv::open_changed(path, |reading| reading.with_header_row(row))
+            }
+            _ => return None,
+        };
+        Some(opened.and_then(Self::opened))
+    }
+
+    fn opened(opened: OpenedCsv) -> anyhow::Result<Self> {
+        let mut checks = FileChecks::new(opened)?;
         let taken_over = checks.take_over_known();
         let mut screen = Self::new(checks);
         if let Some(Some(taken_over)) = screen.status.report(taken_over) {
@@ -77,14 +95,6 @@ impl FileScreen {
             screen.status.problem(problem);
         }
         Ok(screen)
-    }
-
-    fn open_repaired(path: &Path) -> anyhow::Result<Self> {
-        let repaired = DialectOverrides {
-            encoding: Some(TextEncoding::Utf8Twice),
-            ..DialectOverrides::default()
-        };
-        Self::open_as(path, repaired)
     }
 
     pub fn path(&self) -> &Path {
@@ -372,12 +382,11 @@ impl FileScreen {
             let reloaded = self.checks.reload();
             self.status.report(reloaded);
         }
-        let offers = [Offer::Act(Fix::ReadRepaired)];
-        if let Some(Remedy::Act(Fix::ReadRepaired)) = self.status.show_offering(ui, &offers) {
-            let repaired = Self::open_repaired(&self.checks.opened.path);
-            transition = self
-                .status
-                .report(repaired)
+        let chosen = self.status.show_offering(ui, &Self::OPENING_OFFERS);
+        if let Some(Remedy::Act(fix)) = chosen {
+            let reopened = Self::reopen(&self.checks.opened.path, fix);
+            transition = reopened
+                .and_then(|reopened| self.status.report(reopened))
                 .map(|screen| Transition::OpenFile(Box::new(screen)));
         }
         transition

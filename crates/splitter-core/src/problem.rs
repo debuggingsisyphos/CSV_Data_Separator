@@ -1,4 +1,5 @@
 use crate::SplitterError;
+use crate::reading::RowNumber;
 use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
@@ -28,6 +29,12 @@ impl Problem {
 
     pub fn at(mut self, location: Location) -> Self {
         self.location = Some(location);
+        self
+    }
+
+    /// Puts a fix that only this problem's particulars make possible first.
+    pub fn offering(mut self, fix: Fix) -> Self {
+        self.fixes.insert(0, fix);
         self
     }
 
@@ -97,7 +104,7 @@ impl fmt::Display for ProblemReport {
             writeln!(formatter, "  = cause: {cause}")?;
         }
         for fix in &problem.fixes {
-            writeln!(formatter, "  = help: {}", fix.advice())?;
+            writeln!(formatter, "  = help: {fix}")?;
         }
         Ok(())
     }
@@ -113,6 +120,7 @@ pub enum ProblemKind {
     CsvMalformed,
     FileSyntax,
     NoHeader,
+    TitleAboveHeader,
     DuplicateHeader,
     UnnamedColumns,
     UnknownColumn,
@@ -139,6 +147,7 @@ impl ProblemKind {
             Self::CsvMalformed => "csv_malformed",
             Self::FileSyntax => "file_syntax",
             Self::NoHeader => "no_header",
+            Self::TitleAboveHeader => "title_above_header",
             Self::DuplicateHeader => "duplicate_header",
             Self::UnnamedColumns => "unnamed_columns",
             Self::UnknownColumn => "unknown_column",
@@ -160,6 +169,7 @@ impl ProblemKind {
             Self::CsvMalformed => &[Fix::CheckCsvLine],
             Self::FileSyntax => &[Fix::CorrectFile],
             Self::NoHeader => &[Fix::AddHeader],
+            Self::TitleAboveHeader => &[],
             Self::DuplicateHeader => &[Fix::RenameHeaders],
             Self::UnnamedColumns => &[Fix::RenameHeaders],
             Self::UnknownColumn => &[Fix::ChooseColumn],
@@ -243,12 +253,13 @@ pub enum Fix {
     UpdateSplitter,
     CreateProject,
     ReadRepaired,
+    ReadFromHeaderRow(RowNumber),
 }
 
-impl Fix {
-    /// The advice in words (English; the GUI words it in its language).
-    pub fn advice(self) -> &'static str {
-        match self {
+/// The advice in words (English; the GUI words it in its language).
+impl fmt::Display for Fix {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let advice = match self {
             Self::CheckPath => {
                 "check that the path is right; the file may have been moved or renamed"
             }
@@ -272,7 +283,14 @@ impl Fix {
             Self::ReadRepaired => {
                 "read the file repaired (`--encoding utf-8-twice`), or save it again as UTF-8"
             }
-        }
+            Self::ReadFromHeaderRow(row) => {
+                return write!(
+                    formatter,
+                    "read the header from row {row} (`--header-row {row}`)"
+                );
+            }
+        };
+        formatter.write_str(advice)
     }
 }
 

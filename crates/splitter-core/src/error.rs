@@ -1,4 +1,5 @@
-use crate::problem::{Location, Problem, ProblemKind, TextPosition};
+use crate::problem::{Fix, Location, Problem, ProblemKind, TextPosition};
+use crate::reading::RowNumber;
 use std::io::ErrorKind;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,8 @@ pub enum SplitterError {
     },
     #[error("the input has no header row")]
     MissingHeader,
+    #[error("{above} like a title above the table; the header looks like row {0}", above = rows_above(*.0))]
+    HeaderFurtherDown(RowNumber),
     #[error("the header name '{0}' occurs more than once")]
     DuplicateHeader(String),
     #[error("columns {} have no name but hold values", list_numbers(.0))]
@@ -94,6 +97,10 @@ impl SplitterError {
                 })
                 .because(reason),
             Self::MissingHeader => Problem::new(ProblemKind::NoHeader, self.to_string()),
+            Self::HeaderFurtherDown(header_row) => {
+                Problem::new(ProblemKind::TitleAboveHeader, self.to_string())
+                    .offering(Fix::ReadFromHeaderRow(*header_row))
+            }
             Self::DuplicateHeader(name) => Problem::new(
                 ProblemKind::DuplicateHeader,
                 "a column name occurs more than once",
@@ -164,6 +171,15 @@ impl SplitterError {
                 position: None,
             })
             .because(source)
+    }
+}
+
+/// `row 1 looks` or `rows 1–3 look`: the rows above a header row.
+fn rows_above(header_row: RowNumber) -> String {
+    match header_row.previous() {
+        Some(last) if last.is_first() => format!("row {last} looks"),
+        Some(last) => format!("rows {}–{last} look", RowNumber::FIRST),
+        None => String::new(),
     }
 }
 

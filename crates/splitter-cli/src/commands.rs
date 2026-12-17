@@ -11,9 +11,9 @@ use anyhow::{Context, ensure};
 use clap::{Args, Parser, Subcommand};
 use splitter_core::project::Project;
 use splitter_core::{
-    AnalyzedSample, ApplyOptions, ColumnSample, CsvFolder, CsvSource, DialectOverrides,
-    EvaluationReport, FileCheck, FilePlan, FileState, FolderFile, InputSettings, ProblemReport,
-    Recipe, RowContext, SplitterError, Suggestions, TextEncoding, Tokenizer, Workspace,
+    AnalyzedSample, ApplyOptions, ColumnSample, CsvFolder, CsvSource, Delimiter, EvaluationReport,
+    FileCheck, FilePlan, FileState, FolderFile, InputSettings, ProblemReport, ReadingSettings,
+    Recipe, RowContext, RowNumber, SplitterError, Suggestions, TextEncoding, Tokenizer, Workspace,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -24,28 +24,41 @@ pub struct Cli {
     #[command(subcommand)]
     command: Command,
     #[command(flatten)]
-    dialect: DialectArgs,
+    reading: ReadingArgs,
 }
 
+/// How a file is read for this run, over what the project keeps for it or its folder.
 #[derive(Args)]
-struct DialectArgs {
-    #[arg(long, global = true, value_parser = parse_delimiter, help = messages::HELP_DELIMITER)]
-    delimiter: Option<u8>,
+struct ReadingArgs {
+    #[arg(long, global = true, help = messages::HELP_DELIMITER)]
+    delimiter: Option<Delimiter>,
     #[arg(long, global = true, help = messages::HELP_ENCODING)]
     encoding: Option<TextEncoding>,
+    #[arg(long, global = true, help = messages::HELP_HEADER_ROW)]
+    header_row: Option<RowNumber>,
+    #[arg(long, global = true, help = messages::HELP_NO_QUOTES)]
+    no_quotes: bool,
 }
 
-impl DialectArgs {
-    fn overrides(&self) -> DialectOverrides {
-        DialectOverrides {
-            delimiter: self.delimiter,
-            encoding: self.encoding,
+impl ReadingArgs {
+    fn applied_to(&self, kept: ReadingSettings) -> ReadingSettings {
+        ReadingSettings {
+            encoding: self.encoding.or(kept.encoding),
+            delimiter: self.delimiter.or(kept.delimiter),
+            header_row: self.header_row.unwrap_or(kept.header_row),
+            quotes_mark_fields: kept.quotes_mark_fields && !self.no_quotes,
+            ..kept
         }
     }
 
+    fn reading_of(&self, workspace: &Workspace, path: &Path) -> anyhow::Result<ReadingSettings> {
+        Ok(self.applied_to(workspace.reading_of(path)?))
+    }
+
     fn open_csv(&self, workspace: &Workspace, path: &Path) -> anyhow::Result<CsvSource> {
-        let source = workspace
-            .open_csv(path, self.overrides())
+        let source = self
+            .reading_of(workspace, path)
+            .and_then(|reading| Ok(workspace.open_csv(path, &reading)?))
             .with_context(|| format!("{} {}", messages::READING, path.display()))?;
         if let Some(problem) = source.encoding_problem() {
             eprint!("{}", ProblemReport::from(problem));
@@ -96,12 +109,12 @@ impl Cli {
     pub fn run(&self) -> anyhow::Result<Outcome> {
         match &self.command {
             Command::Init(command) => command.run(),
-            Command::Inspect(command) => command.run(&self.dialect),
-            Command::Profile(command) => command.run(&self.dialect),
-            Command::Review(command) => command.run(&self.dialect),
-            Command::Apply(command) => command.run(&self.dialect),
-            Command::Test(command) => command.run(&self.dialect),
-            Command::Check(command) => command.run(&self.dialect),
+            Command::Inspect(command) => command.run(&self.reading),
+            Command::Profile(command) => command.run(&self.reading),
+            Command::Review(command) => command.run(&self.reading),
+            Command::Apply(command) => command.run(&self.reading),
+            Command::Test(command) => command.run(&self.reading),
+            Command::Check(command) => command.run(&self.reading),
         }
     }
 }
@@ -145,14 +158,6 @@ impl InitCommand {
     }
 }
 
-fn parse_delimiter(text: &str) -> Result<u8, String> {
-    match text {
-        "\\t" | "tab" => Ok(b'\t'),
-        single if single.len() == 1 && single.is_ascii() => Ok(single.as_bytes()[0]),
-        _ => Err(messages::INVALID_DELIMITER.to_string()),
-    }
-}
-
 #[derive(Args)]
 struct InspectCommand {
     csv: PathBuf,
@@ -163,9 +168,9 @@ struct InspectCommand {
 impl InspectCommand {
     const SAMPLE_VALUES_SHOWN: usize = 10;
 
-    fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
+    fn run(&self, reading: &ReadingArgs) -> anyhow::Result<Outcome> {
         let workspace = current_workspace()?;
-        let source = dialect.open_csv(&workspace, &self.csv)?;
+        let source = reading.open_csv(&workspace, &self.csv)?;
         let profile = source.profile()?;
         let column_sample = match &self.column {
             Some(column) => {
@@ -202,9 +207,9 @@ struct ProfileCommand {
 }
 
 impl ProfileCommand {
-    fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
+    fn run(&self, reading: &ReadingArgs) -> anyhow::Result<Outcome> {
         let workspace = current_workspace()?;
-        let source = dialect.open_csv(&workspace, &self.csv)?;
+        let source = reading.open_csv(&workspace, &self.csv)?;
         let profile = source.column_profile(&self.column)?;
         let context = RowContext::of_source(&source, &self.column)?;
         let suggestions = Suggestions::for_column(&profile, &context);
@@ -233,9 +238,9 @@ struct ReviewCommand {
 }
 
 impl ReviewCommand {
-    fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
+    fn run(&self, reading: &ReadingArgs) -> anyhow::Result<Outcome> {
         let workspace = current_workspace()?;
-        let source = dialect.open_csv(&workspace, &self.csv)?;
+        let source = reading.open_csv(&workspace, &self.csv)?;
         let recipe_path = self.recipe_path(&workspace, &source)?;
         let recipe = self.open_or_create_recipe(&recipe_path, &source)?;
         if workspace.project().is_none() {
@@ -310,9 +315,9 @@ struct ApplyCommand {
 }
 
 impl ApplyCommand {
-    fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
+    fn run(&self, reading: &ReadingArgs) -> anyhow::Result<Outcome> {
         if self.csv.is_dir() {
-            return self.run_on_folder(dialect);
+            return self.run_on_folder(reading);
         }
         ensure!(!self.recipe.is_empty(), messages::RECIPE_REQUIRED);
         let workspace = current_workspace()?;
@@ -321,7 +326,7 @@ impl ApplyCommand {
             .iter()
             .map(|path| Recipe::load(path))
             .collect::<Result<Vec<Recipe>, _>>()?;
-        let source = dialect.open_csv(&workspace, &self.csv)?;
+        let source = reading.open_csv(&workspace, &self.csv)?;
         let out_path = self
             .out
             .clone()
@@ -341,7 +346,7 @@ impl ApplyCommand {
 
     /// Writes the output of every accepted file that is unchanged since, with the recipes of its
     /// checks, to the output it was accepted with.
-    fn run_on_folder(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
+    fn run_on_folder(&self, reading: &ReadingArgs) -> anyhow::Result<Outcome> {
         ensure!(
             self.recipe.is_empty() && self.out.is_none(),
             messages::FOLDER_APPLY_ARGUMENTS
@@ -351,7 +356,7 @@ impl ApplyCommand {
             .files
             .iter()
             .map(|file| {
-                self.apply_accepted(&workspace, file, dialect)
+                self.apply_accepted(&workspace, file, reading)
                     .with_context(|| format!("{} {}", messages::READING, file.path.display()))
             })
             .collect::<anyhow::Result<Vec<FolderApplyLine>>>()?;
@@ -363,7 +368,7 @@ impl ApplyCommand {
         &self,
         workspace: &Workspace,
         file: &FolderFile,
-        dialect: &DialectArgs,
+        reading: &ReadingArgs,
     ) -> anyhow::Result<FolderApplyLine> {
         let name = file.name();
         let accepted = file
@@ -378,7 +383,7 @@ impl ApplyCommand {
         let Some(output) = &accepted.output else {
             return Ok(FolderApplyLine::NothingToWrite { name });
         };
-        let source = dialect.open_csv(workspace, &file.path)?;
+        let source = reading.open_csv(workspace, &file.path)?;
         let plan = FilePlan::of(checked, workspace)?;
         let output = workspace.resolve_project_path(output);
         let report = workspace.apply(&plan.recipes, &source, &output, &self.options(workspace))?;
@@ -419,14 +424,15 @@ struct CheckCommand {
 }
 
 impl CheckCommand {
-    fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
+    fn run(&self, reading: &ReadingArgs) -> anyhow::Result<Outcome> {
         let (workspace, folder) = project_folder(&self.folder)?;
         let checklist = workspace.checklist()?;
         let checks = folder
             .files
             .iter()
             .map(|file| {
-                file.check(&workspace, &checklist, dialect.overrides())
+                let file_reading = reading.applied_to(checklist.reading_for(&file.key));
+                file.check(&workspace, &checklist, &file_reading)
                     .with_context(|| format!("{} {}", messages::READING, file.path.display()))
             })
             .collect::<anyhow::Result<Vec<FileCheck>>>()?;
@@ -456,10 +462,10 @@ struct TestCommand {
 }
 
 impl TestCommand {
-    fn run(&self, dialect: &DialectArgs) -> anyhow::Result<Outcome> {
+    fn run(&self, reading: &ReadingArgs) -> anyhow::Result<Outcome> {
         let workspace = current_workspace()?;
         let recipe = Recipe::load(&self.recipe)?;
-        let gold = dialect.open_csv(&workspace, &self.gold)?;
+        let gold = reading.open_csv(&workspace, &self.gold)?;
         let report = workspace.evaluate(&recipe, &gold)?;
         print!(
             "{}",

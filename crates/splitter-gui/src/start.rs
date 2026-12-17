@@ -4,7 +4,7 @@ use crate::file_screen::FileScreen;
 use crate::folder_screen::FolderScreen;
 use crate::graphics::StepBadge;
 use crate::language::{self, Language, texts};
-use crate::notices::{InlineError, StatusLine};
+use crate::notices::{InlineError, Remedy, StatusLine};
 use crate::settings::Settings;
 use crate::tutorial::Practice;
 use crate::widgets::{StepBar, StepMove, entered};
@@ -181,12 +181,12 @@ impl StartScreen {
                 .map(|review| Transition::StartReview(Box::new(review)));
         }
         ui.add_space(Self::SECTION_SPACING);
-        self.status.show(ui);
+        let reopened = self.reopen_from_card(ui);
         ui.horizontal(|ui| {
             ui.add(StepBadge(1));
             ui.heading(texts().csv_step);
         });
-        let opened = self.target_choice(ui);
+        let opened = reopened.or(self.target_choice(ui));
         ui.add_space(Self::SECTION_SPACING);
         ui.horizontal(|ui| {
             ui.add(StepBadge(2));
@@ -247,6 +247,18 @@ impl StartScreen {
             chosen.select();
             self.status.report(Settings::remember_language(chosen));
         }
+    }
+
+    /// Shows how the last action went; a file that could not be opened as it was read is opened
+    /// again as the fix chosen on the card says.
+    fn reopen_from_card(&mut self, ui: &mut Ui) -> Option<Transition> {
+        let Remedy::Act(fix) = self.status.show_offering(ui, &FileScreen::OPENING_OFFERS)? else {
+            return None;
+        };
+        let reopened = FileScreen::reopen(Path::new(&self.path), fix)?;
+        self.status
+            .report(reopened)
+            .map(|screen| Transition::OpenFile(Box::new(screen)))
     }
 
     fn open_target(&mut self, target: StartTarget) -> Option<Transition> {

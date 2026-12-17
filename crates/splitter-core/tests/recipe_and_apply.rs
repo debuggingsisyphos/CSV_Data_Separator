@@ -2,9 +2,9 @@ mod support;
 
 use splitter_core::{
     ApplyJob, ApplyOptions, Checklist, ColumnProgress, ColumnVerdict, CompiledRecipe, CsvSource,
-    DecimalMark, DialectOverrides, FieldStatus, FlagExtraction, InputSettings, OnMultiple,
-    Placement, PlanReport, Recipe, RuleDefinition, SplitterError, Step, ValueExtraction,
-    ValueRange, Warning, Workspace,
+    DecimalMark, FieldStatus, FlagExtraction, InputSettings, OnMultiple, Placement, PlanReport,
+    ReadingSettings, Recipe, RuleDefinition, SplitterError, Step, ValueExtraction, ValueRange,
+    Warning, Workspace,
 };
 use std::path::Path;
 use support::{SEMICOLON, demo_path, demo_text};
@@ -18,7 +18,7 @@ fn source(text: &str) -> CsvSource {
         "test.csv",
         text.as_bytes(),
         SEMICOLON,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     )
     .unwrap()
 }
@@ -362,7 +362,7 @@ fn named_source(file_name: &str, text: &str) -> CsvSource {
         file_name,
         text.as_bytes(),
         SEMICOLON,
-        DialectOverrides::default(),
+        &ReadingSettings::default(),
     )
     .unwrap()
 }

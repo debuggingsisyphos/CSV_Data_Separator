@@ -151,6 +151,7 @@ pub struct Texts {
     pub rows: Counted,
     pub left_out_columns: Counted,
     pub rows_above_header: Counted,
+    pub empty_rows_left_out: Counted,
     pub project: &'static str,
     pub no_project_hint: &'static str,
     pub create_project: &'static str,
@@ -471,6 +472,7 @@ pub struct ProblemTexts {
     pub retry_button: &'static str,
     pub other_file_button: &'static str,
     pub read_repaired_button: &'static str,
+    pub read_from_header_row_button: Template,
     pub details: &'static str,
     pub error_code: &'static str,
     pub copy_details: &'static str,
@@ -485,6 +487,7 @@ pub struct ProblemTexts {
     pub csv_malformed: &'static str,
     pub file_syntax: &'static str,
     pub no_header: &'static str,
+    pub title_above_header: &'static str,
     pub duplicate_header: &'static str,
     pub unnamed_columns: &'static str,
     pub unknown_column: &'static str,
@@ -509,6 +512,7 @@ pub struct ProblemTexts {
     pub update_splitter: &'static str,
     pub create_project: &'static str,
     pub read_repaired: &'static str,
+    pub read_from_header_row: Template,
 }
 
 impl ProblemTexts {
@@ -521,6 +525,7 @@ impl ProblemTexts {
             ProblemKind::CsvMalformed => self.csv_malformed,
             ProblemKind::FileSyntax => self.file_syntax,
             ProblemKind::NoHeader => self.no_header,
+            ProblemKind::TitleAboveHeader => self.title_above_header,
             ProblemKind::DuplicateHeader => self.duplicate_header,
             ProblemKind::UnnamedColumns => self.unnamed_columns,
             ProblemKind::UnknownColumn => self.unknown_column,
@@ -533,8 +538,8 @@ impl ProblemTexts {
         }
     }
 
-    pub fn advice(&self, fix: Fix) -> &'static str {
-        match fix {
+    pub fn advice(&self, fix: Fix) -> String {
+        let advice = match fix {
             Fix::CheckPath => self.check_path,
             Fix::CloseOtherProgram => self.close_other_program,
             Fix::Retry => self.retry,
@@ -550,15 +555,18 @@ impl ProblemTexts {
             Fix::UpdateSplitter => self.update_splitter,
             Fix::CreateProject => self.create_project,
             Fix::ReadRepaired => self.read_repaired,
-        }
+            Fix::ReadFromHeaderRow(row) => return self.read_from_header_row.fill(&[&row]),
+        };
+        advice.to_string()
     }
 
     /// The label of a fix that is a button on the problem's card.
-    pub fn button(&self, fix: Fix) -> &'static str {
+    pub fn button(&self, fix: Fix) -> String {
         match fix {
-            Fix::Retry => self.retry_button,
-            Fix::ChooseOtherFile => self.other_file_button,
-            Fix::ReadRepaired => self.read_repaired_button,
+            Fix::Retry => self.retry_button.to_string(),
+            Fix::ChooseOtherFile => self.other_file_button.to_string(),
+            Fix::ReadRepaired => self.read_repaired_button.to_string(),
+            Fix::ReadFromHeaderRow(row) => self.read_from_header_row_button.fill(&[&row]),
             other => self.advice(other),
         }
     }

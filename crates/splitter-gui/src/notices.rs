@@ -21,23 +21,27 @@ enum Notice {
 pub enum Offer {
     Act(Fix),
     ChooseFile(Fix, FileChoice),
+    /// Reading the file again from the header row the problem proposes, whichever it is.
+    ReadFromProposedRow,
 }
 
 impl Offer {
-    fn fix(self) -> Fix {
+    fn answers(self, fix: Fix) -> bool {
         match self {
-            Self::Act(fix) | Self::ChooseFile(fix, _) => fix,
+            Self::Act(offered) | Self::ChooseFile(offered, _) => offered == fix,
+            Self::ReadFromProposedRow => matches!(fix, Fix::ReadFromHeaderRow(_)),
         }
     }
 
-    fn button(self, ui: &mut Ui, start: &Path) -> Option<CardAction> {
-        let label = texts().problems.button(self.fix());
+    /// The button for the problem's own fix, which carries the problem's particulars.
+    fn button(self, ui: &mut Ui, start: &Path, fix: Fix) -> Option<CardAction> {
+        let label = texts().problems.button(fix);
         match self {
-            Self::Act(fix) => ui
+            Self::Act(_) | Self::ReadFromProposedRow => ui
                 .button(label)
                 .clicked()
                 .then_some(CardAction::Remedy(Remedy::Act(fix))),
-            Self::ChooseFile(_, choice) => match choice.button(label).show(ui, start)? {
+            Self::ChooseFile(_, choice) => match choice.button(&label).show(ui, start)? {
                 Ok(path) => Some(CardAction::Remedy(Remedy::FileChosen(path))),
                 Err(unavailable) => Some(CardAction::DialogFailed(unavailable)),
             },
@@ -208,9 +212,11 @@ impl ProblemCard<'_> {
         for fix in fixes {
             ui.horizontal_wrapped(|ui| {
                 ui.label(words.advice(*fix));
-                let offer = self.offers.iter().find(|offer| offer.fix() == *fix);
+                let offer = self.offers.iter().find(|offer| offer.answers(*fix));
                 if let Some(offer) = offer {
-                    action = action.take().or(offer.button(ui, &self.start_folder()));
+                    action = action
+                        .take()
+                        .or(offer.button(ui, &self.start_folder(), *fix));
                 }
             });
         }

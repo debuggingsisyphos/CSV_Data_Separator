@@ -2,6 +2,7 @@ use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
 use crate::problem::{Problem, ProblemKind};
 use crate::profile::ColumnProfile;
+use crate::reading::{ReadingSettings, RowNumber};
 use crate::recipe::InputSettings;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -123,21 +124,16 @@ pub struct CsvDialect {
     pub encoding: TextEncoding,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct DialectOverrides {
-    pub delimiter: Option<u8>,
-    pub encoding: Option<TextEncoding>,
-}
-
 impl CsvDialect {
     pub const CANDIDATE_DELIMITERS: [u8; 4] = *b";,\t|";
     const RECORDS_INSPECTED: usize = 100;
 
-    pub fn detect_delimiter(text: &str, preferred: u8) -> u8 {
+    pub fn detect_delimiter(text: &str, preferred: u8, quotes_mark_fields: bool) -> u8 {
         let consistent_field_counts: Vec<(u8, usize)> = Self::CANDIDATE_DELIMITERS
             .iter()
             .filter_map(|&delimiter| {
-                Self::consistent_field_count(text, delimiter).map(|count| (delimiter, count))
+                Self::consistent_field_count(text, delimiter, quotes_mark_fields)
+                    .map(|count| (delimiter, count))
             })
             .collect();
         let widest = consistent_field_counts
@@ -156,11 +152,16 @@ impl CsvDialect {
         }
     }
 
-    fn consistent_field_count(text: &str, delimiter: u8) -> Option<usize> {
+    fn consistent_field_count(
+        text: &str,
+        delimiter: u8,
+        quotes_mark_fields: bool,
+    ) -> Option<usize> {
         let mut reader = csv::ReaderBuilder::new()
             .has_headers(false)
             .flexible(true)
             .delimiter(delimiter)
+            .quoting(quotes_mark_fields)
             .from_reader(text.as_bytes());
         let mut field_counts = reader
             .records()
@@ -182,19 +183,20 @@ impl CsvDialect {
 pub struct CsvSource {
     file_name: String,
     text: String,
+    reading: ReadingSettings,
     dialect: CsvDialect,
     fingerprint: ContentHash,
     header: HeaderRow,
+    empty_rows_left_out: usize,
 }
 
 /// The header row's names and where the columns read sit in the file. A column without a name
-/// that is empty in every row is left out: spreadsheets leave such columns behind when cells
-/// beyond the data were once touched. When the first row cannot be the header, as with a title
-/// above the table, the header is the first row that names every column with values and is
-/// clearly fuller than each row above it.
+/// that is empty in every row is left out, unless the reading keeps it: spreadsheets leave such
+/// columns behind when cells beyond the data were once touched. When the first row cannot be the
+/// header, as with a title above the table, the row that looks like the header is proposed.
 #[derive(Debug, Clone, Default)]
 struct HeaderRow {
-    row: usize,
+    row: RowNumber,
     names: Vec<String>,
     positions: Vec<usize>,
     width: usize,
@@ -205,33 +207,43 @@ impl HeaderRow {
     const MOST_FILLED_SHARE_ABOVE: f64 = 0.5;
 
     fn read(source: &CsvSource) -> Result<Self> {
-        let first_row = Self::at(source, 0);
-        let first_row_is_no_header = matches!(
-            first_row,
-            Err(SplitterError::UnnamedColumns(_) | SplitterError::MissingHeader)
-        );
+        let header_row = source.reading.header_row;
+        let header = Self::at(source, header_row);
+        let first_row_is_no_header = header_row.is_first()
+            && matches!(
+                header,
+                Err(SplitterError::UnnamedColumns(_) | SplitterError::MissingHeader)
+            );
         if !first_row_is_no_header {
-            return first_row;
+            return header;
         }
+        match Self::proposed_row(source)? {
+            Some(proposed) => Err(SplitterError::HeaderFurtherDown(proposed)),
+            None => header,
+        }
+    }
+
+    /// The first row below the first that can be the header and holds clearly more values than
+    /// every row above it; the condition keeps a header with gaps from losing to a fuller data row.
+    fn proposed_row(source: &CsvSource) -> Result<Option<RowNumber>> {
         let mut most_filled_above = 0;
-        for (row, record) in source.all_records().take(Self::ROWS_SEARCHED).enumerate() {
+        for (index, record) in source.all_records().take(Self::ROWS_SEARCHED).enumerate() {
+            let row = RowNumber::at_index(index);
             let filled = filled_fields(&record?);
             let fuller_than_above =
                 crate::share(most_filled_above, filled) < Self::MOST_FILLED_SHARE_ABOVE;
-            if row > 0 && fuller_than_above {
-                if let Ok(header) = Self::at(source, row) {
-                    return Ok(header);
-                }
+            if !row.is_first() && fuller_than_above && Self::at(source, row).is_ok() {
+                return Ok(Some(row));
             }
             most_filled_above = most_filled_above.max(filled);
         }
-        first_row
+        Ok(None)
     }
 
-    fn at(source: &CsvSource, row: usize) -> Result<Self> {
+    fn at(source: &CsvSource, row: RowNumber) -> Result<Self> {
         let record = source
             .all_records()
-            .nth(row)
+            .nth(row.index())
             .transpose()?
             .ok_or(SplitterError::MissingHeader)?;
         let names: Vec<String> = record
@@ -244,15 +256,17 @@ impl HeaderRow {
         let unnamed: Vec<usize> = (0..names.len())
             .filter(|&position| names[position].is_empty())
             .collect();
-        let unnamed_with_values = source.positions_with_values(&unnamed, row)?;
-        if unnamed_with_values.len() > 1 {
-            let numbers = unnamed_with_values.iter().map(|position| position + 1);
+        let unnamed_kept = if source.reading.leave_out_unnamed_empty_columns {
+            source.positions_with_values(&unnamed, row)?
+        } else {
+            unnamed
+        };
+        if unnamed_kept.len() > 1 {
+            let numbers = unnamed_kept.iter().map(|position| position + 1);
             return Err(SplitterError::UnnamedColumns(numbers.collect()));
         }
         let positions: Vec<usize> = (0..names.len())
-            .filter(|position| {
-                !names[*position].is_empty() || unnamed_with_values.contains(position)
-            })
+            .filter(|position| !names[*position].is_empty() || unnamed_kept.contains(position))
             .collect();
         let mut seen = BTreeSet::new();
         for &position in &positions {
@@ -283,6 +297,10 @@ impl HeaderRow {
     }
 }
 
+fn is_empty_row(record: &csv::StringRecord) -> bool {
+    filled_fields(record) == 0
+}
+
 fn filled_fields(record: &csv::StringRecord) -> usize {
     record
         .iter()
@@ -310,13 +328,13 @@ impl SourceProfile {
 }
 
 impl CsvSource {
-    pub fn open(path: &Path, preferred_delimiter: u8, overrides: DialectOverrides) -> Result<Self> {
+    pub fn open(path: &Path, preferred_delimiter: u8, reading: &ReadingSettings) -> Result<Self> {
         let bytes = std::fs::read(path).map_err(|error| SplitterError::io(path, error))?;
         let file_name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        Self::from_bytes(file_name, bytes, preferred_delimiter, overrides)
+        Self::from_bytes(file_name, bytes, preferred_delimiter, reading)
     }
 
     /// Takes the bytes over, so that a UTF-8 file is decoded in place and the raw bytes
@@ -325,29 +343,45 @@ impl CsvSource {
         file_name: impl Into<String>,
         bytes: impl Into<Vec<u8>>,
         preferred_delimiter: u8,
-        overrides: DialectOverrides,
+        reading: &ReadingSettings,
     ) -> Result<Self> {
         let bytes = bytes.into();
-        let encoding = overrides
+        let encoding = reading
             .encoding
             .unwrap_or_else(|| TextEncoding::detect(&bytes));
         let fingerprint = ContentHash::of(&bytes);
         let text = encoding.decode(bytes);
-        let delimiter = overrides
-            .delimiter
-            .unwrap_or_else(|| CsvDialect::detect_delimiter(&text, preferred_delimiter));
+        let delimiter = reading.delimiter.map_or_else(
+            || CsvDialect::detect_delimiter(&text, preferred_delimiter, reading.quotes_mark_fields),
+            |delimiter| delimiter.byte(),
+        );
         let mut source = Self {
             file_name: file_name.into(),
             text,
+            reading: reading.clone(),
             dialect: CsvDialect {
                 delimiter,
                 encoding,
             },
             fingerprint,
             header: HeaderRow::default(),
+            empty_rows_left_out: 0,
         };
         source.header = HeaderRow::read(&source)?;
+        if reading.leave_out_empty_rows {
+            source.empty_rows_left_out = source.count_empty_rows()?;
+        }
         Ok(source)
+    }
+
+    fn count_empty_rows(&self) -> Result<usize> {
+        let mut empty = 0;
+        for record in self.rows_below_header() {
+            if is_empty_row(&record?) {
+                empty += 1;
+            }
+        }
+        Ok(empty)
     }
 
     /// A warning when the text looks like it went through the wrong encoding.
@@ -362,9 +396,13 @@ impl CsvSource {
     }
 
     /// Which of the given positions hold a value in some row below the header row.
-    fn positions_with_values(&self, positions: &[usize], header_row: usize) -> Result<Vec<usize>> {
+    fn positions_with_values(
+        &self,
+        positions: &[usize],
+        header_row: RowNumber,
+    ) -> Result<Vec<usize>> {
         let mut empty: Vec<usize> = positions.to_vec();
-        for record in self.all_records().skip(header_row + 1) {
+        for record in self.all_records().skip(header_row.index() + 1) {
             if empty.is_empty() {
                 break;
             }
@@ -384,8 +422,13 @@ impl CsvSource {
             .has_headers(false)
             .flexible(true)
             .delimiter(self.dialect.delimiter)
+            .quoting(self.reading.quotes_mark_fields)
             .from_reader(self.text.as_bytes())
             .into_records()
+    }
+
+    fn rows_below_header(&self) -> impl Iterator<Item = csv::Result<csv::StringRecord>> + '_ {
+        self.all_records().skip(self.header.row.index() + 1)
     }
 
     pub fn file_name(&self) -> &str {
@@ -403,6 +446,11 @@ impl CsvSource {
         self.dialect
     }
 
+    /// The settings the file was read with, as given: what was left to detection stays unset.
+    pub fn reading(&self) -> &ReadingSettings {
+        &self.reading
+    }
+
     pub fn fingerprint(&self) -> &ContentHash {
         &self.fingerprint
     }
@@ -413,7 +461,12 @@ impl CsvSource {
 
     /// How many rows above the header row, such as a title, were left out.
     pub fn rows_above_header(&self) -> usize {
-        self.header.row
+        self.header.row.index()
+    }
+
+    /// How many rows below the header without a single value were left out.
+    pub fn empty_rows_left_out(&self) -> usize {
+        self.empty_rows_left_out
     }
 
     /// How many columns without a name and without values were left out.
@@ -437,7 +490,10 @@ impl CsvSource {
     }
 
     pub fn source_records(&self) -> impl Iterator<Item = Result<SourceRecord>> + '_ {
-        let data_rows = self.all_records().skip(self.header.row + 1);
+        let leave_out_empty = self.reading.leave_out_empty_rows;
+        let data_rows = self
+            .rows_below_header()
+            .filter(move |record| !(leave_out_empty && record.as_ref().is_ok_and(is_empty_row)));
         data_rows.map(move |record| {
             let record = record?;
             Ok(SourceRecord {

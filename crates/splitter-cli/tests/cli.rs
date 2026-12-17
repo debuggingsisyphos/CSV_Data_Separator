@@ -503,3 +503,46 @@ fn text_converted_twice_is_warned_about_with_the_repairing_encoding() {
         .stderr_contains("warning[garbled_text]")
         .stderr_contains("utf-8-twice");
 }
+
+const TITLED_EXPORT: &str = "Artikelexport Dezember;;\nStand: 17.12.2026;;\nArtikel;Bezeichnung;Preis\nA1;Monitor 27\";199\n";
+
+#[test]
+fn a_title_above_the_header_is_proposed_and_read_with_the_header_row() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("export.csv");
+    std::fs::write(&file, TITLED_EXPORT).unwrap();
+    splitter()
+        .arg("inspect")
+        .arg(&file)
+        .run()
+        .code(FAILURE)
+        .stderr_contains("error[title_above_header]")
+        .stderr_contains("--header-row 3");
+    splitter()
+        .arg("inspect")
+        .arg(&file)
+        .args(["--header-row", "3"])
+        .run()
+        .success()
+        .stdout_contains("2 rows above the header")
+        .stdout_contains("Bezeichnung");
+}
+
+#[test]
+fn a_project_reads_a_file_as_its_checklist_says() {
+    let project = initialized_project();
+    let root = project.path();
+    std::fs::write(root.join("export.csv"), TITLED_EXPORT).unwrap();
+    std::fs::write(
+        root.join("checks.toml"),
+        "format_version = 1\n\n[files.\"export.csv\".reading]\nheader_row = 3\n",
+    )
+    .unwrap();
+    splitter()
+        .current_dir(root)
+        .arg("inspect")
+        .arg("export.csv")
+        .run()
+        .success()
+        .stdout_contains("2 rows above the header");
+}

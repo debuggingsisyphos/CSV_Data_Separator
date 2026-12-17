@@ -100,6 +100,11 @@ impl fmt::Display for InspectView<'_> {
                 messages::ROWS_ABOVE_HEADER,
             ),
             (
+                self.source.empty_rows_left_out(),
+                messages::EMPTY_ROW,
+                messages::EMPTY_ROWS,
+            ),
+            (
                 self.source.left_out_columns(),
                 messages::EMPTY_UNNAMED_COLUMN,
                 messages::EMPTY_UNNAMED_COLUMNS,
