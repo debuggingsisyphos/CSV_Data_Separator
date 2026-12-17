@@ -1430,3 +1430,49 @@ Settled in discussion:
 8. **Reviewing changes:** the whole file in the preview, changes as marks over it (tint, scroll bar, jumps), "only rows with changes" as a filter of the same grid, before → after in the detail strip, the original as a toggle. No forced step through every change.
 9. **New characters in a later file:** a note in layer 2, no stop.
 10. **The automatic title-row skip from a17c40e:** stays until phase 1, which turns it into a proposal.
+
+## 21. Plan: the findings of the test pass
+
+Status: planned. The findings, with their IDs, are in [TEST_REPORT.md](TEST_REPORT.md); this section records what the team decided to do about them, in four rounds, each one shippable.
+
+### Principles confirmed
+
+- **Rules stay independent of each other.** A step finds its field by content over the whole cell, never by what earlier steps took; overlaps are shown, not prevented.
+- **No guessing.** Where the right repair is unknown (which split fields belong together, which line has which encoding), splitter names the problem and offers an honest option, such as leaving rows out and listing them, instead of a repair.
+- **The review promises what `apply` does.** On the file a recipe was built on, the review's statistics and preview equal `apply`'s output.
+
+### Round A: correctness
+
+1. **Delimiter (T-01, T-02).** A candidate is scored by the share of rows that agree with its most frequent field count and by the share of lines that contain it; a delimiter that does not occur in the file is never chosen. When no candidate convinces, the preferred delimiter is *assumed* ("angenommen"), not "erkannt", and a one-column reading in which another candidate occurs on most lines is a finding that needs a look ("the file probably uses `,`") with the delimiter as its remedy.
+2. **One meaning of coverage (T-04).** Coverage is the share of rows that get a valid value; ambiguous and out-of-range rows are not covered, in the proposal's statistics, the stored `stats.coverage` and `apply`. The preview shows what `apply` writes: empty and *ambiguous* where several values were found, not the first one.
+3. **The residual keeps what was not written (T-06).** Text of ambiguous and out-of-range matches stays in the residual.
+4. **Overlaps at accept time (T-05).** The review names the accepted steps a proposal takes the same text as, with the number of rows, before it is accepted.
+5. **The input is never the output (T-07).** `apply` refuses an output path that is the input file.
+6. **Only text is read (T-10).** A file starting like a ZIP archive (an `.xlsx`), an OLE2 file (an old `.xls`) or with many control characters stops with a problem that says what it is.
+7. **A safe remedy for double conversion (T-12).** UTF-8 converted twice through Latin-1 is recognised as well, and control characters that are part of such text are not offered for removal.
+
+### Round B: defaults and responsiveness
+
+1. **Output next to the input (T-08).** Outside a project the window writes the output and the recipe next to the input file; the input's fingerprint is added to the name only when the name is taken.
+2. **A byte order mark for Excel (T-09).** The window and projects with the German locale write one by default; the CLI keeps its flag.
+3. **Mixed encodings (T-11).** A file that is mostly valid UTF-8 but read as windows-1252 because of a few lines gets a finding naming those lines.
+4. **Leaving rows out (T-13).** Rows with more fields than the header can be left out by a reading switch, offered as the finding's remedy; they are counted and their lines listed.
+5. **Apply off the UI thread (T-25)** with a running indicator.
+6. **Live counts (T-29)** wait until typing pauses and a newer count replaces an older one.
+
+### Round C: tests
+
+1. A test that the review's statistics and preview equal `apply`'s on the file the recipe was built on, and that every character of a cell ends up in a column, the residual or an ignore.
+2. Pollock: a committed subset with its parameters (MIT), scored in CI: delimiter, header row and column count, with the clean files as a control and a minimum rate.
+3. A seeded generator of tables (delimiters, quoting, line ends, byte order marks, encodings, titles, ragged rows) whose readings must recover what was generated, line numbers included.
+4. Smoke tests of the window's main paths, headless.
+5. The texts in both languages checked for counted nouns.
+6. The ignored performance checks run on a schedule, with their timings kept.
+
+### Round D: polish
+
+Identifier columns get no amount view (T-19); counted texts (T-20, T-26); plural endings ranked below other spelling variants (T-21); the length view's outliers by the interquartile range (T-22); a default column name in the CLI review (T-24); a project file that cannot be read is reported (T-27); a recipe's file and step in its errors (T-28); delimiters named in the window (T-30); the rule editor's first field focused (T-31).
+
+### Deferred
+
+A memory budget for profiles; `sep=` lines (T-14); files without a header row and unnamed columns (T-15, T-16); backslash escapes and comment lines (T-17); summary rows (T-18); column widths in the preview (T-32); joining split fields; decoding line by line.
