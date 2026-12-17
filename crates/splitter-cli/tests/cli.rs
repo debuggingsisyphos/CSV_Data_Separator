@@ -176,6 +176,47 @@ fn rows_with_extra_fields_make_strict_apply_signal_warnings() {
 }
 
 #[test]
+fn excel_unicode_text_is_read_and_written_as_utf8() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("unicode.txt");
+    let text = "Id\tBez\r\n1\tKühler Größe M, 16GB\r\n";
+    let mut bytes = vec![0xFF, 0xFE];
+    bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+    std::fs::write(&input, bytes).unwrap();
+    splitter()
+        .current_dir(directory.path())
+        .arg("inspect")
+        .arg(&input)
+        .run()
+        .success()
+        .stdout_contains("utf-16le");
+    let recipe = directory.path().join("unicode.toml");
+    std::fs::write(
+        &recipe,
+        "format_version = 1\nengine_version = \"0.1.0\"\nid = \"rcp_unicode\"\nname = \"unicode\"\ncreated = \"2026-12-17T00:00:00Z\"\norder = []\n\n[input]\ncolumn = \"Bez\"\ndelimiter = \"\\t\"\nencoding = \"utf-16le\"\n\n[output]\nresidual_column = \"Rest\"\n",
+    )
+    .unwrap();
+    let output = directory.path().join("out.csv");
+    splitter()
+        .current_dir(directory.path())
+        .arg("apply")
+        .arg(&input)
+        .arg("--recipe")
+        .arg(&recipe)
+        .arg("--out")
+        .arg(&output)
+        .arg("--strict")
+        .run()
+        .success();
+    let written = std::fs::read(&output).unwrap();
+    assert!(
+        String::from_utf8(written)
+            .unwrap()
+            .contains("Kühler Größe M, 16GB")
+    );
+}
+
+#[test]
 fn apply_takes_one_recipe_per_column() {
     let directory = tempfile::tempdir().unwrap();
     let recipe = demo("recipes/notebooks.toml");

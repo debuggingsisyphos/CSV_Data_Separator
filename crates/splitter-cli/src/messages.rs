@@ -13,7 +13,7 @@ pub const HELP_BOM: &str = "Write a UTF-8 byte order mark so that Excel opens th
 pub const HELP_STATUS_COLUMN: &str = "Add a column that lists the fields needing attention per row";
 pub const READING: &str = "while reading";
 pub const HELP_DELIMITER: &str = "Override the detected delimiter (one character, or \\t for tab)";
-pub const HELP_ENCODING: &str = "Override the detected encoding: utf-8, windows-1252, or utf-8-twice for UTF-8 that was converted twice (Ã¤ instead of ä)";
+pub const HELP_ENCODING: &str = "Override the detected encoding: utf-8, windows-1252, utf-16le, utf-16be (Excel's Unicode text, detected by its byte order mark), or utf-8-twice for UTF-8 that was converted twice (Ã¤ instead of ä)";
 pub const INVALID_DELIMITER: &str = "the delimiter must be a single ASCII character or \\t";
 pub const ERROR: &str = "error";
 

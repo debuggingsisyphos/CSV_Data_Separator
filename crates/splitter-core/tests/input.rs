@@ -33,6 +33,37 @@ fn utf8_with_byte_order_mark_is_decoded_without_it() {
     assert_eq!(source.headers(), ["Name", "Wert"]);
 }
 
+/// Excel's "Unicode text" export: UTF-16 little endian with a byte order mark, tab-separated.
+fn excel_unicode_text(text: &str) -> Vec<u8> {
+    let mut bytes = vec![0xFF, 0xFE];
+    bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+    bytes
+}
+
+#[test]
+fn utf16_with_byte_order_mark_is_read_with_its_umlauts() {
+    let text = "Artikelnummer\tBezeichnung\r\n1\tLüfter für Gehäuse, weiß\r\n2\tKühler Größe M\r\n";
+    let source = source(&excel_unicode_text(text), SEMICOLON);
+    assert_eq!(source.dialect().encoding, TextEncoding::Utf16Le);
+    assert_eq!(source.dialect().delimiter, b'\t');
+    assert_eq!(source.headers(), ["Artikelnummer", "Bezeichnung"]);
+    assert_eq!(
+        source.column_values("Bezeichnung").unwrap(),
+        ["Lüfter für Gehäuse, weiß", "Kühler Größe M"]
+    );
+
+    let mut big_endian = vec![0xFE, 0xFF];
+    big_endian.extend(text.encode_utf16().flat_map(u16::to_be_bytes));
+    let source = self::source(&big_endian, SEMICOLON);
+    assert_eq!(source.dialect().encoding, TextEncoding::Utf16Be);
+    assert_eq!(
+        source.column_values("Bezeichnung").unwrap()[1],
+        "Kühler Größe M"
+    );
+    assert_eq!("utf-16le".parse(), Ok(TextEncoding::Utf16Le));
+    assert_eq!(TextEncoding::Utf16Be.label(), "utf-16be");
+}
+
 #[test]
 fn delimiter_tie_is_broken_by_locale_preference() {
     let text = b"a;b,c\n1;2,3\n";

@@ -283,6 +283,8 @@ error[file_syntax]: the file has a syntax error
 
 A file whose umlauts read `Ã¤` was converted twice (often opened as windows-1252 and saved as UTF-8 again).
 splitter warns about it; `--encoding utf-8-twice` reads it repaired.
+Excel's "Unicode text" export (UTF-16 with a byte order mark, tab-separated) is recognized and read
+(`utf-16le`, `utf-16be`); the output is always UTF-8.
 
 ## Decision log
 

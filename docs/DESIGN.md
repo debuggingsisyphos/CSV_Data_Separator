@@ -670,6 +670,7 @@ Decisions made while implementing, where the code deviates from or refines the s
 - `stats.signatures` stores the text signatures of the matched text (digits → `#`, letters lowercased, spaces dropped). `unrecognized?` fires when one of them occurs in the residual's signature.
 - Inline tables (`range`, `origin`, `stats`) and the `normalize` list are written compactly so that a step reads as one block; the output stays byte-stable.
 - `map` files are resolved relative to the project root (or the current directory outside a project).
+- Encodings: UTF-16 little and big endian (`utf-16le`, `utf-16be`, Excel's "Unicode text") are detected by their byte order mark before UTF-8 and windows-1252, and decoded with `encoding_rs`; the output stays UTF-8. UTF-16 without a byte order mark is not detected.
 
 **Field statuses**
 

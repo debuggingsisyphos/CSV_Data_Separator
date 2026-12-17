@@ -18,12 +18,25 @@ pub enum TextEncoding {
     /// UTF-8 that was read as windows-1252 and saved as UTF-8 again (`Ã¤` for `ä`), read repaired.
     #[serde(rename = "utf-8-twice")]
     Utf8Twice,
+    /// Excel's "Unicode text"; recognized by its byte order mark.
+    #[serde(rename = "utf-16le")]
+    Utf16Le,
+    #[serde(rename = "utf-16be")]
+    Utf16Be,
 }
 
 impl TextEncoding {
     const UTF8_BOM: &'static [u8] = &[0xEF, 0xBB, 0xBF];
+    const UTF16LE_BOM: &'static [u8] = &[0xFF, 0xFE];
+    const UTF16BE_BOM: &'static [u8] = &[0xFE, 0xFF];
 
     pub fn detect(bytes: &[u8]) -> Self {
+        if bytes.starts_with(Self::UTF16LE_BOM) {
+            return Self::Utf16Le;
+        }
+        if bytes.starts_with(Self::UTF16BE_BOM) {
+            return Self::Utf16Be;
+        }
         match std::str::from_utf8(Self::without_bom(bytes)) {
             Ok(_) => Self::Utf8,
             Err(_) => Self::Windows1252,
@@ -42,6 +55,14 @@ impl TextEncoding {
                 let (original, _, _) = encoding_rs::WINDOWS_1252.encode(&once);
                 String::from_utf8_lossy(&original).into_owned()
             }
+            Self::Utf16Le => encoding_rs::UTF_16LE
+                .decode_with_bom_removal(bytes)
+                .0
+                .into_owned(),
+            Self::Utf16Be => encoding_rs::UTF_16BE
+                .decode_with_bom_removal(bytes)
+                .0
+                .into_owned(),
         }
     }
 
@@ -60,6 +81,8 @@ impl TextEncoding {
             Self::Utf8 => "utf-8",
             Self::Windows1252 => "windows-1252",
             Self::Utf8Twice => "utf-8-twice",
+            Self::Utf16Le => "utf-16le",
+            Self::Utf16Be => "utf-16be",
         }
     }
 
@@ -80,8 +103,10 @@ impl FromStr for TextEncoding {
             "utf-8" | "utf8" => Ok(Self::Utf8),
             "windows-1252" | "cp1252" | "latin1" | "iso-8859-1" => Ok(Self::Windows1252),
             "utf-8-twice" => Ok(Self::Utf8Twice),
+            "utf-16le" | "utf16le" => Ok(Self::Utf16Le),
+            "utf-16be" | "utf16be" => Ok(Self::Utf16Be),
             other => Err(format!(
-                "unknown encoding '{other}' (use utf-8, windows-1252 or utf-8-twice)"
+                "unknown encoding '{other}' (use utf-8, windows-1252, utf-8-twice, utf-16le or utf-16be)"
             )),
         }
     }
