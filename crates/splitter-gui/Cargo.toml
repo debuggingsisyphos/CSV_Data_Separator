@@ -21,3 +21,6 @@ rfd.workspace = true
 serde.workspace = true
 sys-locale.workspace = true
 toml_edit.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

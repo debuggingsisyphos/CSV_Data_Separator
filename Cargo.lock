@@ -2594,6 +2594,7 @@ dependencies = [
  "serde",
  "splitter-core",
  "sys-locale",
+ "tempfile",
  "toml_edit",
 ]
 

@@ -186,6 +186,11 @@ columns then appear as a to-do list.
   background; the list shows "…" until a column is ready. A column with suggestions is listed under
   **To check** with their number; the others are folded under **Looks fine** and kept together with
   **Keep all as they are**. Kept and split columns move to **Done**; **Reopen** takes a decision back.
+  - The bar along the bottom of the window always shows the way back on the left (**‹ Other file or
+    folder**, in a folder **‹ Back to folder**, also Alt+↑) and the way on at the right, filled and taking
+    Enter when it is the recommended one: the decision on the selected column, **Next column** after a
+    decision, **Keep all as they are** once only the columns that look fine are left, then the acceptance
+    of the file. The sentence between them says how far the column or file is.
   - In the middle are the column's values, all rows with their numbers (`·` marks a space that is easy to
     miss). Beside them is one view at a time; ← and → page through them: **Shapes** (digit runs as 9,
     letter runs as a), **Distribution of amounts** (German or English notation, with currency symbols),
@@ -197,11 +202,12 @@ columns then appear as a to-do list.
     brackets at the end, placeholders), and has an answer that is already set and can be switched, such as
     *Leave* / *Move to column "‹name› Note"*. The rules count structure and notation only and know
     nothing about what a column means; at most six are shown, the weaker ones are counted.
-  - When no answer changes the column, **Leave as is, next column** (K) is the large button, with
-    **Expect these shapes in the next files too** ticked (see *Working through a folder*). When an answer
-    changes it, **Continue to 3: split values** (Enter) opens the review with the chosen changes waiting
-    at the top of its list; nothing changes the data until it is accepted there. **Split anyway…** opens
-    the review without changes.
+  - When no answer changes the column, the bar offers **Leave as is, next column** (Enter or K), with
+    **Expect these shapes in the next files too** ticked below the suggestions (see *Working through a
+    folder*); **Split anyway…** beside it opens the review without changes. When an answer changes the
+    column, **Continue to 3: split values** (Enter) opens the review with the chosen changes waiting at
+    the top of its list, and **Leave as is** (K) sits beside it; nothing changes the data until a change
+    is accepted in the review.
 - The review opens with the column's recipe: the file's own (`<file>.toml`, or
   `<file>_<column>.toml` when the first name is taken by a recipe for another column), another recipe
   for the same column in the project or folder, or one of your choice (**Open…**, **New as…**, under
@@ -213,8 +219,8 @@ columns then appear as a to-do list.
 - In a project the decisions are saved in `checks.toml` and logged, so the list looks the same the next
   time you open the file. Without a project they last until the file is closed; **Create project…** in
   the header keeps them.
-- When every column is checked, **Accept file** (Enter) writes the split file to `out/`, named after the
-  file, and marks the file as accepted. A file whose columns are all kept is accepted without writing
+- When every column is checked, **Accept file** (Enter) in the bar writes the split file to `out/`, named
+  after the file, and marks the file as accepted. A file whose columns are all kept is accepted without writing
   anything.
 - From the command line, `splitter-gui delivery.csv` opens the file, and naming a column or recipe starts
   its review right away: `splitter-gui delivery.csv --column Bezeichnung` (also `--recipe FILE` or
@@ -240,7 +246,8 @@ columns then appear as a to-do list.
 - A folder opened from the start card (or with `splitter-gui exports/`) lists the CSV files directly in the folder, without gold files. A folder is checked inside a project;
   if there is none, the screen offers to create one in the folder.
 - Each file is *new*, *in progress*, *accepted* or *changed* (accepted, but its content changed since).
-  Enter opens the selected file; the header leads back to the folder (`exports (2/4 files) › maerz.csv`).
+  Enter opens the selected file; the header shows where it is in the folder (`exports (2/4 files) ›
+  maerz.csv`), and **‹ Back to folder** in the bar leads back.
 - In a folder, **Accept and open the next file** goes straight on to the next file still to check. When
   every file is accepted, the folder shows how many files were accepted, columns kept and split, and rows
   written.

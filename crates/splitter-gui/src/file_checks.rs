@@ -10,6 +10,23 @@ use splitter_core::{
 };
 use std::path::{Path, PathBuf};
 
+/// Where the work on a file stands; it decides how the step bar leads on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileStage {
+    /// No column is selected, and some are still to be kept or split.
+    Choosing,
+    /// The selected column is still being read.
+    Reading,
+    /// The selected column waits to be kept or split; `changes` answers would change it.
+    Deciding { changes: usize },
+    /// The selected column is kept or split; others are still open.
+    Settled,
+    /// Every column is kept or split, so the file can be accepted.
+    Finished,
+    /// The file is accepted as it is now.
+    Accepted,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ColumnState {
     ToCheck,
@@ -189,6 +206,15 @@ impl FileChecks {
             .collect()
     }
 
+    pub fn has_columns_to_check(&self) -> bool {
+        self.columns.iter().any(|column| {
+            matches!(
+                column.state(),
+                ColumnState::ToCheck | ColumnState::InProgress
+            )
+        })
+    }
+
     /// Takes the profiles that arrived since; returns whether some are still being read.
     pub fn receive_checks(&mut self) -> bool {
         let Some(checks) = &self.checks else {
@@ -240,6 +266,25 @@ impl FileChecks {
             0.0
         } else {
             self.settled() as f64 / self.columns.len() as f64
+        }
+    }
+
+    pub fn stage(&self) -> FileStage {
+        if self.is_finished() {
+            return match self.accepted() {
+                Some(_) => FileStage::Accepted,
+                None => FileStage::Finished,
+            };
+        }
+        match self.selected() {
+            None => FileStage::Choosing,
+            Some(column) if column.state().is_settled() => FileStage::Settled,
+            Some(column) => match &column.inspection {
+                None => FileStage::Reading,
+                Some(inspection) => FileStage::Deciding {
+                    changes: inspection.changes(),
+                },
+            },
         }
     }
 
@@ -614,5 +659,42 @@ impl FileChecks {
             self.log = Some(self.opened.workspace.checks_log()?);
         }
         Ok(self.log.as_mut().expect("the log was just opened"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DEMO: &[u8] = include_bytes!("../../../examples/demo/notebooks_de.csv");
+    const TEXT_COLUMN: &str = "Bezeichnung";
+    const KEY_COLUMN: &str = "Artikelnummer";
+
+    fn demo_checks(folder: &Path) -> FileChecks {
+        let path = folder.join("notebooks.csv");
+        std::fs::write(&path, DEMO).unwrap();
+        FileChecks::new(OpenedCsv::open(&path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn the_stage_follows_the_decisions_on_the_columns() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut checks = demo_checks(folder.path());
+        assert_eq!(checks.stage(), FileStage::Choosing);
+        checks.choose(TEXT_COLUMN);
+        assert_eq!(checks.stage(), FileStage::Reading);
+        checks.wait_for_checks();
+        assert!(matches!(
+            checks.stage(),
+            FileStage::Deciding { changes } if changes > 0
+        ));
+        checks.keep(TEXT_COLUMN).unwrap();
+        assert_eq!(checks.stage(), FileStage::Settled);
+        checks.keep(KEY_COLUMN).unwrap();
+        assert_eq!(checks.stage(), FileStage::Finished);
+        checks.accept().unwrap();
+        assert_eq!(checks.stage(), FileStage::Accepted);
+        checks.reopen(KEY_COLUMN).unwrap();
+        assert_eq!(checks.stage(), FileStage::Settled);
     }
 }

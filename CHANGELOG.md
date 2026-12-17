@@ -6,6 +6,15 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
 
 ## Unreleased
 
+### Changes
+
+- A bar along the bottom of the window holds the way back (left, Alt+↑) and the way on (right, Enter
+  when it is the recommended one) in steps 2 and 3: **Leave as is**, **Continue to 3**, **Next column**,
+  **Keep all as they are**, **Accept file**, **Next file**, **Back to columns**, **Column done**. The
+  header only says what is open; **Other file…** and **Close** became **‹ Other file or folder**.
+- Enter on a column with nothing to change leaves it as it is and opens the next column; **Split
+  anyway…** is a click.
+
 ### Fixes
 
 - **Ignore as noise** on a category proposal (`Notebook | Ultrabook | …`) failed with "the recipe is not

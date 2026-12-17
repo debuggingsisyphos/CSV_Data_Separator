@@ -1,8 +1,8 @@
 use crate::column_inspection::ColumnInspection;
-use crate::graphics::{Mark, ViewDot};
+use crate::graphics::ViewDot;
 use crate::language::{ColumnCheckTexts, texts};
 use crate::profile_view::ProfileViewPanel;
-use crate::widgets::{VALUE_SEPARATOR, prominent_button, shortened};
+use crate::widgets::{VALUE_SEPARATOR, shortened};
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
     Align, Button, Frame, Key, Label, Layout, Modifiers, RichText, ScrollArea, TextFormat,
@@ -10,15 +10,8 @@ use eframe::egui::{
 };
 use splitter_core::{Answer, CharacterIssue, RowFilter, Span, Suggestion};
 
-/// What the analyst decides about a column in its check.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ColumnDecision {
-    Keep,
-    Split,
-}
-
 /// A column being judged: its values on the left, a view of its profile on the right, the
-/// suggestions and the decision below.
+/// suggestions and what follows from them below.
 pub struct ColumnPage<'a> {
     pub inspection: &'a mut ColumnInspection,
 }
@@ -36,7 +29,6 @@ impl ColumnPage<'_> {
         CharacterIssue::NoBreakSpace,
     ];
     pub const KEEP_KEY: Key = Key::K;
-    pub const SPLIT_KEY: Key = Key::Enter;
 
     fn says() -> &'static ColumnCheckTexts {
         &texts().column_check
@@ -214,18 +206,6 @@ impl ColumnPage<'_> {
         }
     }
 
-    fn seen_note(ui: &mut Ui, inspection: &ColumnInspection) {
-        let note = Self::says()
-            .views_seen
-            .fill(&[&inspection.seen_views(), &inspection.views().len()]);
-        if inspection.has_seen_all() {
-            ui.add(Mark::Done);
-            ui.weak(note);
-        } else {
-            ui.label(RichText::new(note).color(ui.visuals().warn_fg_color));
-        }
-    }
-
     pub fn suggestions(&mut self, ui: &mut Ui) {
         let says = Self::says();
         let suggestions = self.inspection.suggestions();
@@ -304,87 +284,28 @@ impl ColumnPage<'_> {
         .inner
     }
 
-    /// The sentence about the chosen changes and the two ways on; the way the answers point to
-    /// is the prominent one.
-    pub fn decision(
-        ui: &mut Ui,
-        inspection: Option<&mut ColumnInspection>,
-        can_split: bool,
-    ) -> Option<ColumnDecision> {
-        let changes = inspection
-            .as_ref()
-            .map_or(0, |inspection| inspection.changes());
-        ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (split, keep) = if changes > 0 {
-                    let split = Self::split_button(ui, true, can_split);
-                    (split, Self::keep_button(ui, false))
-                } else {
-                    let keep = Self::keep_button(ui, true);
-                    (Self::split_button(ui, false, can_split), keep)
-                };
-                ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                    Self::decision_note(ui, inspection, changes);
-                });
-                if split {
-                    Some(ColumnDecision::Split)
-                } else {
-                    keep.then_some(ColumnDecision::Keep)
-                }
-            })
-            .inner
-        })
-        .inner
-    }
-
-    fn decision_note(ui: &mut Ui, inspection: Option<&mut ColumnInspection>, changes: usize) {
+    /// What the answers chosen so far mean, and how many views were looked at.
+    pub fn decision_note(inspection: &ColumnInspection) -> String {
         let says = Self::says();
+        let changes = inspection.changes();
         let sentence = match changes {
             0 => says.nothing_chosen.to_string(),
             _ => says.changes_chosen.fill(&[&says.changes.of(changes)]),
         };
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(sentence).strong());
-            if let Some(inspection) = inspection.as_deref() {
-                Self::seen_note(ui, inspection);
-            }
-        });
-        match inspection {
-            Some(inspection) if changes == 0 => Self::expectation(ui, inspection),
-            Some(_) => {
-                ui.weak(says.changes_waiting);
-            }
-            None => {
-                ui.weak(says.reading_column);
-            }
+        let seen = says
+            .views_seen
+            .fill(&[&inspection.seen_views(), &inspection.views().len()]);
+        format!("{sentence}{VALUE_SEPARATOR}{seen}")
+    }
+
+    /// What follows from the answers: kept as it is, the shapes to expect in the next files;
+    /// changed, the changes wait in step 3.
+    pub fn follow_up(ui: &mut Ui, inspection: &mut ColumnInspection) {
+        if inspection.changes() == 0 {
+            Self::expectation(ui, inspection);
+        } else {
+            ui.weak(Self::says().changes_waiting);
         }
-    }
-
-    fn split_button(ui: &mut Ui, prominent: bool, can_split: bool) -> bool {
-        let says = Self::says();
-        let (button, hint) = if prominent {
-            (
-                prominent_button(ui, says.go_to_values),
-                says.go_to_values_hint,
-            )
-        } else {
-            (Button::new(says.split_anyway), texts().split_hint)
-        };
-        ui.add_enabled(can_split, button.shortcut_text(Self::SPLIT_KEY.name()))
-            .on_hover_text(hint)
-            .clicked()
-    }
-
-    fn keep_button(ui: &mut Ui, prominent: bool) -> bool {
-        let says = Self::says();
-        let button = if prominent {
-            prominent_button(ui, says.keep_and_next)
-        } else {
-            Button::new(says.leave)
-        };
-        ui.add(button.shortcut_text(Self::KEEP_KEY.name()))
-            .on_hover_text(says.keep_and_next_hint)
-            .clicked()
     }
 
     fn expectation(ui: &mut Ui, inspection: &mut ColumnInspection) {

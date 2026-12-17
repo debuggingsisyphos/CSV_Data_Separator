@@ -344,6 +344,7 @@ pub struct StepMove<A> {
     hint: String,
     key: Option<KeyboardShortcut>,
     recommended: bool,
+    enabled: bool,
     action: A,
 }
 
@@ -354,6 +355,7 @@ impl<A> StepMove<A> {
             hint: String::new(),
             key: None,
             recommended: false,
+            enabled: true,
             action,
         }
     }
@@ -374,6 +376,11 @@ impl<A> StepMove<A> {
         self
     }
 
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
     fn button(&self, ui: &Ui) -> Button<'static> {
         let label = self.label.clone();
         let button = if self.recommended {
@@ -390,7 +397,7 @@ impl<A> StepMove<A> {
 
     fn show(self, ui: &mut Ui) -> Option<A> {
         let button = self.button(ui);
-        let mut response = ui.add(button);
+        let mut response = ui.add_enabled(self.enabled, button);
         if !self.hint.is_empty() {
             response = response.on_hover_text(&self.hint);
         }
@@ -403,6 +410,7 @@ impl<A> StepMove<A> {
 pub struct StepBar<A> {
     note: String,
     back: Option<StepMove<A>>,
+    secondary: Option<StepMove<A>>,
     primary: Option<StepMove<A>>,
     forward_key_used_by_page: bool,
     listening: bool,
@@ -415,11 +423,13 @@ impl<A> StepBar<A> {
     const BUTTON_HEIGHT: f32 = 34.0;
     const MARGIN: f32 = 6.0;
     const BACK_MARK: &'static str = "‹ ";
+    const FORWARD_MARK: &'static str = "  ›";
 
     pub fn new(note: impl Into<String>) -> Self {
         Self {
             note: note.into(),
             back: None,
+            secondary: None,
             primary: None,
             forward_key_used_by_page: false,
             listening: true,
@@ -433,9 +443,16 @@ impl<A> StepBar<A> {
         self
     }
 
+    /// Another way on, beside the primary one.
+    pub fn secondary(mut self, secondary: StepMove<A>) -> Self {
+        self.secondary = Some(secondary);
+        self
+    }
+
     /// The move that finishes this step; Enter presses it while it is the recommended one and
     /// the page does not use Enter itself.
-    pub fn primary(mut self, primary: StepMove<A>) -> Self {
+    pub fn primary(mut self, mut primary: StepMove<A>) -> Self {
+        primary.label.push_str(Self::FORWARD_MARK);
         self.primary = Some(primary.key(Self::FORWARD_KEY));
         self
     }
@@ -469,11 +486,13 @@ impl<A> StepBar<A> {
                         let forward = ui
                             .with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let primary = self.primary.take().and_then(|step| step.show(ui));
+                                let secondary =
+                                    self.secondary.take().and_then(|step| step.show(ui));
                                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                                     ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
                                     ui.label(&self.note).on_hover_text(&self.note);
                                 });
-                                primary
+                                primary.or(secondary)
                             })
                             .inner;
                         back.or(forward)
@@ -491,12 +510,14 @@ impl<A> StepBar<A> {
         if !self.listening || ui.ctx().egui_wants_keyboard_input() {
             return None;
         }
-        [&mut self.primary, &mut self.back]
+        [&mut self.primary, &mut self.secondary, &mut self.back]
             .into_iter()
             .find(|slot| {
                 slot.as_ref().is_some_and(|step| {
-                    step.key
-                        .is_some_and(|key| ui.input_mut(|input| input.consume_shortcut(&key)))
+                    step.enabled
+                        && step
+                            .key
+                            .is_some_and(|key| ui.input_mut(|input| input.consume_shortcut(&key)))
                 })
             })
             .and_then(Option::take)

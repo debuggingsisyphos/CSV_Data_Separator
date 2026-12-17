@@ -119,10 +119,6 @@ impl ColumnInspection {
         self.seen.iter().filter(|seen| **seen).count()
     }
 
-    pub fn has_seen_all(&self) -> bool {
-        self.seen_views() == self.views.len()
-    }
-
     /// Opens the view that shows what the suggestion found, filtered to its rows.
     pub fn show_suggestion(&mut self, suggestion: usize) {
         let Some(found) = self.check.suggestions.all().get(suggestion) else {
@@ -226,7 +222,7 @@ mod tests {
         let inspection = prices_with_placeholders();
         assert_eq!(inspection.current_index(), 0);
         assert_eq!(inspection.seen_views(), 1);
-        assert!(!inspection.has_seen_all());
+        assert!(inspection.seen_views() < inspection.views().len());
     }
 
     #[test]
@@ -238,7 +234,7 @@ mod tests {
             inspection.next_view();
         }
         assert_eq!(inspection.current_index(), inspection.views().len() - 1);
-        assert!(inspection.has_seen_all());
+        assert_eq!(inspection.seen_views(), inspection.views().len());
     }
 
     #[test]
