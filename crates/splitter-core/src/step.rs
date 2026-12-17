@@ -1,5 +1,6 @@
 use crate::identity::{ProposalId, now_timestamp};
 use crate::normalize::NormalizeOp;
+use crate::profile::{Amount, DecimalMark};
 use crate::rule::RuleDefinition;
 use serde::{Deserialize, Serialize};
 
@@ -298,18 +299,41 @@ impl OnMultiple {
     }
 }
 
+/// The plausible numbers of a value step. `decimal_mark` says how its values write numbers;
+/// ranges written before it existed read them as `parse_number` does.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ValueRange {
     pub min: f64,
     pub max: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decimal_mark: Option<DecimalMark>,
 }
 
 impl ValueRange {
     const LOWER_PERCENTILE: f64 = 0.01;
     const UPPER_PERCENTILE: f64 = 0.99;
 
-    pub fn spanning_typical(mut numbers: Vec<f64>) -> Option<Self> {
+    pub fn between(min: f64, max: f64) -> Self {
+        Self {
+            min,
+            max,
+            decimal_mark: None,
+        }
+    }
+
+    /// The range of the typical numbers among these values, read with the decimal mark most of
+    /// them show.
+    pub fn spanning_typical<'v>(
+        values: impl IntoIterator<Item = (&'v str, usize)>,
+    ) -> Option<Self> {
+        let values: Vec<(&str, usize)> = values.into_iter().collect();
+        let mark = DecimalMark::of_column(values.iter().map(|&(value, _)| value));
+        let mut numbers: Vec<f64> = values
+            .iter()
+            .filter_map(|&(value, rows)| Some(vec![Amount::read(value, mark)?.value; rows]))
+            .flatten()
+            .collect();
         if numbers.is_empty() {
             return None;
         }
@@ -319,13 +343,35 @@ impl ValueRange {
         Some(Self {
             min: percentile(Self::LOWER_PERCENTILE),
             max: percentile(Self::UPPER_PERCENTILE),
+            decimal_mark: Some(mark),
         })
     }
 
-    pub fn admits(&self, text: &str) -> bool {
-        Self::parse_number(text).is_some_and(|number| self.min <= number && number <= self.max)
+    /// The range reading numbers the way most of these values write them, unless it already
+    /// knows how.
+    pub fn reading_like<'v>(self, values: impl IntoIterator<Item = &'v str>) -> Self {
+        Self {
+            decimal_mark: self
+                .decimal_mark
+                .or_else(|| Some(DecimalMark::of_column(values))),
+            ..self
+        }
     }
 
+    pub fn admits(&self, text: &str) -> bool {
+        self.read(text)
+            .is_some_and(|number| self.min <= number && number <= self.max)
+    }
+
+    fn read(&self, text: &str) -> Option<f64> {
+        match self.decimal_mark {
+            Some(mark) => Amount::read(text, mark).map(|amount| amount.value),
+            None => Self::parse_number(text),
+        }
+    }
+
+    /// A number typed as a bound, or read by a range without a decimal mark: a comma counts as
+    /// the decimal mark only when there is no point.
     pub fn parse_number(text: &str) -> Option<f64> {
         let trimmed = text.trim();
         let decimal_point = if trimmed.contains(',') && !trimmed.contains('.') {

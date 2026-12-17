@@ -293,10 +293,7 @@ impl ReviewLoop {
             .filter_map(ValueRange::parse_number)
             .collect();
         match numbers.as_slice() {
-            [min, max] => Ok(ValueRange {
-                min: *min,
-                max: *max,
-            }),
+            [min, max] => Ok(ValueRange::between(*min, *max)),
             _ => anyhow::bail!(messages::INVALID_RANGE),
         }
     }

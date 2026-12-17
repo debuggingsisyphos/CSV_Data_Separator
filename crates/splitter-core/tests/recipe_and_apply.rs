@@ -2,9 +2,9 @@ mod support;
 
 use splitter_core::{
     ApplyJob, ApplyOptions, Checklist, ColumnProgress, ColumnVerdict, CompiledRecipe, CsvSource,
-    DialectOverrides, FieldStatus, FlagExtraction, InputSettings, OnMultiple, Placement,
-    PlanReport, Recipe, RuleDefinition, SplitterError, Step, ValueExtraction, ValueRange,
-    Workspace,
+    DecimalMark, DialectOverrides, FieldStatus, FlagExtraction, InputSettings, OnMultiple,
+    Placement, PlanReport, Recipe, RuleDefinition, SplitterError, Step, ValueExtraction,
+    ValueRange, Workspace,
 };
 use std::path::Path;
 use support::{SEMICOLON, demo_path, demo_text};
@@ -211,10 +211,7 @@ fn the_same_value_found_twice_is_not_ambiguous() {
 #[test]
 fn range_resolves_ambiguity_and_reports_out_of_range() {
     let mut step = value_step("RAM", r"(\d+)\s?GB");
-    step.range = Some(ValueRange {
-        min: 2.0,
-        max: 256.0,
-    });
+    step.range = Some(ValueRange::between(2.0, 256.0));
     step.missing_value = "NA".into();
     let recipe = single_step_recipe(Step::ExtractValue(step));
     assert_eq!(split_one(&recipe, "16GB, 512GB").fields[0].value, "16");
@@ -226,9 +223,46 @@ fn range_resolves_ambiguity_and_reports_out_of_range() {
 }
 
 #[test]
+fn a_range_reads_numbers_with_its_decimal_mark() {
+    let reading = |mark: DecimalMark, text: &str, number: f64| {
+        ValueRange {
+            decimal_mark: Some(mark),
+            ..ValueRange::between(number, number)
+        }
+        .admits(text)
+    };
+    let unreadable = |mark: DecimalMark, text: &str| {
+        !ValueRange {
+            decimal_mark: Some(mark),
+            ..ValueRange::between(f64::MIN, f64::MAX)
+        }
+        .admits(text)
+    };
+    assert!(reading(DecimalMark::Comma, "1.299", 1299.0));
+    assert!(reading(DecimalMark::Comma, "1.299,00", 1299.0));
+    assert!(reading(DecimalMark::Comma, "15,6", 15.6));
+    assert!(unreadable(DecimalMark::Comma, "3.60"));
+    assert!(reading(DecimalMark::Comma, "1,299", 1.299));
+    assert!(reading(DecimalMark::Point, "1.299", 1.299));
+    assert!(unreadable(DecimalMark::Point, "1.299,00"));
+    assert!(unreadable(DecimalMark::Point, "15,6"));
+    assert!(reading(DecimalMark::Point, "3.60", 3.6));
+    assert!(reading(DecimalMark::Point, "1,299", 1299.0));
+}
+
+#[test]
+fn a_range_without_a_decimal_mark_reads_numbers_as_before() {
+    let range = ValueRange::between(1.0, 2.0);
+    assert!(range.admits("1.299"));
+    assert!(!range.admits("1.299,00"));
+    assert!(range.admits("1,299"));
+    assert!(!demo_recipe().to_toml().contains("decimal_mark"));
+}
+
+#[test]
 fn range_accepts_german_decimal_commas() {
-    assert!(ValueRange { min: 0.5, max: 7.0 }.admits("3,60"));
-    assert!(!ValueRange { min: 0.5, max: 7.0 }.admits("abc"));
+    assert!(ValueRange::between(0.5, 7.0).admits("3,60"));
+    assert!(!ValueRange::between(0.5, 7.0).admits("abc"));
 }
 
 #[test]

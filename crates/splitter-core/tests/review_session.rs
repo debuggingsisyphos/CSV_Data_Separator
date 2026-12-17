@@ -1,9 +1,9 @@
 mod support;
 
 use splitter_core::{
-    ColumnSample, CsvSource, DecisionLog, DialectOverrides, GoldStandard, InputSettings,
-    OnMultiple, PreviewRows, ProjectConfig, ProposalId, Recipe, ReviewSession, SessionInput, Span,
-    StepKind, ValuePrivacy, ValueRange,
+    ColumnSample, CsvSource, DecimalMark, DecisionLog, DialectOverrides, GoldStandard,
+    InputSettings, OnMultiple, PreviewRows, ProjectConfig, ProposalId, Recipe, ReviewSession,
+    SessionInput, Span, Step, StepKind, ValuePrivacy, ValueRange,
 };
 use std::path::Path;
 use support::{SEMICOLON, demo_path};
@@ -161,7 +161,9 @@ fn reviewing_the_notebook_demo_leaves_the_model_name_as_residual() {
     accept(&mut session, "[letters][number]-[number][letters]", "CPU");
     for (name, min, max) in [("RAM_GB", 2.0, 128.0), ("SSD_GB", 129.0, 8192.0)] {
         advance_to(&mut session, "[number] GB");
-        session.set_range(Some(ValueRange { min, max })).unwrap();
+        session
+            .set_range(Some(ValueRange::between(min, max)))
+            .unwrap();
         session.set_missing_value(GOLD_MISSING_VALUE).unwrap();
         session.accept(name).unwrap();
     }
@@ -326,10 +328,7 @@ fn ranges_and_on_multiple_resolve_ambiguous_values() {
     assert!(suggested.min <= 8.0 && suggested.max >= 1024.0);
     session.set_on_multiple(OnMultiple::First).unwrap();
     session
-        .set_range(Some(ValueRange {
-            min: 2.0,
-            max: 128.0,
-        }))
+        .set_range(Some(ValueRange::between(2.0, 128.0)))
         .unwrap();
     let stats = session.current().unwrap().stats();
     assert_eq!(stats.ambiguous_rows, 0);
@@ -341,7 +340,7 @@ fn ranges_and_on_multiple_resolve_ambiguous_values() {
     );
     assert!(
         session
-            .set_range(Some(ValueRange { min: 9.0, max: 1.0 }))
+            .set_range(Some(ValueRange::between(9.0, 1.0)))
             .is_err()
     );
 }
@@ -646,36 +645,69 @@ fn a_decision_whose_log_entry_fails_leaves_the_session_as_it_was() {
     assert!(session.recipe().steps.is_empty());
 }
 
-#[test]
-fn the_review_counts_only_different_values_in_a_row_as_ambiguous() {
+fn session_over(values: &[&str]) -> ReviewSession {
+    let text = format!("{SOURCE_COLUMN}\n{}\n", values.join("\n"));
     let source = CsvSource::from_bytes(
-        "ram.csv",
-        "Artikelnummer;Bezeichnung\n1;16GB / 16GB\n2;8GB\n3;16GB, 512GB\n".as_bytes(),
+        "values.csv",
+        text.as_bytes(),
         SEMICOLON,
         DialectOverrides::default(),
     )
     .unwrap();
-    let values = source.column_values(SOURCE_COLUMN).unwrap();
-    let sample = ColumnSample::evenly_spaced(SOURCE_COLUMN, values, 10);
+    let column = source.column_values(SOURCE_COLUMN).unwrap();
+    let rows = column.len();
+    let sample = ColumnSample::evenly_spaced(SOURCE_COLUMN, column, rows);
     let recipe = Recipe::new(
-        "ram",
+        "values",
         InputSettings::new(SOURCE_COLUMN, None, source.dialect()),
     );
     let config = ProjectConfig::named("demo");
     let log = DecisionLog::discarding(&config.log, &recipe.id);
-    let session = ReviewSession::start(
+    ReviewSession::start(
         &sample,
-        SessionInput::describe(&source, 3),
+        SessionInput::describe(&source, rows),
         recipe,
         &config,
         Path::new("."),
         log,
         &[],
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn the_review_counts_only_different_values_in_a_row_as_ambiguous() {
+    let session = session_over(&["16GB / 16GB", "8GB", "16GB, 512GB"]);
     let stats = session
         .evaluate_pattern(StepKind::ExtractValue, r"(\d+)\s?GB")
         .unwrap();
     assert_eq!(stats.matched_rows, 3);
     assert_eq!(stats.ambiguous_rows, 1);
+}
+
+#[test]
+fn a_range_set_in_the_review_reads_numbers_the_way_the_values_write_them() {
+    let cases = [
+        (
+            ["15,6 Zoll", "13,3 Zoll", "17,3 Zoll", "14 Zoll"],
+            DecimalMark::Comma,
+        ),
+        (
+            ["15.6 Zoll", "13.3 Zoll", "17.3 Zoll", "14 Zoll"],
+            DecimalMark::Point,
+        ),
+    ];
+    for (values, mark) in cases {
+        let mut session = session_over(&values);
+        let suggested = session.suggested_range().unwrap().unwrap();
+        assert_eq!(suggested.decimal_mark, Some(mark));
+        assert_eq!((suggested.min, suggested.max), (13.3, 17.3));
+        session
+            .set_range(Some(ValueRange::between(13.0, 16.0)))
+            .unwrap();
+        let Step::ExtractValue(extraction) = session.current().unwrap().step() else {
+            panic!("the first proposal extracts a value");
+        };
+        assert_eq!(extraction.range.unwrap().decimal_mark, Some(mark));
+    }
 }

@@ -52,10 +52,7 @@ fn mismatches_name_the_line_column_and_both_values() {
             .value_extraction_mut()
             .filter(|step| step.name == "RAM_GB")
         {
-            extraction.range = Some(ValueRange {
-                min: 2.0,
-                max: 16.0,
-            });
+            extraction.range = Some(ValueRange::between(2.0, 16.0));
         }
     }
     let compiled = recipe.compile(Path::new(".")).unwrap();

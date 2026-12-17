@@ -1,8 +1,10 @@
 use super::is_filled;
+use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 
 /// The mark a column writes before the decimals; the other mark groups thousands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DecimalMark {
     #[default]
     Comma,

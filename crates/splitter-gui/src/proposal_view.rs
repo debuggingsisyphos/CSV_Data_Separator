@@ -351,10 +351,10 @@ impl ProposalEditor {
     }
 
     fn typed_range(&self) -> Option<ValueRange> {
-        Some(ValueRange {
-            min: ValueRange::parse_number(&self.range_min)?,
-            max: ValueRange::parse_number(&self.range_max)?,
-        })
+        Some(ValueRange::between(
+            ValueRange::parse_number(&self.range_min)?,
+            ValueRange::parse_number(&self.range_max)?,
+        ))
     }
 
     fn suggest_range(&mut self, session: &ReviewSession) {

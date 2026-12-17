@@ -1,6 +1,6 @@
 use crate::error::{Result, SplitterError};
 use crate::identity::{ProposalId, now_timestamp};
-use crate::proposal::{Correction, PatternStats, Proposal, RowSpans};
+use crate::proposal::{Correction, PatternStats, Proposal, RowSpans, ValueCount};
 use crate::recipe::DeclinedProposal;
 use crate::rule::RuleDefinition;
 use crate::step::{
@@ -98,23 +98,32 @@ impl ProposalDraft {
                 "the range minimum must not exceed its maximum",
             ));
         }
+        let range = match range {
+            Some(range) => {
+                let values = self.unbounded_values(sample)?;
+                Some(range.reading_like(values.iter().map(|count| count.value.as_str())))
+            }
+            None => None,
+        };
         self.revise_value_extraction(sample, |extraction| extraction.range = range)
     }
 
     pub(crate) fn suggested_range(&self, sample: &WorkingSample) -> Result<Option<ValueRange>> {
+        let values = self.unbounded_values(sample)?;
+        Ok(ValueRange::spanning_typical(
+            values
+                .iter()
+                .map(|count| (count.value.as_str(), count.rows)),
+        ))
+    }
+
+    /// The values the step finds when no range holds any back.
+    fn unbounded_values(&self, sample: &WorkingSample) -> Result<Vec<ValueCount>> {
         let mut unbounded = self.step.clone();
         if let Some(extraction) = unbounded.value_extraction_mut() {
             extraction.range = None;
         }
-        let numbers = sample
-            .value_counts(&unbounded)?
-            .into_iter()
-            .filter_map(|count| {
-                ValueRange::parse_number(&count.value).map(|number| vec![number; count.rows])
-            })
-            .flatten()
-            .collect();
-        Ok(ValueRange::spanning_typical(numbers))
+        sample.value_counts(&unbounded)
     }
 
     pub(crate) fn set_on_multiple(
