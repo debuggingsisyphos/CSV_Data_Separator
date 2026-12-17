@@ -84,6 +84,19 @@ fn unknown_step_keys_are_rejected() {
 }
 
 #[test]
+fn a_recipe_for_input_without_a_header_row_is_rejected() {
+    let with_header = demo_text("recipes/notebooks.toml").replace(
+        "encoding = \"utf-8\"",
+        "encoding = \"utf-8\"\nhas_header = true",
+    );
+    assert!(Recipe::from_toml(&with_header, Path::new("x.toml")).is_ok());
+    let without = with_header.replace("has_header = true", "has_header = false");
+    let error = Recipe::from_toml(&without, Path::new("x.toml")).unwrap_err();
+    assert!(matches!(error, SplitterError::InvalidRecipe(_)));
+    assert!(error.to_string().contains("has_header"));
+}
+
+#[test]
 fn newer_format_versions_are_rejected() {
     let text =
         demo_text("recipes/notebooks.toml").replace("format_version = 1", "format_version = 99");

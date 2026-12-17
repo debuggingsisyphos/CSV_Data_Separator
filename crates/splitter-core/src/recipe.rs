@@ -200,6 +200,11 @@ impl Recipe {
     }
 
     pub fn validate_structure(&self) -> Result<()> {
+        if !self.input.has_header {
+            return Err(invalid(
+                "`has_header = false` is not supported: the input needs a header row naming its columns",
+            ));
+        }
         let ordered: BTreeSet<&StepId> = self.order.iter().collect();
         let stored: BTreeSet<&StepId> = self.steps.keys().collect();
         if ordered.len() != self.order.len() || ordered != stored {
