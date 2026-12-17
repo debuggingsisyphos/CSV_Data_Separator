@@ -60,7 +60,9 @@ cd my-supplier
 ```
 
 Look at the file first: detected encoding and delimiter, fill rate per column, sample values and the most
-frequent tokens of a column.
+frequent tokens of a column. Rows with more fields than the header (often a delimiter inside a value that is
+not in quotes) and rows with fewer fields are counted, with their line numbers. Extra fields are not written
+by `apply`, so they are a warning there; missing fields are read as empty and are only reported.
 
 ```bash
 splitter inspect ../delivery.csv --column Bezeichnung
@@ -68,7 +70,7 @@ splitter inspect ../delivery.csv --column Bezeichnung
 
 Review proposals for the column. The recipe is saved after every decision, so you can stop at any time and
 continue later with the same command. Without `--name` the recipe is named after the file, or after the
-file and the column when that name is taken by a recipe for another column.
+file and the column when that name is taken by a recipe for another column, then numbered (`_2`, `_3`, …).
 
 ```bash
 splitter review ../delivery.csv --column Bezeichnung --key-column Artikelnummer --name supplier

@@ -28,8 +28,8 @@ pub mod workspace;
 pub use apply::{ApplyJob, ApplyOptions, ApplyReport, PlanReport, StatusTally, StepReport};
 pub use checklist::{AcceptedFile, Checklist, ColumnVerdict, FileChecklist};
 pub use csv_source::{
-    ColumnFill, ColumnParts, ColumnSample, CsvDialect, CsvSource, DialectOverrides, SourceProfile,
-    TextEncoding,
+    ColumnFill, ColumnParts, ColumnSample, CsvDialect, CsvSource, DialectOverrides, ExampleRows,
+    RaggedRows, RecordWidth, SourceProfile, SourceRecord, TextEncoding,
 };
 pub use decision_log::{
     Decision, DecisionDetails, DecisionLog, DecisionSink, DiscardingSink, JsonLinesFile, LogEvent,

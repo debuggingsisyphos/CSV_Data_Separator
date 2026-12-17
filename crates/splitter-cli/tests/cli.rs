@@ -139,6 +139,43 @@ fn apply_writes_output_and_report_and_strict_mode_signals_warnings() {
 }
 
 #[test]
+fn rows_with_extra_fields_make_strict_apply_signal_warnings() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("ragged.csv");
+    std::fs::write(
+        &input,
+        "Id;Bez;Preis\n1;Intel Core i5, 16GB;100\n2;Intel Core i7, 16GB;200;EXTRA\n3;AMD Ryzen, 8GB\n",
+    )
+    .unwrap();
+    let recipe = directory.path().join("ragged.toml");
+    std::fs::write(
+        &recipe,
+        "format_version = 1\nengine_version = \"0.1.0\"\nid = \"rcp_ragged\"\nname = \"ragged\"\ncreated = \"2026-12-17T00:00:00Z\"\norder = []\n\n[input]\ncolumn = \"Bez\"\ndelimiter = \";\"\nencoding = \"utf-8\"\n\n[output]\nresidual_column = \"Rest\"\n",
+    )
+    .unwrap();
+    splitter()
+        .current_dir(directory.path())
+        .arg("inspect")
+        .arg(&input)
+        .run()
+        .success()
+        .stdout_contains("Extra fields")
+        .stdout_contains("Short rows");
+    splitter()
+        .current_dir(directory.path())
+        .arg("apply")
+        .arg(&input)
+        .arg("--recipe")
+        .arg(&recipe)
+        .arg("--out")
+        .arg(directory.path().join("out.csv"))
+        .arg("--strict")
+        .run()
+        .code(WARNINGS)
+        .stdout_contains("more fields than the header");
+}
+
+#[test]
 fn apply_takes_one_recipe_per_column() {
     let directory = tempfile::tempdir().unwrap();
     let recipe = demo("recipes/notebooks.toml");

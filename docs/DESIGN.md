@@ -519,6 +519,7 @@ output = "out/januar_split_686ad8ab.csv"
   - the duration
   - per step: coverage, drift (current coverage − coverage at creation), and the count of each field status (`matched`, `not_mentioned`, `ambiguous`, `out_of_range`, `unrecognized?`, `unmapped`, `corrected`) with up to 5 example rows each for the statuses worth a look (all but `matched` and `not_mentioned`) (identified by key column if set, else row number)
   - the number of rows with a non-empty residual, and the top residual tokens
+  - `ragged_rows`: the rows with more fields than the header (`extra_fields`) and with fewer (`missing_fields`), each with up to 5 examples (key column, else `line <n>` of the file)
   - warnings
 - The console prints a compact summary, including the status counts per column.
 - A drift warning is raised when a step's coverage drops by more than `drift_tolerance`.
@@ -676,6 +677,7 @@ Decisions made while implementing, where the code deviates from or refines the s
 - `range` parses a decimal comma (`15,6`) as well as a decimal point.
 - `unmapped` is an extra status for `map` lookups without a match when `default = "error"`.
 - A non-empty residual is reported but is not a warning on its own.
+- Records are cut or padded to the header's width. Rows with more fields than the header are a warning (their extra fields are not written); rows with fewer fields are only counted, because many programs leave out empty fields at the end of a row. `CsvSource::source_records` carries each record's line and `RecordWidth`; `RaggedRows` counts them in `apply`, in `SourceProfile` (`inspect`) and in `FileColumns` (the GUI's file screen). The flag the review suggested to abort on ragged rows was left out: `--strict` already signals them.
 
 **Proposals**
 

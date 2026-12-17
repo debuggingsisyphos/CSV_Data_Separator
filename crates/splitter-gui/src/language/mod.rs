@@ -181,6 +181,10 @@ pub struct Texts {
     pub close_file: &'static str,
 
     pub checks_not_saved: &'static str,
+    pub rows_with_extra_fields: Counted,
+    pub extra_fields_hint: &'static str,
+    pub rows_with_missing_fields: Counted,
+    pub missing_fields_hint: &'static str,
     pub of: &'static str,
     pub columns_checked: &'static str,
     pub to_check: &'static str,

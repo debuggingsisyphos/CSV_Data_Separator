@@ -613,3 +613,57 @@ fn recipes_must_not_write_the_same_output_column() {
     let error = run_plan(&recipes, &source(TWO_COLUMNS)).unwrap_err();
     assert!(error.to_string().contains("'Wert' would be written twice"));
 }
+
+const RAGGED: &str = "Id;Bez;Preis\n\
+    1;Intel Core i5, 16GB;100\n\
+    2;Intel Core i7, 16GB;200;EXTRA\n\
+    3;AMD Ryzen, 8GB\n";
+
+fn ram_recipe_for_bez(input: &CsvSource, key_column: Option<&str>) -> Recipe {
+    let mut recipe = Recipe::new(
+        "ragged",
+        InputSettings::new("Bez", key_column.map(str::to_string), input.dialect()),
+    );
+    let step = ValueExtraction::new(
+        "RAM",
+        "Bez",
+        RuleDefinition::pattern(RuleDefinition::token_pattern(r"(\d+)GB")),
+    );
+    recipe.add_step(Step::ExtractValue(step));
+    recipe
+}
+
+#[test]
+fn rows_with_extra_fields_are_a_warning_and_short_rows_are_counted() {
+    let input = source(RAGGED);
+    let (_, report) = run(&ram_recipe_for_bez(&input, None), &input);
+    let ragged = &report.ragged_rows;
+    assert_eq!(ragged.extra_fields.rows, 1);
+    assert_eq!(ragged.extra_fields.examples, ["line 3"]);
+    assert_eq!(ragged.missing_fields.rows, 1);
+    assert_eq!(ragged.missing_fields.examples, ["line 4"]);
+    let ragged_warnings: Vec<&String> = report
+        .warnings
+        .iter()
+        .filter(|warning| warning.contains("fields"))
+        .collect();
+    assert_eq!(ragged_warnings.len(), 1);
+    assert!(ragged_warnings[0].contains("more fields than the header"));
+
+    let (_, keyed) = run(&ram_recipe_for_bez(&input, Some("Id")), &input);
+    assert_eq!(keyed.ragged_rows.extra_fields.examples, ["2"]);
+    assert_eq!(input.profile().unwrap().ragged, report.ragged_rows);
+}
+
+#[test]
+fn short_rows_alone_raise_no_warning() {
+    let input = source("Id;Bez;Preis\n1;Intel Core i5, 16GB;100\n2;AMD Ryzen, 8GB\n");
+    let (_, report) = run(&ram_recipe_for_bez(&input, None), &input);
+    assert_eq!(report.ragged_rows.missing_fields.rows, 1);
+    assert!(
+        !report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("fields"))
+    );
+}

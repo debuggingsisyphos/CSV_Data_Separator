@@ -79,6 +79,16 @@ Ein Projekt hält Rezepte, Goldstandard-Dateien, Entscheidungsprotokolle und Aus
     close_file: "Schließen",
 
     checks_not_saved: "Kein Projekt: Prüfungen werden nicht gespeichert",
+    rows_with_extra_fields: Counted {
+        one: "Zeile mit mehr Feldern als die Kopfzeile",
+        many: "Zeilen mit mehr Feldern als die Kopfzeile",
+    },
+    extra_fields_hint: "Die überzähligen Felder werden nicht in die aufgeteilte Datei geschrieben. Meist steht ein Trennzeichen ohne Anführungszeichen in einem Wert. Zum Beispiel:",
+    rows_with_missing_fields: Counted {
+        one: "Zeile mit weniger Feldern",
+        many: "Zeilen mit weniger Feldern",
+    },
+    missing_fields_hint: "Fehlende Felder werden als leer gelesen. Viele Programme lassen leere Felder am Zeilenende weg. Zum Beispiel:",
     of: "von",
     columns_checked: "Spalten geprüft",
     to_check: "Zu prüfen",

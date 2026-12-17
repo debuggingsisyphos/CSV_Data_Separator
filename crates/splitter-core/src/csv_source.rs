@@ -166,6 +166,7 @@ pub struct ColumnFill {
 pub struct SourceProfile {
     pub rows: usize,
     pub columns: Vec<ColumnFill>,
+    pub ragged: RaggedRows,
 }
 
 impl SourceProfile {
@@ -296,13 +297,24 @@ impl CsvSource {
             .ok_or_else(|| SplitterError::MissingColumn(column.to_string()))
     }
 
+    /// The data records cut or padded to the header's width; see `source_records` for what
+    /// was cut.
     pub fn records(&self) -> impl Iterator<Item = Result<Vec<String>>> + '_ {
+        self.source_records()
+            .map(|record| record.map(|record| record.fields))
+    }
+
+    pub fn source_records(&self) -> impl Iterator<Item = Result<SourceRecord>> + '_ {
         let width = self.headers.len();
         self.reader().into_records().map(move |record| {
             let record = record?;
-            Ok((0..width)
-                .map(|index| record.get(index).unwrap_or_default().to_string())
-                .collect())
+            Ok(SourceRecord {
+                line: record.position().map_or(0, csv::Position::line),
+                width: RecordWidth::of(record.len(), width),
+                fields: (0..width)
+                    .map(|index| record.get(index).unwrap_or_default().to_string())
+                    .collect(),
+            })
         })
     }
 
@@ -363,9 +375,12 @@ impl CsvSource {
     pub fn profile(&self) -> Result<SourceProfile> {
         let mut filled_rows = vec![0; self.headers.len()];
         let mut rows = 0;
-        for record in self.records() {
+        let mut ragged = RaggedRows::default();
+        for record in self.source_records() {
+            let record = record?;
             rows += 1;
-            for (index, field) in record?.iter().enumerate() {
+            ragged.note(&record, None);
+            for (index, field) in record.fields.iter().enumerate() {
                 if !field.trim().is_empty() {
                     filled_rows[index] += 1;
                 }
@@ -380,7 +395,94 @@ impl CsvSource {
                 filled_rows,
             })
             .collect();
-        Ok(SourceProfile { rows, columns })
+        Ok(SourceProfile {
+            rows,
+            columns,
+            ragged,
+        })
+    }
+}
+
+/// A data record with its line in the file and how its field count compared with the header's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourceRecord {
+    pub fields: Vec<String>,
+    pub line: u64,
+    pub width: RecordWidth,
+}
+
+impl SourceRecord {
+    /// The key column's value, or the line in the file when there is no key column.
+    pub fn label(&self, key_index: Option<usize>) -> String {
+        match key_index {
+            Some(index) => self.fields[index].clone(),
+            None => format!("{} {}", RaggedRows::LINE_LABEL, self.line),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordWidth {
+    AsHeader,
+    ExtraFields,
+    MissingFields,
+}
+
+impl RecordWidth {
+    fn of(fields: usize, header_fields: usize) -> Self {
+        match fields.cmp(&header_fields) {
+            std::cmp::Ordering::Equal => Self::AsHeader,
+            std::cmp::Ordering::Greater => Self::ExtraFields,
+            std::cmp::Ordering::Less => Self::MissingFields,
+        }
+    }
+}
+
+/// The records whose field count differs from the header's. Extra fields are not written to
+/// the output, so they are a warning; missing fields read as empty, as many programs leave out
+/// trailing empty fields.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct RaggedRows {
+    pub extra_fields: ExampleRows,
+    pub missing_fields: ExampleRows,
+}
+
+impl RaggedRows {
+    pub const LINE_LABEL: &'static str = "line";
+
+    pub fn note(&mut self, record: &SourceRecord, key_index: Option<usize>) {
+        let rows = match record.width {
+            RecordWidth::AsHeader => return,
+            RecordWidth::ExtraFields => &mut self.extra_fields,
+            RecordWidth::MissingFields => &mut self.missing_fields,
+        };
+        rows.add(|| record.label(key_index));
+    }
+
+    pub fn has_extra_fields(&self) -> bool {
+        self.extra_fields.rows > 0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.extra_fields.rows == 0 && self.missing_fields.rows == 0
+    }
+}
+
+/// How many rows have something, with the first few of them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ExampleRows {
+    pub rows: usize,
+    pub examples: Vec<String>,
+}
+
+impl ExampleRows {
+    pub const MAX_EXAMPLES: usize = 5;
+
+    fn add(&mut self, label: impl FnOnce() -> String) {
+        self.rows += 1;
+        if self.examples.len() < Self::MAX_EXAMPLES {
+            self.examples.push(label());
+        }
     }
 }
 

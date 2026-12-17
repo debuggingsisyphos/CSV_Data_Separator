@@ -2,8 +2,8 @@ use crate::messages;
 use console::style;
 use splitter_core::CsvSource;
 use splitter_core::{
-    AnalyzedSample, ApplyReport, ColumnSample, CsvFolder, EvaluationReport, FieldStatus, FileCheck,
-    FileState, PlanReport, SourceProfile, ValueCount,
+    AnalyzedSample, ApplyReport, ColumnSample, CsvFolder, EvaluationReport, ExampleRows,
+    FieldStatus, FileCheck, FileState, PlanReport, RaggedRows, SourceProfile, ValueCount,
 };
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -49,6 +49,32 @@ fn widest<'a>(names: impl Iterator<Item = &'a str>) -> usize {
         .unwrap_or_default()
 }
 
+fn example_rows(rows: &ExampleRows) -> String {
+    format!("{} ({})", rows.rows, rows.examples.join(", "))
+}
+
+/// The rows whose field count differs from the header's; extra fields are highlighted, as they
+/// are not written to the output.
+struct RaggedLines<'a>(&'a RaggedRows);
+
+impl fmt::Display for RaggedLines<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kinds: [(&str, &ExampleRows, bool); 2] = [
+            (messages::LABEL_EXTRA_FIELDS, &self.0.extra_fields, true),
+            (messages::LABEL_SHORT_ROWS, &self.0.missing_fields, false),
+        ];
+        for (label, rows, is_warning) in kinds.into_iter().filter(|(_, rows, _)| rows.rows > 0) {
+            let text = example_rows(rows);
+            if is_warning {
+                formatter.writeln_labeled(label, style(text).yellow())?;
+            } else {
+                formatter.writeln_labeled(label, text)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 pub struct InspectView<'a> {
     pub source: &'a CsvSource,
     pub profile: &'a SourceProfile,
@@ -67,6 +93,7 @@ impl fmt::Display for InspectView<'_> {
         formatter.writeln_labeled(messages::LABEL_ENCODING, dialect.encoding.label())?;
         formatter.writeln_labeled(messages::LABEL_DELIMITER, dialect.delimiter_label())?;
         formatter.writeln_labeled(messages::LABEL_ROWS, self.profile.rows)?;
+        write!(formatter, "{}", RaggedLines(&self.profile.ragged))?;
         writeln!(formatter, "{}", style(messages::LABEL_COLUMNS).bold())?;
         let name_width = widest(
             self.profile
@@ -166,6 +193,10 @@ impl ApplySummary<'_> {
             messages::LABEL_RESIDUAL_ROWS,
             report.residual.non_empty_rows
         )?;
+        let short_rows = &report.ragged_rows.missing_fields;
+        if short_rows.rows > 0 {
+            formatter.writeln_labeled(messages::LABEL_SHORT_ROWS, example_rows(short_rows))?;
+        }
         if report.has_warnings() {
             writeln!(
                 formatter,

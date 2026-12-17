@@ -1,4 +1,4 @@
-use crate::csv_source::CsvSource;
+use crate::csv_source::{CsvSource, RaggedRows};
 use crate::error::Result;
 use crate::profile::{
     AmountFilter, CharacterIssue, ColumnProfile, FrequentValues, PartKind, ProfileView, RowFilter,
@@ -560,14 +560,18 @@ pub struct ColumnCheck {
 pub struct FileColumns {
     columns: Vec<OtherColumn>,
     delimiter: char,
+    ragged: RaggedRows,
 }
 
 impl FileColumns {
     pub fn read(source: &CsvSource) -> Result<Self> {
         let headers = source.headers();
         let mut values: Vec<Vec<String>> = vec![Vec::new(); headers.len()];
-        for record in source.records() {
-            for (index, field) in record?.into_iter().enumerate() {
+        let mut ragged = RaggedRows::default();
+        for record in source.source_records() {
+            let record = record?;
+            ragged.note(&record, None);
+            for (index, field) in record.fields.into_iter().enumerate() {
                 values[index].push(field);
             }
         }
@@ -582,7 +586,13 @@ impl FileColumns {
                 })
                 .collect(),
             delimiter: char::from(source.dialect().delimiter),
+            ragged,
         })
+    }
+
+    /// The rows whose field count differs from the header's.
+    pub fn ragged_rows(&self) -> &RaggedRows {
+        &self.ragged
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {

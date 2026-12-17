@@ -21,6 +21,8 @@ pub const LABEL_FILE: &str = "File";
 pub const LABEL_ENCODING: &str = "Encoding";
 pub const LABEL_DELIMITER: &str = "Delimiter";
 pub const LABEL_ROWS: &str = "Rows";
+pub const LABEL_EXTRA_FIELDS: &str = "Extra fields";
+pub const LABEL_SHORT_ROWS: &str = "Short rows";
 pub const LABEL_COLUMNS: &str = "Columns (filled rows)";
 pub const LABEL_SAMPLE_VALUES: &str = "Sample values of";
 

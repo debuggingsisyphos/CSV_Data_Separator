@@ -79,6 +79,16 @@ A project keeps recipes, gold files, decision logs and output together.",
     close_file: "Close",
 
     checks_not_saved: "No project: checks are not saved",
+    rows_with_extra_fields: Counted {
+        one: "row with more fields than the header",
+        many: "rows with more fields than the header",
+    },
+    extra_fields_hint: "The extra fields are not written to the split file. Often a delimiter inside a value that is not in quotes. For example:",
+    rows_with_missing_fields: Counted {
+        one: "row with fewer fields",
+        many: "rows with fewer fields",
+    },
+    missing_fields_hint: "The missing fields are read as empty. Many programs leave out empty fields at the end of a row. For example:",
     of: "of",
     columns_checked: "columns checked",
     to_check: "To check",

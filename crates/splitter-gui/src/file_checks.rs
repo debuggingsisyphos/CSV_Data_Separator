@@ -5,7 +5,8 @@ use crate::widgets::VALUE_SEPARATOR;
 use anyhow::Context as _;
 use splitter_core::{
     AcceptedFile, Checklist, ColumnCheck, ColumnProgress, ColumnVerdict, DecisionLog, FileColumns,
-    FilePlan, InputSettings, PreparedStep, Recipe, RecipeShelf, ReviewSession, SessionInput,
+    FilePlan, InputSettings, PreparedStep, RaggedRows, Recipe, RecipeShelf, ReviewSession,
+    SessionInput,
 };
 use std::path::{Path, PathBuf};
 
@@ -105,6 +106,7 @@ impl TakeOver {
 /// a recipe. Verdicts are saved in the project's checklist and logged.
 pub struct FileChecks {
     pub opened: OpenedCsv,
+    pub ragged: RaggedRows,
     pub key_column: Option<String>,
     columns: Vec<FileColumn>,
     checks: Option<BackgroundChecks>,
@@ -133,8 +135,11 @@ impl FileChecks {
                 verdict: checklist.verdict(&file_key, name).cloned(),
             })
             .collect();
-        let checks = BackgroundChecks::start(FileColumns::read(&opened.source)?, names);
+        let file_columns = FileColumns::read(&opened.source)?;
+        let ragged = file_columns.ragged_rows().clone();
+        let checks = BackgroundChecks::start(file_columns, names);
         Ok(Self {
+            ragged,
             shelf: workspace.recipe_shelf(),
             key_column: None,
             columns,

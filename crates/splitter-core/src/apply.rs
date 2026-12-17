@@ -1,4 +1,4 @@
-use crate::csv_source::{CsvSource, TextEncoding};
+use crate::csv_source::{CsvSource, RaggedRows, TextEncoding};
 use crate::error::{Result, SplitterError};
 use crate::identity::ContentHash;
 use crate::normalize::FileFingerprint;
@@ -101,16 +101,17 @@ impl<'a> ApplyJob<'a> {
             .iter()
             .map(|planned| ApplyStatistics::new(planned.recipe, planned.compiled))
             .collect();
-        for (row_index, record) in self.source.records().enumerate() {
+        for (row_index, record) in self.source.source_records().enumerate() {
             let record = record?;
             let mut derived = Vec::with_capacity(self.plan.len());
             for (planned, statistics) in self.plan.iter().zip(&mut statistics) {
-                let split = planned.compiled.split(&record[planned.source_index]);
-                let row_label = planned.row_label(&record, row_index);
+                let split = planned.compiled.split(&record.fields[planned.source_index]);
+                let row_label = planned.row_label(&record.fields, row_index);
                 statistics.record(&row_label, &split, planned.compiled);
+                statistics.ragged.note(&record, planned.key_index);
                 derived.push(layout.derived(&split, &planned.compiled.output_columns()));
             }
-            writer.write_record(layout.compose(record, derived))?;
+            writer.write_record(layout.compose(record.fields, derived))?;
         }
         writer
             .flush()
@@ -274,6 +275,7 @@ pub struct ApplyReport {
     pub steps: Vec<StepReport>,
     pub residual: ResidualReport,
     pub map_files: Vec<FileFingerprint>,
+    pub ragged_rows: RaggedRows,
     pub warnings: Vec<String>,
 }
 
@@ -324,6 +326,7 @@ struct ApplyStatistics {
     residual_tokens: RowTally,
     seen_keys: BTreeSet<String>,
     duplicate_keys: usize,
+    ragged: RaggedRows,
 }
 
 impl ApplyStatistics {
@@ -347,6 +350,7 @@ impl ApplyStatistics {
             residual_tokens: RowTally::default(),
             seen_keys: BTreeSet::new(),
             duplicate_keys: 0,
+            ragged: RaggedRows::default(),
         }
     }
 
@@ -419,6 +423,13 @@ impl ApplyStatistics {
                 self.duplicate_keys
             ));
         }
+        if self.ragged.has_extra_fields() {
+            warnings.push(format!(
+                "{} rows have more fields than the header; the extra fields are not written ({})",
+                self.ragged.extra_fields.rows,
+                self.ragged.extra_fields.examples.join(", ")
+            ));
+        }
         if source.dialect() != recipe.input.dialect() {
             warnings.push("the input's delimiter or encoding differs from the recipe".to_string());
         }
@@ -435,6 +446,7 @@ impl ApplyStatistics {
                 top_tokens: self.residual_tokens.top(TOP_RESIDUAL_TOKENS),
             },
             map_files: planned.compiled.map_files().to_vec(),
+            ragged_rows: self.ragged,
             warnings,
         }
     }

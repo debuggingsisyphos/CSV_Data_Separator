@@ -13,7 +13,7 @@ use eframe::egui::{
     Align, Button, CentralPanel, CollapsingHeader, ComboBox, Grid, Key, Layout, Modifiers, Panel,
     RichText, ScrollArea, Ui,
 };
-use splitter_core::{CsvFolder, DialectOverrides, Fix, TextEncoding};
+use splitter_core::{CsvFolder, DialectOverrides, Fix, RaggedRows, TextEncoding};
 use std::path::Path;
 use std::time::Duration;
 
@@ -286,6 +286,7 @@ impl FileScreen {
         ui.heading(file_name(&opened.path))
             .on_hover_text(opened.path.display().to_string());
         ui.weak(opened.describe());
+        Self::ragged_rows(ui, &self.checks.ragged);
         ui.separator();
         match opened.workspace.project() {
             Some(project) => {
@@ -304,6 +305,27 @@ impl FileScreen {
                     .and_then(|folder| self.status.report(folder))
                     .map(|folder| opened.create_project(&folder))
             }
+        }
+    }
+
+    fn ragged_rows(ui: &mut Ui, ragged: &RaggedRows) {
+        let kinds = [
+            (
+                &ragged.extra_fields,
+                &texts().rows_with_extra_fields,
+                texts().extra_fields_hint,
+                ui.visuals().warn_fg_color,
+            ),
+            (
+                &ragged.missing_fields,
+                &texts().rows_with_missing_fields,
+                texts().missing_fields_hint,
+                ui.visuals().weak_text_color(),
+            ),
+        ];
+        for (rows, counted, hint, colour) in kinds.into_iter().filter(|(rows, ..)| rows.rows > 0) {
+            ui.colored_label(colour, counted.of(rows.rows))
+                .on_hover_text(format!("{hint} {}", rows.examples.join(", ")));
         }
     }
 
