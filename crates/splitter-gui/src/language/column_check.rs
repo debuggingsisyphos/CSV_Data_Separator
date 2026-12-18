@@ -6,11 +6,15 @@ use std::fmt::Display;
 pub struct Template(pub &'static str);
 
 impl Template {
-    const GAP: &'static str = "{}";
+    pub(super) const GAP: &'static str = "{}";
 
     pub fn fill(&self, values: &[&dyn Display]) -> String {
+        Self::gaps_filled(self.0, values)
+    }
+
+    pub(super) fn gaps_filled(text: &str, values: &[&dyn Display]) -> String {
         let mut sentence = String::new();
-        for (index, piece) in self.0.split(Self::GAP).enumerate() {
+        for (index, piece) in text.split(Self::GAP).enumerate() {
             if let Some(value) = index.checked_sub(1).and_then(|gap| values.get(gap)) {
                 sentence.push_str(&value.to_string());
             }
@@ -88,9 +92,9 @@ pub struct ColumnCheckTexts {
     pub median: &'static str,
     pub upper_quartile: &'static str,
     pub largest: &'static str,
-    pub unreadable_values: Template,
-    pub outliers: Template,
-    pub zero_amounts: Template,
+    pub unreadable_values: Counted,
+    pub outliers: Counted,
+    pub zero_amounts: Counted,
     pub positions_legend: &'static str,
     pub positions_cluster: Template,
     pub positions_spread: &'static str,
@@ -138,16 +142,16 @@ pub struct ColumnCheckTexts {
     pub extra_whitespace_rule: &'static str,
     pub bracketed_tail_rule: &'static str,
     pub placeholders_rule: &'static str,
-    pub rare_shapes_finding: Template,
+    pub rare_shapes_finding: Counted,
     pub rare_shapes_cluster: Template,
-    pub zero_amounts_finding: Template,
+    pub zero_amounts_finding: Counted,
     pub zero_amounts_detail: &'static str,
-    pub packed_parts_finding: Template,
-    pub same_as_other_column_finding: Template,
-    pub spelling_variants_finding: Template,
-    pub extra_whitespace_finding: Template,
-    pub bracketed_tail_finding: Template,
-    pub placeholders_finding: Template,
+    pub packed_parts_finding: Counted,
+    pub same_as_other_column_finding: Counted,
+    pub spelling_variants_finding: Counted,
+    pub extra_whitespace_finding: Counted,
+    pub bracketed_tail_finding: Counted,
+    pub placeholders_finding: Counted,
     pub leave: &'static str,
     pub move_to_column: Template,
     pub treat_as_empty: &'static str,
@@ -238,10 +242,10 @@ impl ColumnCheckTexts {
         rows: &[usize],
         number: impl Fn(usize) -> String,
     ) -> String {
-        let count = number(rows.len());
+        let count = rows.len();
         match finding {
             Finding::RareShapes { cluster, .. } => {
-                let found = self.rare_shapes_finding.fill(&[&count]);
+                let found = self.rare_shapes_finding.of(count);
                 match cluster {
                     Some(block) => {
                         let inside = rows.iter().filter(|row| block.contains(row)).count();
@@ -255,17 +259,17 @@ impl ColumnCheckTexts {
                     None => found,
                 }
             }
-            Finding::ZeroAmounts => self.zero_amounts_finding.fill(&[&count]),
+            Finding::ZeroAmounts => self.zero_amounts_finding.of(count),
             Finding::PackedParts { kind } => {
-                self.packed_parts_finding.fill(&[&count, &self.part(*kind)])
+                self.packed_parts_finding.fill(count, &[&self.part(*kind)])
             }
             Finding::SameAsOtherColumn { other, kind, .. } => self
                 .same_as_other_column_finding
-                .fill(&[&count, &self.part(*kind), other]),
-            Finding::SpellingVariants { .. } => self.spelling_variants_finding.fill(&[&count]),
-            Finding::ExtraWhitespace => self.extra_whitespace_finding.fill(&[&count]),
-            Finding::BracketedTail => self.bracketed_tail_finding.fill(&[&count]),
-            Finding::Placeholders { .. } => self.placeholders_finding.fill(&[&count]),
+                .fill(count, &[&self.part(*kind), other]),
+            Finding::SpellingVariants { .. } => self.spelling_variants_finding.of(count),
+            Finding::ExtraWhitespace => self.extra_whitespace_finding.of(count),
+            Finding::BracketedTail => self.bracketed_tail_finding.of(count),
+            Finding::Placeholders { .. } => self.placeholders_finding.of(count),
         }
     }
 

@@ -1,1 +1,4 @@
 * text=auto eol=lf
+
+# Benchmark files keep their bytes: their line ends are part of what they test.
+crates/splitter-core/tests/data/** -text

@@ -161,9 +161,7 @@ impl ProfileViewPanel<'_> {
         let link = findings
             .into_iter()
             .filter(|(rows, _, _)| *rows > 0)
-            .filter_map(|(rows, sentence, filter)| {
-                self.finding_link(ui, sentence.fill(&[&texts().number(rows)]), filter)
-            })
+            .filter_map(|(rows, sentence, filter)| self.finding_link(ui, sentence.of(rows), filter))
             .last();
         clicked.or(link)
     }
@@ -405,7 +403,7 @@ impl ProfileViewPanel<'_> {
                 let label = says.length_hint.fill(&[
                     bin.lengths.start(),
                     bin.lengths.end(),
-                    &texts().number(bin.rows),
+                    &texts().rows.of(bin.rows),
                 ]);
                 let bar = Bar {
                     label,
@@ -433,7 +431,7 @@ impl ProfileViewPanel<'_> {
             let median = texts().decimal(quartiles.median, Texts::ONE_PLACE);
             ui.label(
                 says.lengths_summary
-                    .fill(&[&median, &texts().number(lengths.long_rows())]),
+                    .fill(&[&median, &says.values.of(lengths.long_rows())]),
             );
         }
         clicked

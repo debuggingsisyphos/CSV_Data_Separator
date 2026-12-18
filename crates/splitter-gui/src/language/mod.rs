@@ -111,6 +111,11 @@ impl Counted {
         };
         format!("{} {noun}", texts().number(count))
     }
+
+    /// The count with its phrase, whose gaps are filled as a template's are.
+    pub fn fill(&self, count: usize, values: &[&dyn std::fmt::Display]) -> String {
+        Template::gaps_filled(&self.of(count), values)
+    }
 }
 
 /// Everything the interface says, in one language.
@@ -425,8 +430,9 @@ pub struct Texts {
     pub warning_drift: Template,
     pub warning_status: Template,
     pub warning_duplicate_keys: Template,
+    pub duplicate_values: Counted,
     pub warning_dialect: Template,
-    pub warning_extra_fields: Template,
+    pub warning_extra_fields: Counted,
     pub warning_overlapping_claims: Template,
     pub warning_unexpected_shapes: Template,
     pub warning_missing_preparation: Template,
@@ -645,12 +651,12 @@ impl Texts {
                 rows,
             } => self.warning_status.fill(&[
                 column,
-                &self.number(*rows),
+                &self.rows.of(*rows),
                 &self.field_status(*status),
             ]),
-            Warning::DuplicateKeys { rows } => {
-                self.warning_duplicate_keys.fill(&[&self.number(*rows)])
-            }
+            Warning::DuplicateKeys { rows } => self
+                .warning_duplicate_keys
+                .fill(&[&self.duplicate_values.of(*rows)]),
             Warning::DialectMismatch {
                 recipe_delimiter,
                 recipe_encoding,
@@ -664,7 +670,7 @@ impl Texts {
             ]),
             Warning::ExtraFields { rows, examples } => self
                 .warning_extra_fields
-                .fill(&[&self.number(*rows), &examples.join(", ")]),
+                .fill(*rows, &[&examples.join(", ")]),
             Warning::OverlappingClaims {
                 first_column,
                 second_column,
@@ -673,7 +679,7 @@ impl Texts {
             } => self.warning_overlapping_claims.fill(&[
                 first_column,
                 second_column,
-                &self.number(*rows),
+                &self.rows.of(*rows),
                 &examples.join(", "),
             ]),
             Warning::MissingPreparation { column, rules } => self
@@ -685,7 +691,7 @@ impl Texts {
                 rows,
             } => self.warning_unexpected_shapes.fill(&[
                 column,
-                &self.number(*rows),
+                &self.rows.of(*rows),
                 &shapes.join(", "),
             ]),
         }
@@ -736,6 +742,96 @@ impl Texts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
+
+    /// The texts of one language as written in its source file.
+    struct LanguageSource(&'static str);
+
+    impl LanguageSource {
+        const ALL: [Self; 2] = [
+            Self(include_str!("english.rs")),
+            Self(include_str!("german.rs")),
+        ];
+        const WORDS_LOOKED_AT: usize = 2;
+        const RANGE: char = '–';
+        const PHRASE_ENDS: [char; 6] = [':', ',', ';', '(', '·', '.'];
+
+        /// The string literals that follow each occurrence of the marker.
+        fn literals_after(text: &'static str, marker: &str) -> Vec<&'static str> {
+            text.split(marker)
+                .skip(1)
+                .filter_map(|after| {
+                    let literal = after.trim_start().strip_prefix('"')?;
+                    literal.split('"').next()
+                })
+                .collect()
+        }
+
+        /// The singular and plural of every counted noun.
+        fn counted_nouns(&self) -> Vec<(&'static str, &'static str)> {
+            self.0
+                .split("Counted {")
+                .skip(1)
+                .filter_map(|after| {
+                    let fields = after.split('}').next()?;
+                    let one = Self::literals_after(fields, "one:").into_iter().next()?;
+                    let many = Self::literals_after(fields, "many:").into_iter().next()?;
+                    Some((one, many))
+                })
+                .collect()
+        }
+
+        fn words(text: &str) -> impl Iterator<Item = &str> {
+            text.split(|character: char| !character.is_alphabetic())
+                .filter(|word| !word.is_empty())
+        }
+
+        /// The words counted nouns take in the plural where the singular differs, word by word:
+        /// "Zeilen", "sind", "values".
+        fn plural_words(&self) -> BTreeSet<&'static str> {
+            self.counted_nouns()
+                .into_iter()
+                .flat_map(|(one, many)| {
+                    Self::words(one)
+                        .zip(Self::words(many))
+                        .filter(|(singular, plural)| singular != plural)
+                        .map(|(_, plural)| plural)
+                })
+                .collect()
+        }
+
+        /// The templates that put a count before a plural word, which reads "1 Zeilen" for one;
+        /// the end of a range, as in "2–5 Zeichen", is plural for any count.
+        fn counts_before_plurals(&self) -> Vec<&'static str> {
+            let plurals = self.plural_words();
+            Self::literals_after(self.0, "Template(")
+                .into_iter()
+                .filter(|template| {
+                    template
+                        .split(Template::GAP)
+                        .skip(1)
+                        .zip(template.split(Template::GAP))
+                        .any(|(after, before)| {
+                            let phrase = after.split(Self::PHRASE_ENDS).next().unwrap_or_default();
+                            !before.ends_with(Self::RANGE)
+                                && phrase.starts_with(' ')
+                                && Self::words(phrase)
+                                    .take(Self::WORDS_LOOKED_AT)
+                                    .any(|word| plurals.contains(word))
+                        })
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn no_text_puts_a_bare_count_before_a_plural() {
+        for language in LanguageSource::ALL {
+            assert!(!language.plural_words().is_empty());
+            let wrong = language.counts_before_plurals();
+            assert!(wrong.is_empty(), "use a counted noun in {wrong:#?}");
+        }
+    }
 
     #[test]
     fn a_language_is_read_from_any_locale_spelling() {
@@ -778,13 +874,13 @@ mod tests {
     #[test]
     fn warnings_are_worded_in_the_language() {
         let warning = Warning::ExtraFields {
-            rows: 1_200,
+            rows: 1,
             examples: vec!["line 3".to_string()],
         };
         assert!(
             german::GERMAN
                 .warning(&warning)
-                .starts_with("1.200 Zeilen haben mehr Felder")
+                .starts_with("1 Zeile hat mehr Felder")
         );
         let dialect = Warning::DialectMismatch {
             recipe_delimiter: ',',

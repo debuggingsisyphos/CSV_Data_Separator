@@ -1,0 +1,47 @@
+name: Performance
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+# The ignored performance checks, once a week, with their timings kept as an artifact and shown in
+# the run's summary, so that a slowdown shows before it breaks a time budget.
+jobs:
+  timings:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          format=sha1
+          if [ "${#GITHUB_SHA}" -eq 64 ]; then format=sha256; fi
+          git init --quiet --object-format="$format" .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="$auth" fetch --quiet --depth=1 origin "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Performance checks
+        shell: bash
+        run: |
+          cargo test --release -p splitter-core --test evaluation_and_performance -- \
+            --ignored --nocapture --test-threads 1 2>&1 | tee output.txt
+      - name: Timings
+        if: always()
+        shell: bash
+        run: |
+          grep '(limit ' output.txt > timings.txt || true
+          { echo '### Timings'; echo '```'; cat timings.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: timings-${{ github.run_number }}
+          path: timings.txt
+          retention-days: 90

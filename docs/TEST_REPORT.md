@@ -55,6 +55,7 @@ Severity:
 | T-16 | Low | An empty file says "the input has no header row". | `empty.csv` | "Die Datei ist leer." (the file is empty) |
 | T-17 | Low | Backslash-escaped quotes and `#` comment lines (`strange.csv`) are read silently wrong; no finding. | rust-csv `strange.csv` | A finding for `\"` inside fields and for lines starting with `#` whose field count differs. |
 | T-18 | Low | Summary rows such as `Summe;3` are not noticed in layer 1. | `total_row.csv` | A finding for a last row whose first cell is a summary word (Summe, Gesamt, Total) while the others are numbers. |
+| T-33 | Medium → fixed | Found by the table generator of round C: a bare title above a comma table (`Artikelliste` alone on line 1) makes no candidate split the header row, so the file reads as one column with the delimiter merely *assumed* and no finding. | `printf 'Artikelliste\n\nNr,Bezeichnung\nA-1,Rohr\n'` | Look for the delimiter below rows it leaves whole. **Fixed in round C:** the one-column finding offers the comma when the first row it splits below such a title reads like column names; the reading with it then offers the header row. |
 
 ### Splitting (layers 2 and 3, `apply`)
 
@@ -64,7 +65,7 @@ Severity:
 | T-05 | High → fixed | Proposals are computed on the residual, but an accepted rule runs on the whole text, so later steps overlap earlier ones: "Menge and Einheit take the same text in 28 rows", reported only by `apply`. | as T-04 | Check overlaps at accept time and show them in the review. Or let a step exclude spans claimed by earlier steps. **The review already named shared text before accepting (Fix 10); it now counts it as `apply` does, so a step that writes nothing in a row claims nothing there.:** |
 | T-06 | High → fixed | The text of an ambiguous step is removed from the residual although no value is written. `18 - 500 g pkgs.` → Menge `500`, Einheit empty, residual `-`; `24 - 12 oz bottles` → Einheit empty, residual `- oz`. The numbers are visible only in the kept source column, and the "rows with a residual" count suggests the rows are nearly explained. | as T-04, `out.csv` | Keep the text of ambiguous and out-of-range matches in the residual. Turn on the status column by default in the window. **Fixed in round A:** a step that writes no value takes no text, so the numbers stay in the residual. The status column stays a round B decision. |
 | T-19 | Medium | `[number]`-like proposals on ID columns: Nummer 0…999,999 (all distinct) is shown as "Verteilung der Beträge" (distribution of amounts) with two decimals, and the suggestion "1 Beträge sind null" flags article number 0. | `big1m.csv`, step 2, Nummer | Recognise identifiers (integers, all distinct, mostly increasing) and show the identifier view, without amount suggestions. |
-| T-20 | Low | German plural: "1 Beträge sind null". | as T-19 | Use `Counted` for this text. |
+| T-20 | Low → fixed | German plural: "1 Beträge sind null". | as T-19 | Use `Counted` for this text. **Fixed in round C:** a test fails when a template puts a bare count before a plural; the texts it found count with `Counted`, verbs included. |
 | T-21 | Low | Singular and plural count as spelling variants (`bottle` → `bottles`, which is grammatical in "750 cc per bottle"). | `profile northwind_products.csv --column quantityPerUnit` | Do not pair words that differ only by a plural ending (`s`, `es`, `en`, `e`), or rank them lower. |
 | T-22 | Low | The length view is noisy: laptops `Cpu` (17–37 characters, median 26) reports "much longer than usual 120". | `profile laptops.csv --column Cpu` | Use an outlier test (e.g. > Q3 + 3 × IQR) instead of a fixed factor. |
 | T-23 | Info | Spelling variants on Raha `hospital.city` against its ground truth: precision 22/23, **recall 22/33**. It misses values with two typos (`bxrmxngham`) and short words (`boaz`, `elba`). | `profile raha_hospital.csv --column city` | Keep this as a measured regression metric (see the test strategy); only consider a distance of 2 for long words. |
@@ -124,6 +125,8 @@ At about 15 bytes of memory per byte of input in step 2, a 200 MB export (common
 - Upgrade paths: projects, recipes and logs written by 0.3 and 0.4 opened by 0.5.
 
 ## How to improve the testing strategy
+
+Round C built points 1 (Pollock; Raha is still open), 2, 3 (as a seeded generator rather than `proptest`, without fuzzing), 4 (headless paths with egui's own `Context`, without snapshot images), the nightly part of 5 (weekly) and the plural lint of 6; see DESIGN section 21.
 
 **1. A data corpus with ground truth, run in CI.**
 - Commit small excerpts with their licences, as the dataset report proposed.

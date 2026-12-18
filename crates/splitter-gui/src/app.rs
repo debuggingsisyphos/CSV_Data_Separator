@@ -282,3 +282,126 @@ impl SplitterApp {
         self.follow(transition);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    const DEMO: &[u8] = include_bytes!("../../../examples/demo/processors_de.csv");
+    const DEMO_NAME: &str = "processors.csv";
+    const TEXT_COLUMN: &str = "Bezeichnung";
+    const WORKBOOK_START: &[u8] = b"PK\x03\x04 a zipped workbook";
+
+    /// The window drawn without a screen, frame by frame, so its paths can be walked in tests.
+    struct Headless {
+        context: egui::Context,
+        app: SplitterApp,
+    }
+
+    impl Headless {
+        const FRAMES_TO_SETTLE: usize = 40;
+        const PAUSE_BETWEEN_FRAMES: Duration = Duration::from_millis(25);
+
+        fn launched(options: LaunchOptions) -> Self {
+            let context = egui::Context::default();
+            let app = SplitterApp::new(&context, Ok(options));
+            let mut window = Self { context, app };
+            window.settle();
+            window
+        }
+
+        fn opening(path: &Path) -> Self {
+            Self::launched(LaunchOptions {
+                csv: Some(path.to_path_buf()),
+                ..LaunchOptions::default()
+            })
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            let [width, height] = SplitterApp::WINDOW_SIZE;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, height),
+                )),
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut drawn = self.context.run_ui(input, |ui| self.app.show_screen(ui));
+            drawn.textures_delta.clear();
+        }
+
+        /// Draws frames while the work started in the background comes in.
+        fn settle(&mut self) {
+            for _ in 0..Self::FRAMES_TO_SETTLE {
+                self.frame(Vec::new());
+                std::thread::sleep(Self::PAUSE_BETWEEN_FRAMES);
+            }
+        }
+
+        fn press(&mut self, key: egui::Key) {
+            let event = |pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.frame(vec![event(true)]);
+            self.frame(vec![event(false)]);
+            self.settle();
+        }
+    }
+
+    fn demo_in(folder: &Path) -> PathBuf {
+        let path = folder.join(DEMO_NAME);
+        std::fs::write(&path, DEMO).unwrap();
+        path
+    }
+
+    #[test]
+    fn the_start_screen_is_drawn() {
+        let window = Headless::launched(LaunchOptions::default());
+        assert!(matches!(window.app.screen, Screen::Start(_)));
+    }
+
+    #[test]
+    fn a_file_opens_on_its_reading_and_enter_goes_on_to_its_columns() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Headless::opening(&demo_in(folder.path()));
+        assert!(matches!(window.app.screen, Screen::Reading(_)));
+        window.press(egui::Key::Enter);
+        assert!(matches!(window.app.screen, Screen::File(_)));
+    }
+
+    #[test]
+    fn a_named_column_starts_its_review() {
+        let folder = tempfile::tempdir().unwrap();
+        let window = Headless::launched(LaunchOptions {
+            csv: Some(demo_in(folder.path())),
+            column: Some(TEXT_COLUMN.to_string()),
+            ..LaunchOptions::default()
+        });
+        assert!(matches!(window.app.screen, Screen::Review(_)));
+    }
+
+    #[test]
+    fn a_folder_opens_on_its_files() {
+        let folder = tempfile::tempdir().unwrap();
+        demo_in(folder.path());
+        let window = Headless::opening(folder.path());
+        assert!(matches!(window.app.screen, Screen::Folder(_)));
+    }
+
+    #[test]
+    fn a_workbook_opens_on_its_reading_where_the_problem_is_named() {
+        let folder = tempfile::tempdir().unwrap();
+        let workbook = folder.path().join("delivery.csv");
+        std::fs::write(&workbook, WORKBOOK_START).unwrap();
+        let mut window = Headless::opening(&workbook);
+        assert!(matches!(window.app.screen, Screen::Reading(_)));
+        window.press(egui::Key::Enter);
+        assert!(matches!(window.app.screen, Screen::Reading(_)));
+    }
+}

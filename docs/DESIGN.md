@@ -1433,7 +1433,7 @@ Settled in discussion:
 
 ## 21. Plan: the findings of the test pass
 
-Status: rounds A and B built. The findings, with their IDs, are in [TEST_REPORT.md](TEST_REPORT.md); this section records what the team decided to do about them, in four rounds, each one shippable.
+Status: rounds A to C built. The findings, with their IDs, are in [TEST_REPORT.md](TEST_REPORT.md); this section records what the team decided to do about them, in four rounds, each one shippable.
 
 ### Principles confirmed
 
@@ -1486,6 +1486,16 @@ Status: rounds A and B built. The findings, with their IDs, are in [TEST_REPORT.
 4. Smoke tests of the window's main paths, headless.
 5. The texts in both languages checked for counted nouns.
 6. The ignored performance checks run on a schedule, with their timings kept.
+
+**Built in round C.**
+
+- `review_session.rs`: the processor and notebook reviews (with ranges, missing values and ignores) are scripted on the whole demo file; each step's coverage as the review showed it, and every value and residual of the preview, equal what `apply` writes, and every character of a cell is in a column, the residual or a separator (`assert_apply_writes_what_the_review_showed`).
+- `tests/data/pollock/`: 36 files of the Pollock benchmark (MIT, with `LICENSE` and `NOTICE.md`), kept byte for byte by `.gitattributes`. `benchmark.rs` reads them as a user would, taking the delimiter and header row splitter offers, one at a time (`support::read_as_offered`), and scores delimiter, header row and column count against Pollock's parameters: the clean files must read exactly, the polluted ones at least 85 % right (the subset holds the hard cases; the whole benchmark, scored with `SPLITTER_POLLOCK=<folder>`, reads 99.9 %, 99.9 % and 98.9 % right). Files without a header row or without data are left out, as splitter needs both.
+- `support::generated::GeneratedTable`: 300 seeded tables with every candidate delimiter, quoting where needed and needlessly, LF and CR LF, UTF-8 with and without byte order mark, windows-1252 and UTF-16, a padded or bare title, rows with extra or missing fields, empty rows and values over several lines. Reading each must give the delimiter, encoding, header, rows above it, empty rows left out, and every record's fields, width and line.
+- The generator found that a bare title (`Artikelliste` alone on the first line) hid the comma of the table below it: the file read as one column, merely *assumed*. `CsvSource::probable_other_delimiter` now also looks below the rows a candidate leaves whole when the first row it splits reads like column names (`DelimiterFit::measure_below_title`), unless the delimiter read with splits those rows too, since the header row further down is then what is needed. Detection itself is unchanged, so nothing is guessed silently: the finding offers the comma, and the reading with it offers the header row.
+- The window's main paths run headless in `app.rs` (`Headless`): the start screen, a file to its reading and with Enter to its columns, a named column to its review, a folder to its files, a workbook to its reading.
+- `language/mod.rs`: a test reads both languages' texts and fails when a template puts a bare count before a word that a counted noun has only in the plural ("1 Beträge"), except the end of a range. The texts it found count with `Counted`, whole phrases where the verb agrees ("1 Betrag ist null"; `Counted::fill` for phrases with further gaps). This also settles T-20.
+- `.github/workflows/performance.yml` runs the ignored performance checks every Monday and on demand, with their timings in the run's summary and kept as an artifact for 90 days.
 
 ### Round D: polish
 

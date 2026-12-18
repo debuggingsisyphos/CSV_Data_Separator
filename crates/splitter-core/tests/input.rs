@@ -2,10 +2,11 @@ mod support;
 
 use splitter_core::{
     CharacterIssue, ColumnSample, CsvSource, Delimiter, DelimiterOrigin, FindingKind, Fix, NotText,
-    ProblemKind, ReadingFinding, ReadingSettings, RowFilter, RowNumber, SplitterError,
-    TextEncoding,
+    ProblemKind, ReadingFinding, ReadingSettings, RecordWidth, Remedy, RowFilter, RowNumber,
+    SourceRecord, SplitterError, TextEncoding,
 };
-use support::{COMMA, SEMICOLON, demo_text, windows_1252};
+use support::generated::{GeneratedRow, GeneratedTable};
+use support::{COMMA, SEMICOLON, demo_text, read_as_offered, windows_1252};
 
 fn source(bytes: &[u8], preferred: u8) -> CsvSource {
     CsvSource::from_bytes("test.csv", bytes, preferred, &ReadingSettings::default())
@@ -498,5 +499,97 @@ fn utf8_cells_in_a_file_read_as_windows_1252_are_named() {
     assert!(
         finding.remedy.is_none(),
         "no reading repairs both encodings"
+    );
+}
+
+const GENERATED_TABLES: u64 = 300;
+
+#[test]
+fn generated_tables_read_back_as_they_were_generated() {
+    for seed in 1..=GENERATED_TABLES {
+        let table = GeneratedTable::new(seed);
+        let case = format!(
+            "seed {seed}: {:?} {:?} {:?}, title {:?}",
+            table.delimiter as char, table.stored_as, table.line_end, table.title
+        );
+        let source = read_as_offered(&table.bytes(seed), SEMICOLON)
+            .unwrap_or_else(|| panic!("{case}: the table reads"));
+        assert_eq!(source.dialect().delimiter, table.delimiter, "{case}");
+        assert_eq!(
+            source.dialect().encoding,
+            table.stored_as.encoding(),
+            "{case}"
+        );
+        assert_eq!(source.headers(), table.header, "{case}");
+        assert_eq!(source.rows_above_header(), table.title.rows(), "{case}");
+
+        let kept: Vec<&GeneratedRow> = table.rows.iter().filter(|row| !row.is_empty()).collect();
+        assert_eq!(
+            source.empty_rows_left_out(),
+            table.rows.len() - kept.len(),
+            "{case}"
+        );
+        let records: Vec<SourceRecord> = source
+            .source_records()
+            .collect::<splitter_core::Result<_>>()
+            .unwrap();
+        assert_eq!(records.len(), kept.len(), "{case}");
+        let width = table.header.len();
+        for (record, row) in records.iter().zip(kept) {
+            assert_eq!(
+                record.fields,
+                row.read_as(width),
+                "{case}, line {}",
+                row.line
+            );
+            assert_eq!(record.line, row.line, "{case}");
+            let expected_width = match row.fields.len().cmp(&width) {
+                std::cmp::Ordering::Equal => RecordWidth::AsHeader,
+                std::cmp::Ordering::Greater => RecordWidth::ExtraFields,
+                std::cmp::Ordering::Less => RecordWidth::MissingFields,
+            };
+            assert_eq!(record.width, expected_width, "{case}, line {}", row.line);
+        }
+    }
+}
+
+fn first_remedy(source: &CsvSource) -> Option<Remedy> {
+    ReadingFinding::all_in(source)
+        .unwrap()
+        .into_iter()
+        .find_map(|finding| finding.remedy)
+}
+
+#[test]
+fn a_bare_title_above_a_comma_table_offers_the_comma_then_the_header_row() {
+    let text =
+        b"Artikelliste\n\nNr,Bezeichnung,Preis\nA-1,Gehause,\"12,50\"\nA-2,Rohr,3\nA-3,Muffe,4\n";
+    let as_read = source(text, SEMICOLON);
+    assert_eq!(as_read.headers(), ["Artikelliste"]);
+    assert_eq!(
+        first_remedy(&as_read),
+        Some(Remedy::Delimiter(Delimiter::try_from(COMMA).unwrap()))
+    );
+
+    let with_comma = CsvSource::from_bytes(
+        "test.csv",
+        text.as_slice(),
+        SEMICOLON,
+        &ReadingSettings::default().with_delimiter(Delimiter::try_from(COMMA).unwrap()),
+    )
+    .unwrap();
+    assert_eq!(
+        first_remedy(&with_comma),
+        Some(Remedy::HeaderRow(RowNumber::at_index(1)))
+    );
+}
+
+#[test]
+fn commas_in_values_below_a_bare_title_do_not_pass_for_the_delimiter() {
+    let text = b"Artikelliste\nNr;Bezeichnung;Farbe\nA-1;x, y;rot, blau\nA-2;a, b;gruen, gelb\n";
+    let as_read = source(text, SEMICOLON);
+    assert_eq!(
+        first_remedy(&as_read),
+        Some(Remedy::HeaderRow(RowNumber::at_index(1)))
     );
 }

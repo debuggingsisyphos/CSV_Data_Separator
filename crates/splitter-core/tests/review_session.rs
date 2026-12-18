@@ -1,9 +1,10 @@
 mod support;
 
 use splitter_core::{
-    ColumnSample, CompiledRecipe, CsvSource, DecimalMark, DecisionLog, GoldStandard, InputSettings,
-    OnMultiple, PreviewRows, ProjectConfig, ProposalId, ReadingSettings, Recipe, ReviewSession,
-    SessionInput, Span, Step, StepKind, ValuePrivacy, ValueRange,
+    ApplyJob, ApplyOptions, ColumnSample, CompiledRecipe, CsvSource, DecimalMark, DecisionLog,
+    GoldStandard, InputSettings, OnMultiple, PreviewRows, ProjectConfig, ProposalId,
+    ReadingSettings, Recipe, ReviewSession, SessionInput, Span, Step, StepKind, ValuePrivacy,
+    ValueRange,
 };
 use std::path::Path;
 use support::{SEMICOLON, demo_path};
@@ -837,4 +838,156 @@ fn the_review_measures_a_step_as_apply_writes_it() {
         rows[0].residual.text().contains("24"),
         "the text of an ambiguous match stays in the residual"
     );
+}
+
+/// What the review showed for a step when it was accepted.
+struct Promise {
+    column: String,
+    coverage: f64,
+}
+
+fn accept_promising(session: &mut ReviewSession, display: &str, name: &str) -> Promise {
+    advance_to(session, display);
+    let coverage = session.current().unwrap().stats().coverage;
+    session.accept(name).unwrap();
+    Promise {
+        column: name.to_string(),
+        coverage,
+    }
+}
+
+/// The characters of a cell that no step takes and that are not separators, without spaces.
+fn untaken_text(cell: &str, compiled: &CompiledRecipe) -> String {
+    let covered = compiled.covered_spans(cell);
+    cell.char_indices()
+        .filter(|(index, _)| !covered.iter().any(|span| span.contains(index)))
+        .filter(|(index, _)| !compiled.tokenizer().is_separator_at(cell, *index))
+        .map(|(_, character)| character)
+        .filter(|character| !character.is_whitespace())
+        .collect()
+}
+
+fn without_spaces(text: &str) -> String {
+    text.chars()
+        .filter(|character| !character.is_whitespace())
+        .collect()
+}
+
+fn assert_apply_writes_what_the_review_showed(
+    input: &DemoInput,
+    mut session: ReviewSession,
+    promises: &[Promise],
+) {
+    assert_eq!(
+        input.sample.len(),
+        input.rows,
+        "the sample is the whole file"
+    );
+    while session.current().is_some() {
+        session.hard_decline().unwrap();
+    }
+    let preview = session.preview(input.rows, PreviewRows::Spread).unwrap();
+    let recipe = session.finish().unwrap();
+    let compiled = recipe.compile(Path::new(".")).unwrap();
+    let options = ApplyOptions {
+        status_column: false,
+        byte_order_mark: false,
+        drift_tolerance: 0.0,
+    };
+    let mut written = Vec::new();
+    let report = ApplyJob::new(&recipe, &compiled, &input.source)
+        .unwrap()
+        .run(&mut written, &options)
+        .unwrap()
+        .into_single()
+        .unwrap();
+
+    for promise in promises {
+        let step = report
+            .steps
+            .iter()
+            .find(|step| step.column == promise.column)
+            .unwrap();
+        assert_eq!(
+            step.coverage, promise.coverage,
+            "coverage of {}",
+            promise.column
+        );
+    }
+
+    let output = CsvSource::from_bytes(
+        "output.csv",
+        written,
+        SEMICOLON,
+        &ReadingSettings::default(),
+    )
+    .unwrap();
+    let originals = output.column_values(SOURCE_COLUMN).unwrap();
+    let residuals = output.column_values(&preview.residual_column).unwrap();
+    let columns: Vec<Vec<String>> = preview
+        .columns
+        .iter()
+        .map(|column| output.column_values(column).unwrap())
+        .collect();
+    assert_eq!(preview.rows.len(), originals.len());
+    for shown in &preview.rows {
+        let at = originals
+            .iter()
+            .position(|original| *original == shown.original)
+            .unwrap();
+        for (column, value) in columns.iter().zip(&shown.values) {
+            assert_eq!(column[at], value.value, "a value of '{}'", shown.original);
+        }
+        assert_eq!(
+            residuals[at], shown.residual,
+            "the residual of '{}'",
+            shown.original
+        );
+    }
+
+    for (original, residual) in originals.iter().zip(&residuals) {
+        assert_eq!(
+            without_spaces(residual),
+            untaken_text(original, &compiled),
+            "every character of '{original}' is in a column, the residual or a separator"
+        );
+    }
+}
+
+#[test]
+fn the_processor_review_promises_what_apply_writes() {
+    let input = DemoInput::load(PROCESSORS);
+    let mut session = input.review(input.new_recipe());
+    let promises = [
+        ("Intel | AMD", "Hersteller"),
+        ("[number] C", "Kerne"),
+        ("[number] T", "Threads"),
+        ("[number] GHz", "Takt_GHz"),
+        ("boxed | tray", "Verpackung"),
+    ]
+    .map(|(display, name)| accept_promising(&mut session, display, name));
+    assert_apply_writes_what_the_review_showed(&input, session, &promises);
+}
+
+#[test]
+fn the_notebook_review_with_ranges_and_ignores_promises_what_apply_writes() {
+    let input = DemoInput::load(NOTEBOOKS);
+    let mut session = input.review(input.new_recipe());
+    let mut promises = vec![
+        accept_promising(&mut session, "Dell | HP | Lenovo", "Hersteller"),
+        accept_promising(&mut session, "[letters][number]-[number][letters]", "CPU"),
+    ];
+    for (name, min, max) in [("RAM_GB", 2.0, 128.0), ("SSD_GB", 129.0, 8192.0)] {
+        advance_to(&mut session, "[number] GB");
+        session
+            .set_range(Some(ValueRange::between(min, max)))
+            .unwrap();
+        session.set_missing_value(GOLD_MISSING_VALUE).unwrap();
+        promises.push(accept_promising(&mut session, "[number] GB", name));
+    }
+    for leftover in ["RAM", "SSD"] {
+        advance_to(&mut session, leftover);
+        session.ignore().unwrap();
+    }
+    assert_apply_writes_what_the_review_showed(&input, session, &promises);
 }

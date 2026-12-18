@@ -37,7 +37,7 @@ impl ColumnPage<'_> {
     pub fn summary(ui: &mut Ui, inspection: &ColumnInspection) {
         let profile = inspection.profile();
         let summary = Self::says().column_summary.fill(&[
-            &texts().number(profile.rows()),
+            &texts().rows.of(profile.rows()),
             &texts().number(profile.rows() - profile.filled_rows()),
             &texts().number(profile.frequent().distinct()),
         ]);
@@ -52,12 +52,12 @@ impl ColumnPage<'_> {
         ui.horizontal(|ui| {
             ui.label(RichText::new(says.values_title).strong());
             if inspection.filter().is_none() {
-                ui.weak(says.all_rows.fill(&[&texts().number(total)]));
+                ui.weak(says.all_rows.fill(&[&texts().rows.of(total)]));
                 return;
             }
             ui.weak(
                 says.rows_of
-                    .fill(&[&texts().number(shown), &texts().number(total)]),
+                    .fill(&[&texts().number(shown), &texts().rows.of(total)]),
             );
             let chip = RichText::new(says.show_all_rows).color(ui.visuals().warn_fg_color);
             let chip = Button::new(chip).fill(ui.visuals().widgets.inactive.bg_fill);

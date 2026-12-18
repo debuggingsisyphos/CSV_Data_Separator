@@ -452,6 +452,15 @@ in a project < 2 s):
 cargo test --release -p splitter-core --test evaluation_and_performance -- --ignored --nocapture
 ```
 
+A weekly workflow runs them and keeps their timings. `cargo test` also reads 36 files of the
+[Pollock](https://github.com/HPI-Information-Systems/Pollock) benchmark (MIT, in
+`crates/splitter-core/tests/data/pollock`) and 300 generated tables; to score the whole benchmark, point
+`SPLITTER_POLLOCK` at its `polluted_files` folder:
+
+```bash
+SPLITTER_POLLOCK=../Pollock/polluted_files cargo test --release -p splitter-core --test benchmark -- --nocapture
+```
+
 ## License
 
 MIT

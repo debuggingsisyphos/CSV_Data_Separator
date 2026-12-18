@@ -8,6 +8,10 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
 
 ### Changes
 
+- A file whose first line is a bare title above a comma table (`Artikelliste` alone) no longer reads
+  as one column without a word: the finding offers the comma, and then the header row.
+- Counts read in the singular for one in both languages, verbs included: "1 Betrag ist null",
+  "in 1 Zeile", "1 row has more fields than the header".
 - **Output next to the file.** Outside a project the window writes the split file and the recipe
   into the input's folder, named `<file>_split.csv` or after the recipe; the short fingerprint is
   added only when that name already holds the output of another file. A project's `out/` folder is
@@ -111,6 +115,16 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
   file, and the file header says how many.
 - **Ignore as noise** on a category proposal (`Notebook | Ultrabook | …`) failed with "the recipe is not
   valid"; the category is now removed from the leftover text, only with the values kept in **Refine**.
+
+### Tests
+
+- The review must promise what `apply` writes: coverage, values and residual of scripted reviews of the
+  demo files, and every character of a cell in a column, the residual or a separator.
+- A subset of the Pollock benchmark (MIT) is scored in CI for delimiter, header row and column count.
+- 300 generated tables (delimiters, quoting, line ends, byte order marks, encodings, titles, ragged and
+  empty rows) must read back as generated, line numbers included.
+- The window's main paths run headless; both languages' texts are checked for counts before plurals.
+- A weekly workflow runs the performance checks and keeps their timings.
 
 ## 0.5.0
 

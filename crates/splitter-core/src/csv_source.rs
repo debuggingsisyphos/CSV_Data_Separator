@@ -264,13 +264,46 @@ impl DelimiterFit {
     const CONVINCING_AGREEMENT: f64 = 0.8;
     const ON_MOST_LINES: f64 = 0.5;
 
-    fn measure(text: &str, delimiter: u8, reading: &ReadingSettings) -> Self {
-        let mut reader = csv::ReaderBuilder::new()
+    fn reader<'a>(
+        text: &'a str,
+        delimiter: u8,
+        reading: &ReadingSettings,
+    ) -> csv::Reader<&'a [u8]> {
+        csv::ReaderBuilder::new()
             .has_headers(false)
             .flexible(true)
             .delimiter(delimiter)
             .quoting(reading.quotes_mark_fields)
-            .from_reader(text.as_bytes());
+            .from_reader(text.as_bytes())
+    }
+
+    /// The fit below the rows at the top the delimiter leaves whole, such as a title without
+    /// delimiters, when the first row it splits reads like column names.
+    fn measure_below_title(text: &str, delimiter: u8, reading: &ReadingSettings) -> Option<Self> {
+        let header_index = reading.header_row.index();
+        let (rows_left_whole, first_split) = Self::reader(text, delimiter, reading)
+            .records()
+            .skip(header_index)
+            .take(HeaderRow::ROWS_SEARCHED)
+            .map_while(std::result::Result::ok)
+            .enumerate()
+            .find(|(_, record)| record.len() > 1)?;
+        let reads_like_names = first_split
+            .iter()
+            .all(|field| field.chars().any(char::is_alphabetic));
+        if rows_left_whole == 0 || !reads_like_names {
+            return None;
+        }
+        let header_row = RowNumber::at_index(header_index + rows_left_whole);
+        Some(Self::measure(
+            text,
+            delimiter,
+            &reading.clone().with_header_row(header_row),
+        ))
+    }
+
+    fn measure(text: &str, delimiter: u8, reading: &ReadingSettings) -> Self {
+        let mut reader = Self::reader(text, delimiter, reading);
         let header_index = reading.header_row.index();
         let mut records = 0;
         let mut split_records = 0;
@@ -747,15 +780,31 @@ impl CsvSource {
     }
 
     /// Another candidate delimiter that splits the header row and most rows of a file read as
-    /// one column: the delimiter the file probably uses.
+    /// one column: the delimiter the file probably uses. Below a title the delimiter leaves
+    /// whole, a candidate counts only when the delimiter read with does not split the rows there
+    /// too, as then the header row further down is what the file needs.
     pub fn probable_other_delimiter(&self) -> Option<u8> {
         if self.headers().len() > 1 {
             return None;
         }
+        let splits_below_title = |delimiter: u8| {
+            DelimiterFit::measure_below_title(&self.text, delimiter, &self.reading)
+                .filter(DelimiterFit::splits_the_table)
+        };
+        let read_with_splits_below_title = splits_below_title(self.dialect.delimiter).is_some();
         CsvDialect::CANDIDATE_DELIMITERS
             .iter()
             .filter(|&&delimiter| delimiter != self.dialect.delimiter)
-            .map(|&delimiter| DelimiterFit::measure(&self.text, delimiter, &self.reading))
+            .filter_map(|&delimiter| {
+                let fit = DelimiterFit::measure(&self.text, delimiter, &self.reading);
+                if fit.splits_the_table() {
+                    Some(fit)
+                } else if read_with_splits_below_title {
+                    None
+                } else {
+                    splits_below_title(delimiter)
+                }
+            })
             .filter(DelimiterFit::splits_the_table)
             .max_by(|one, other| one.ranks_against(other, self.dialect.delimiter))
             .map(|fit| fit.delimiter)

@@ -159,7 +159,7 @@ fn shared_claims(ui: &mut Ui, stats: &PatternStats) {
     for claim in &stats.shared_claims {
         let note = texts()
             .shared_claim
-            .fill(&[&claim.column, &texts().number(claim.rows)]);
+            .fill(&[&claim.column, &texts().rows.of(claim.rows)]);
         ui.colored_label(ui.visuals().warn_fg_color, note)
             .on_hover_text(texts().shared_claim_hint);
     }
