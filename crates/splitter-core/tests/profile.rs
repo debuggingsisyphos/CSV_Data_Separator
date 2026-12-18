@@ -166,3 +166,27 @@ fn a_repeated_value_is_one_frequent_value() {
         (100..200).collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn values_a_few_characters_longer_than_most_are_not_much_longer() {
+    const USUAL: &str = "Intel Core i5 7200U 2.5GHz";
+    const A_LITTLE_LONGER: &str = "Intel Core i7 7820HK 2.9GHz w";
+    const MUCH_LONGER: &str = "Intel Core i5 7200U 2.5GHz, see the note in the datasheet";
+    let mut values = vec![USUAL.to_string(); ROWS];
+    values[1] = A_LITTLE_LONGER.to_string();
+    values[2] = MUCH_LONGER.to_string();
+    let profile = profile(values);
+    assert_eq!(profile.lengths().long_rows(), 1);
+}
+
+#[test]
+fn article_numbers_are_identifiers_and_no_amounts() {
+    let article_numbers: Vec<String> = (0..ROWS).map(|number| number.to_string()).collect();
+    let identifiers = profile(article_numbers);
+    assert!(identifiers.amounts().is_none());
+    assert!(!identifiers.views().contains(&ProfileView::Distribution));
+
+    let mut quantities: Vec<String> = (0..ROWS).map(|number| (number % 7).to_string()).collect();
+    quantities.sort();
+    assert!(profile(quantities).amounts().is_some());
+}

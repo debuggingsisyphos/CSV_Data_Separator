@@ -63,7 +63,7 @@ impl FolderScreen {
         let directory = directory
             .canonicalize()
             .unwrap_or_else(|_| directory.to_path_buf());
-        let workspace = Workspace::locate(&directory);
+        let workspace = Workspace::locate(&directory)?;
         let folder = CsvFolder::read(&workspace, &directory)?;
         let mut screen = Self {
             workspace,
@@ -353,7 +353,7 @@ impl FolderScreen {
                 ];
                 for (label, figure) in figures {
                     ui.label(label);
-                    ui.strong(figure.to_string());
+                    ui.strong(texts().number(figure));
                     ui.end_row();
                 }
             });

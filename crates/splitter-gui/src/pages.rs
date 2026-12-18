@@ -297,8 +297,8 @@ impl ApplyPage {
                 for step in &report.steps {
                     ui.label(&step.column);
                     share_cell(ui, step.coverage);
-                    ui.label(step.rows_with(FieldStatus::NotMentioned).to_string());
-                    ui.label(step.rows_with(FieldStatus::Corrected).to_string());
+                    ui.label(texts().number(step.rows_with(FieldStatus::NotMentioned)));
+                    ui.label(texts().number(step.rows_with(FieldStatus::Corrected)));
                     Self::attention_cell(ui, step);
                     ui.end_row();
                 }
@@ -306,7 +306,7 @@ impl ApplyPage {
         ui.label(format!(
             "{}: {}",
             texts().residual_rows,
-            report.residual.non_empty_rows
+            texts().number(report.residual.non_empty_rows)
         ));
         for warning in &report.warnings {
             ui.colored_label(ui.visuals().warn_fg_color, texts().warning(warning));

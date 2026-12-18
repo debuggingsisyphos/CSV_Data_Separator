@@ -261,6 +261,28 @@ pub struct AmountBin {
     pub rows: usize,
 }
 
+/// Whole numbers that are all different and mostly rising, such as article or row numbers: they
+/// name rows and count nothing, so they get no distribution of amounts.
+struct Identifiers;
+
+impl Identifiers {
+    const MIN_ROWS: usize = 20;
+    const MIN_RISING_SHARE: f64 = 0.9;
+
+    fn are(in_file_order: &[f64], sorted: &[f64]) -> bool {
+        let are_whole = in_file_order.iter().all(|number| number.fract() == 0.0);
+        let are_distinct = sorted.windows(2).all(|pair| pair[0] < pair[1]);
+        let rising = in_file_order
+            .windows(2)
+            .filter(|pair| pair[0] < pair[1])
+            .count();
+        in_file_order.len() >= Self::MIN_ROWS
+            && are_whole
+            && are_distinct
+            && crate::share(rising, in_file_order.len() - 1) >= Self::MIN_RISING_SHARE
+    }
+}
+
 /// The distribution of a column whose values mostly read as numbers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AmountSummary {
@@ -294,8 +316,12 @@ impl AmountSummary {
         if crate::share(amounts.len(), filled.len()) < Self::MIN_READABLE_SHARE {
             return None;
         }
-        let mut sorted: Vec<f64> = amounts.iter().map(|amount| amount.value).collect();
+        let in_file_order: Vec<f64> = amounts.iter().map(|amount| amount.value).collect();
+        let mut sorted = in_file_order.clone();
         sorted.sort_by(f64::total_cmp);
+        if Identifiers::are(&in_file_order, &sorted) {
+            return None;
+        }
         let quartiles = Quartiles::of_sorted(&sorted)?;
         let usual = quartiles.usual();
         let (smallest, largest) = (sorted[0], sorted[sorted.len() - 1]);
@@ -414,6 +440,14 @@ pub struct LengthTally {
 
 impl LengthTally {
     const BINS: usize = 20;
+    const MUCH_LONGER_THAN_MEDIAN: f64 = 1.5;
+
+    /// Beyond the quartile fence and clearly longer than the median: when most values share one
+    /// length, the fence alone would count every value a character longer.
+    fn longest_usual(quartiles: Quartiles) -> f64 {
+        let fence = quartiles.usual().max;
+        fence.max(quartiles.median * Self::MUCH_LONGER_THAN_MEDIAN)
+    }
 
     pub fn of(values: &[String]) -> Self {
         let mut lengths: Vec<usize> = values
@@ -428,10 +462,10 @@ impl LengthTally {
         let as_numbers: Vec<f64> = lengths.iter().map(|&length| length as f64).collect();
         let quartiles = Quartiles::of_sorted(&as_numbers);
         let long_rows = quartiles.map_or(0, |quartiles| {
-            let usual = quartiles.usual();
+            let longest_usual = Self::longest_usual(quartiles);
             as_numbers
                 .iter()
-                .filter(|&&length| length > usual.max)
+                .filter(|&&length| length > longest_usual)
                 .count()
         });
         let width = (longest - shortest + 1).div_ceil(Self::BINS);

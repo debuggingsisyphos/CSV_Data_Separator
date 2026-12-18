@@ -164,7 +164,7 @@ impl ReadingScreen {
     pub fn revisit(file: Box<FileScreen>) -> Self {
         let path = file.path().to_path_buf();
         let reading = file.reading().clone();
-        let mut screen = Self::new(&path, OpenedCsv::workspace_of(&path), reading, None);
+        let mut screen = Self::new(&path, file.workspace().clone(), reading, None);
         screen.return_to = Some(file);
         screen
     }
@@ -172,7 +172,7 @@ impl ReadingScreen {
     /// Where opening a file leads: past layer 1 to the columns when the file passes it, else to
     /// its reading, with the reason.
     pub fn open(path: &Path) -> anyhow::Result<Transition> {
-        let workspace = OpenedCsv::workspace_of(path);
+        let workspace = OpenedCsv::workspace_of(path)?;
         let reading = OpenedCsv::reading_in(&workspace, path)?;
         if workspace.project().is_none() {
             return Ok(match SessionReadings::of(path) {

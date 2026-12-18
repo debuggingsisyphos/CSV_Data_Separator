@@ -34,6 +34,13 @@ pub enum SplitterError {
     MissingColumn(String),
     #[error("invalid regex '{pattern}': {reason}")]
     InvalidPattern { pattern: String, reason: String },
+    #[error("invalid regex in step {step} of {}: {reason}", path.display())]
+    InvalidStepPattern {
+        path: PathBuf,
+        step: String,
+        reason: String,
+        position: Option<TextPosition>,
+    },
     #[error("invalid recipe: {0}")]
     InvalidRecipe(String),
     #[error("recipe format version {found} is newer than the supported version {supported}")]
@@ -128,6 +135,20 @@ impl SplitterError {
                 "the regular expression is not valid",
             )
             .at(Location::Pattern(pattern.clone()))
+            .because(reason),
+            Self::InvalidStepPattern {
+                path,
+                step,
+                reason,
+                position,
+            } => Problem::new(
+                ProblemKind::InvalidRegex,
+                format!("the regular expression of step {step} is not valid"),
+            )
+            .at(Location::File {
+                path: path.clone(),
+                position: *position,
+            })
             .because(reason),
             Self::InvalidRecipe(message) => {
                 Problem::new(ProblemKind::InvalidRecipe, "the recipe is not valid").because(message)

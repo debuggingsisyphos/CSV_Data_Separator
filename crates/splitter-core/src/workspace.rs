@@ -104,11 +104,18 @@ impl Workspace {
     const NAMED_CANDIDATES: usize = 2;
     const FIRST_NUMBER: usize = 2;
 
-    pub fn locate(directory: &Path) -> Self {
-        Self {
-            project: Project::discover(directory).ok(),
+    /// The project the directory is in, if any; a project file that cannot be read is an error,
+    /// not a directory without a project.
+    pub fn locate(directory: &Path) -> Result<Self> {
+        let project = match Project::discover(directory) {
+            Ok(project) => Some(project),
+            Err(SplitterError::ProjectNotFound) => None,
+            Err(error) => return Err(error),
+        };
+        Ok(Self {
+            project,
             directory: directory.to_path_buf(),
-        }
+        })
     }
 
     pub fn of_project(project: Project) -> Self {

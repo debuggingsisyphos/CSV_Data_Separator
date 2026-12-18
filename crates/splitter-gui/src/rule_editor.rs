@@ -2,7 +2,8 @@ use crate::language::{ReadingTexts, columns_listed, is_unseen, texts, visible};
 use crate::opened_csv::OpenedCsv;
 use crate::widgets::{VALUE_SEPARATOR, primary_button};
 use eframe::egui::{
-    Align2, CollapsingHeader, Context, Grid, RichText, ScrollArea, TextEdit, Ui, Vec2, Window,
+    Align2, CollapsingHeader, Context, Grid, Response, RichText, ScrollArea, TextEdit, Ui, Vec2,
+    Window,
 };
 use splitter_core::{
     CharacterCount, CharacterInventory, ColumnScope, NormalizeOp, Preparation, PreparationRule,
@@ -232,6 +233,7 @@ pub struct RuleEditor {
     candidate: Result<Option<Preparation>, String>,
     compiled_for: Option<PreparationRule>,
     counts: ColumnCounts,
+    focus_on_open: bool,
 }
 
 impl RuleEditor {
@@ -281,6 +283,7 @@ impl RuleEditor {
             candidate: Ok(None),
             compiled_for: None,
             counts: ColumnCounts::new(),
+            focus_on_open: true,
         }
     }
 
@@ -390,9 +393,18 @@ impl RuleEditor {
             } => {
                 ui.label(says.replace);
                 ui.horizontal(|ui| {
-                    ui.add(TextEdit::singleline(replace).desired_width(Self::TEXT_WIDTH));
+                    let replace_is_given = !replace.is_empty();
+                    let replace_field =
+                        ui.add(TextEdit::singleline(replace).desired_width(Self::TEXT_WIDTH));
                     ui.label(says.with);
-                    ui.add(TextEdit::singleline(with).desired_width(Self::TEXT_WIDTH));
+                    let with_field =
+                        ui.add(TextEdit::singleline(with).desired_width(Self::TEXT_WIDTH));
+                    let first_open_field = if replace_is_given {
+                        with_field
+                    } else {
+                        replace_field
+                    };
+                    focus_once_opened(ui, &mut self.focus_on_open, &first_open_field);
                     ui.checkbox(regex, says.regex)
                         .on_hover_text(says.regex_hint);
                     ui.checkbox(whole_cell, says.whole_cells)
@@ -573,5 +585,20 @@ impl CharacterList {
         let chosen = ui.button(says.replace_character).clicked();
         ui.end_row();
         chosen.then_some(character)
+    }
+}
+
+/// Focuses the field once the click that opened its window is over; that click would otherwise
+/// take the focus away again.
+fn focus_once_opened(ui: &Ui, pending: &mut bool, field: &Response) {
+    if !*pending {
+        return;
+    }
+    let opening_click_is_over = !ui.input(|input| input.pointer.any_click());
+    if opening_click_is_over {
+        field.request_focus();
+        *pending = false;
+    } else {
+        ui.ctx().request_repaint();
     }
 }

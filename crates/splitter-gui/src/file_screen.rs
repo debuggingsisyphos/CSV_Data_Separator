@@ -15,6 +15,7 @@ use eframe::egui::{
 };
 use splitter_core::{
     CsvFolder, Fix, NormalizeOp, PreparationRule, RaggedRows, ReadingSettings, TextEncoding,
+    Workspace,
 };
 use std::path::Path;
 use std::time::Duration;
@@ -113,6 +114,10 @@ impl FileScreen {
 
     pub fn reading(&self) -> &ReadingSettings {
         self.checks.opened.source.reading()
+    }
+
+    pub fn workspace(&self) -> &Workspace {
+        &self.checks.opened.workspace
     }
 
     /// The columns something was decided about, which a new reading may undo.

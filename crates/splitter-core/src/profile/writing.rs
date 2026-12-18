@@ -183,6 +183,7 @@ impl SpellingGroups {
                 group.usual != count.value
                     && count.rows as f64 <= group.rows as f64 * Self::MAX_VARIANT_SHARE
                     && usual.is_written_within(&written, Self::VARIANT_EDITS)
+                    && !usual.differs_by_plural_ending(&written)
             });
             if let Some(index) = usual {
                 groups[index].variants.push(SpellingVariant {
@@ -277,6 +278,20 @@ mod tests {
         let mut values = vec!["Silber".to_string(); 20];
         values.extend(vec!["Silver".to_string(); 20]);
         assert!(!SpellingGroups::of(&values).has_findings());
+    }
+
+    #[test]
+    fn singular_and_plural_are_no_spelling_variants() {
+        let mut values = vec!["750 cc per bottle".to_string(); 40];
+        values.push("12 bottles".to_string());
+        values.push("6 bottel".to_string());
+        let groups = SpellingGroups::of(&values);
+        let variants: Vec<&str> = groups.groups()[0]
+            .variants
+            .iter()
+            .map(|variant| variant.spelling.as_str())
+            .collect();
+        assert_eq!(variants, ["bottel"]);
     }
 
     #[test]

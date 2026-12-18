@@ -149,7 +149,7 @@ impl ProposalSummary<'_> {
         ui.separator();
         ui.colored_label(
             ui.visuals().warn_fg_color,
-            format!("{rows} {}", texts().field_status(status)),
+            format!("{} {}", texts().number(rows), texts().field_status(status)),
         )
         .on_hover_text(hint);
     }

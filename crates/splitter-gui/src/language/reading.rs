@@ -11,7 +11,10 @@ pub struct ReadingTexts {
     pub delimiter: &'static str,
     pub detected: Template,
     pub assumed: Template,
+    pub semicolon: &'static str,
+    pub comma: &'static str,
     pub tab: &'static str,
+    pub vertical_bar: &'static str,
     pub quotes_mark_fields: &'static str,
     pub quotes_mark_fields_hint: &'static str,
     pub header_row: &'static str,
@@ -210,7 +213,10 @@ impl ReadingTexts {
 
     pub fn delimiter_name(&self, byte: u8) -> String {
         match byte {
+            b';' => self.semicolon.to_string(),
+            b',' => self.comma.to_string(),
             b'\t' => self.tab.to_string(),
+            b'|' => self.vertical_bar.to_string(),
             other => char::from(other).to_string(),
         }
     }

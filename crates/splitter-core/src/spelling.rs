@@ -66,6 +66,23 @@ impl SpelledWord {
         }
     }
 
+    /// Whether one word is the other with a plural ending, as `bottle` and `bottles`: both are
+    /// grammatical, so neither is a misspelling of the other.
+    pub(crate) fn differs_by_plural_ending(&self, other: &SpelledWord) -> bool {
+        const PLURAL_ENDINGS: [&str; 5] = ["s", "es", "e", "en", "n"];
+        let (shorter, longer) = if self.folded.len() <= other.folded.len() {
+            (&self.folded, &other.folded)
+        } else {
+            (&other.folded, &self.folded)
+        };
+        let Some(ending) = longer.strip_prefix(shorter.as_slice()) else {
+            return false;
+        };
+        PLURAL_ENDINGS
+            .iter()
+            .any(|plural| plural.chars().eq(ending.iter().copied()))
+    }
+
     /// Whether `written` is this word with at most `most` edits, fewer when the word is short.
     pub(crate) fn is_written_within(&self, written: &SpelledWord, most: usize) -> bool {
         let limit = EditLimit::for_word(self).min(most);

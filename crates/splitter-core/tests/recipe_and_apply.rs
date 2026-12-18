@@ -378,7 +378,7 @@ const TWO_TEXT_COLUMNS: &str = "Nummer;Bezeichnung;Zubehör\n\
 #[test]
 fn a_recipe_is_finished_once_its_leftover_column_is_named() {
     let directory = tempfile::tempdir().unwrap();
-    let workspace = Workspace::locate(directory.path());
+    let workspace = Workspace::locate(directory.path()).unwrap();
     let source = named_source("artikel.csv", TWO_TEXT_COLUMNS);
     assert_eq!(
         workspace.column_progress(&source, "Bezeichnung"),
@@ -402,7 +402,7 @@ fn a_recipe_is_finished_once_its_leftover_column_is_named() {
 #[test]
 fn a_recipe_is_named_after_the_file_and_then_after_the_column() {
     let directory = tempfile::tempdir().unwrap();
-    let workspace = Workspace::locate(directory.path());
+    let workspace = Workspace::locate(directory.path()).unwrap();
     let source = named_source("artikel.csv", TWO_TEXT_COLUMNS);
     let first = workspace.own_recipe_path(&source, "Bezeichnung");
     assert_eq!(first, directory.path().join("artikel.toml"));
@@ -417,7 +417,7 @@ fn a_recipe_is_named_after_the_file_and_then_after_the_column() {
 #[test]
 fn columns_whose_names_look_alike_never_share_a_recipe_file() {
     let directory = tempfile::tempdir().unwrap();
-    let workspace = Workspace::locate(directory.path());
+    let workspace = Workspace::locate(directory.path()).unwrap();
     let source = named_source("artikel.csv", "Id;A B;A_B;A-B;A.B\n1;x;y;z;w\n");
     for column in ["A B", "A_B"] {
         let path = workspace.own_recipe_path(&source, column);
@@ -441,7 +441,7 @@ fn columns_whose_names_look_alike_never_share_a_recipe_file() {
 #[test]
 fn the_recipe_shelf_lists_the_recipes_for_a_column() {
     let directory = tempfile::tempdir().unwrap();
-    let workspace = Workspace::locate(directory.path());
+    let workspace = Workspace::locate(directory.path()).unwrap();
     let source = named_source("artikel.csv", TWO_TEXT_COLUMNS);
     recipe_for("Bezeichnung", &source)
         .save(&workspace.recipe_path("januar"))
@@ -507,7 +507,7 @@ fn clearing_the_last_verdict_of_a_file_removes_the_file() {
 #[test]
 fn without_a_project_no_checklist_is_written() {
     let directory = tempfile::tempdir().unwrap();
-    let workspace = Workspace::locate(directory.path());
+    let workspace = Workspace::locate(directory.path()).unwrap();
     let mut checklist = workspace.checklist().unwrap();
     checklist.set_verdict("a.csv", "Nummer", Some(ColumnVerdict::keep()));
     workspace.save_checklist(&checklist).unwrap();
@@ -608,7 +608,7 @@ fn several_recipes_write_one_file_with_columns_after_each_source() {
 #[test]
 fn a_plan_report_lists_its_recipes_and_a_single_report_keeps_its_format() {
     let directory = tempfile::tempdir().unwrap();
-    let workspace = Workspace::locate(directory.path());
+    let workspace = Workspace::locate(directory.path()).unwrap();
     let input = source(TWO_COLUMNS);
     let recipes = [
         column_recipe("Bezeichnung", "RAM_GB", r"(\d+)GB"),
@@ -730,7 +730,7 @@ fn partial_files_in(directory: &Path) -> Vec<String> {
 #[test]
 fn a_failed_apply_keeps_the_previous_output_and_leaves_no_partial_file() {
     let directory = tempfile::tempdir().unwrap();
-    let workspace = Workspace::locate(directory.path());
+    let workspace = Workspace::locate(directory.path()).unwrap();
     let input = source(RAGGED);
     let recipe = ram_recipe_for_bez(&input, None);
     let output = directory.path().join("split.csv");
@@ -799,7 +799,7 @@ fn columns_that_take_different_text_raise_no_overlap_warning() {
 #[test]
 fn outside_a_project_the_output_takes_the_fingerprint_only_when_another_input_has_the_name() {
     let directory = tempfile::tempdir().unwrap();
-    let workspace = Workspace::locate(directory.path());
+    let workspace = Workspace::locate(directory.path()).unwrap();
     let recipes = [column_recipe("Bezeichnung", "RAM_GB", r"(\d+)GB")];
     let first = source(TWO_COLUMNS);
     let output = workspace.default_output(&recipes, &first);
@@ -815,5 +815,33 @@ fn outside_a_project_the_output_takes_the_fingerprint_only_when_another_input_ha
         other_output
             .to_string_lossy()
             .contains(other.fingerprint().short())
+    );
+}
+
+#[test]
+fn a_project_file_that_does_not_read_is_reported_not_taken_for_no_project() {
+    let directory = tempfile::tempdir().unwrap();
+    assert!(
+        Workspace::locate(directory.path())
+            .unwrap()
+            .project()
+            .is_none()
+    );
+    std::fs::write(directory.path().join("project.toml"), "[[[").unwrap();
+    assert!(Workspace::locate(directory.path()).is_err());
+}
+
+#[test]
+fn an_invalid_pattern_names_its_step_and_its_place_in_the_recipe() {
+    let text =
+        demo_text("recipes/notebooks.toml").replacen("pattern = '(?i)", "pattern = '((?i)", 1);
+    let error = Recipe::from_toml(&text, Path::new("broken.toml")).unwrap_err();
+    let problem = error.problem();
+    assert!(problem.summary.contains("CPU"), "{}", problem.summary);
+    assert!(
+        problem
+            .location
+            .is_some_and(|location| location.to_string().starts_with("broken.toml:")),
+        "{error}"
     );
 }

@@ -44,7 +44,7 @@ fn recipe_made_on(workspace: &Workspace, source: &CsvSource) -> Recipe {
 #[test]
 fn a_recipe_remembers_how_its_column_was_read_and_prepared() {
     let directory = tempfile::tempdir().unwrap();
-    let workspace = Workspace::locate(directory.path());
+    let workspace = Workspace::locate(directory.path()).unwrap();
     let path = write(directory.path(), "artikel.csv", ARTICLES);
     let source = workspace.open_csv(&path, &prepared_reading()).unwrap();
 
@@ -59,7 +59,7 @@ fn a_recipe_remembers_how_its_column_was_read_and_prepared() {
 #[test]
 fn a_recipe_used_without_its_preparation_names_what_is_missing() {
     let directory = tempfile::tempdir().unwrap();
-    let workspace = Workspace::locate(directory.path());
+    let workspace = Workspace::locate(directory.path()).unwrap();
     let path = write(directory.path(), "artikel.csv", ARTICLES);
     let prepared = workspace.open_csv(&path, &prepared_reading()).unwrap();
     let recipe = recipe_made_on(&workspace, &prepared);
@@ -90,7 +90,7 @@ fn a_recipe_used_without_its_preparation_names_what_is_missing() {
 #[test]
 fn outside_a_project_files_are_read_as_the_recipes_remember() {
     let directory = tempfile::tempdir().unwrap();
-    let workspace = Workspace::locate(directory.path());
+    let workspace = Workspace::locate(directory.path()).unwrap();
     let path = write(directory.path(), "artikel.csv", ARTICLES);
     let source = workspace.open_csv(&path, &prepared_reading()).unwrap();
     let recipe = recipe_made_on(&workspace, &source);

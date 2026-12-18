@@ -1433,7 +1433,7 @@ Settled in discussion:
 
 ## 21. Plan: the findings of the test pass
 
-Status: rounds A to C built. The findings, with their IDs, are in [TEST_REPORT.md](TEST_REPORT.md); this section records what the team decided to do about them, in four rounds, each one shippable.
+Status: rounds A to D built. The findings, with their IDs, are in [TEST_REPORT.md](TEST_REPORT.md); this section records what the team decided to do about them, in four rounds, each one shippable.
 
 ### Principles confirmed
 
@@ -1500,6 +1500,18 @@ Status: rounds A to C built. The findings, with their IDs, are in [TEST_REPORT.m
 ### Round D: polish
 
 Identifier columns get no amount view (T-19); counted texts (T-20, T-26); plural endings ranked below other spelling variants (T-21); the length view's outliers by the interquartile range (T-22); a default column name in the CLI review (T-24); a project file that cannot be read is reported (T-27); a recipe's file and step in its errors (T-28); delimiters named in the window (T-30); the rule editor's first field focused (T-31).
+
+**Built in round D.**
+
+- T-19: `AmountSummary::of` leaves out identifier columns (`Identifiers`): at least 20 whole numbers, all different, nine in ten rising from row to row. Such a column has no distribution view and no amount suggestions; quantities, which repeat, keep theirs.
+- T-21: `SpelledWord::differs_by_plural_ending` (`s`, `es`, `e`, `en`, `n`, after folding case and umlauts) keeps `bottle` and `bottles` out of one spelling group. Only the profile's spelling view leaves them apart; the typo matching of a review is unchanged.
+- T-22: the length view already used the quartile fence (Q3 + 3 × IQR). Its noise came from columns where most values share one length, where the spread is zero and the fence sits at the median: every value a character longer counted. A value now counts as much longer only beyond the fence *and* beyond 1.5 × the median (`LengthTally::longest_usual`); laptops `Cpu` reports 0 instead of 120.
+- T-24: in a scripted review (stdin not a terminal) an empty answer to the column name takes the suggested name, as the pre-filled line of an interactive review does on Enter. Without a suggestion, an empty name still cancels.
+- T-26: counts in the step bar, the residual line, the folder's figures and a proposal's problem count use the language's number format.
+- T-27: `Workspace::locate` returns `Result<Option<Workspace>>`: no `project.toml` is `None`, a `project.toml` that does not read is an error with its file and position, in the window as in the CLI. Before, both meant "no project", and the checks were silently not saved.
+- T-28: `Recipe::from_toml` compiles every step's pattern and reports an invalid one as `InvalidStepPattern`: the step (`stp_cpu (CPU)`), the file and the line and column of the pattern, kind `invalid_regex`.
+- T-30: the delimiter choices are named: "Semikolon ( ; )", "Komma ( , )", "Tabulator", "Senkrechter Strich ( | )", in the sentences that name a delimiter too. A custom delimiter stays out: the four candidates are what detection compares, and no test file needed another.
+- T-31: the rule editor focuses "Replace" when it opens, or "with" when a character to replace is already filled in. The focus is requested once the click that opened the editor is over, since egui gives the focus up on a click outside the field.
 
 ### Deferred
 

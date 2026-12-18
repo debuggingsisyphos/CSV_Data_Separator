@@ -2,6 +2,7 @@ use crate::csv_source::{CsvDialect, TextEncoding};
 use crate::error::{Result, SplitterError};
 use crate::identity::{ProposalId, RecipeId, StepId, now_timestamp};
 use crate::normalize::NormalizeOp;
+use crate::problem::TextPosition;
 use crate::reading::ReadingSettings;
 use crate::rule::RuleDefinition;
 use crate::split::CompiledRecipe;
@@ -170,7 +171,35 @@ impl Recipe {
         let recipe: Self = toml_edit::de::from_document(document)
             .map_err(|error| SplitterError::syntax(origin, text, error.span(), error.message()))?;
         recipe.validate_structure()?;
+        recipe.check_patterns(origin, text)?;
         Ok(recipe)
+    }
+
+    /// A pattern that does not compile is named with its step and where it stands in the file.
+    fn check_patterns(&self, origin: &Path, text: &str) -> Result<()> {
+        for (id, step) in self.ordered_steps() {
+            let Err(SplitterError::InvalidPattern { pattern, reason }) = step.rule().compile()
+            else {
+                continue;
+            };
+            let written = [Some(pattern.as_str()), step.rule().pattern.as_deref()];
+            let position = written
+                .into_iter()
+                .flatten()
+                .find_map(|pattern| text.find(pattern))
+                .map(|byte| TextPosition::of_byte(text, byte));
+            let step = match step.output_column() {
+                Some(column) => format!("{id} ({column})"),
+                None => id.to_string(),
+            };
+            return Err(SplitterError::InvalidStepPattern {
+                path: origin.to_path_buf(),
+                step,
+                reason,
+                position,
+            });
+        }
+        Ok(())
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {

@@ -50,7 +50,12 @@ impl Terminal {
                 term.read_line_initial_text(initial)
             }
             Self::Scripted(input) => {
-                let line = Self::next_line(input)?.unwrap_or_default();
+                let answered = Self::next_line(input)?.unwrap_or_default();
+                let line = if answered.is_empty() {
+                    initial.to_owned()
+                } else {
+                    answered
+                };
                 println!("{line}");
                 Ok(line)
             }

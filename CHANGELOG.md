@@ -8,6 +8,21 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
 
 ### Changes
 
+- **A broken `project.toml` is reported**, with its line and column, instead of being taken for no
+  project; before, the window then silently saved no checks.
+- An invalid regular expression in a recipe names its step and where it stands in the file:
+  `the regular expression of step stp_cpu (CPU) is not valid --> cpus.toml:35:12`.
+- In a scripted `splitter review`, an empty answer to the column name takes the suggested name.
+- The delimiters are named in the window: **Semikolon ( ; )**, **Komma ( , )**, **Tabulator**,
+  **Senkrechter Strich ( | )**.
+- The rule editor opens with the cursor in **Ersetzen**.
+- Counts in the step bar, the residual and the folder use the language's number format (1.234 in
+  German).
+- Article and row numbers (whole, all different, rising) get no distribution of amounts and no
+  amount suggestions.
+- Singular and plural (`bottle`, `bottles`) are no longer spelling variants of each other.
+- The length view no longer counts a value as much longer when most values share one length and it
+  is a character or two longer.
 - A file whose first line is a bare title above a comma table (`Artikelliste` alone) no longer reads
   as one column without a word: the finding offers the comma, and then the header row.
 - Counts read in the singular for one in both languages, verbs included: "1 Betrag ist null",

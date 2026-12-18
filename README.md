@@ -145,7 +145,7 @@ The matched text is highlighted in each example. Single keys decide:
 
 | Key | Action |
 |---|---|
-| `a` | accept: asks for the column name |
+| `a` | accept: asks for the column name, the suggested one filled in (Enter takes it) |
 | `i` | ignore: the matched text is noise and is removed from the residual |
 | `x` | hard decline: never propose this again for this recipe |
 | `d` | soft decline: hide it for the rest of this session |

@@ -47,10 +47,11 @@ impl NewCharacters {
         let (sender, arriving) = channel();
         let (path, reading) = (path.to_path_buf(), reading.clone());
         thread::spawn(move || {
-            let workspace = OpenedCsv::workspace_of(&path);
-            let found = workspace
-                .open_csv(&path, &reading)
-                .and_then(|source| workspace.new_characters(&path, &source))
+            let found = OpenedCsv::workspace_of(&path)
+                .and_then(|workspace| {
+                    let source = workspace.open_csv(&path, &reading)?;
+                    workspace.new_characters(&path, &source)
+                })
                 .unwrap_or_default();
             sender.send(found).ok();
         });
@@ -101,7 +102,7 @@ impl OpenedCsv {
     /// Opens the file as the project reads it, or outside a project as it was confirmed while
     /// the window is open, else with the default reading.
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        let workspace = Self::workspace_of(path);
+        let workspace = Self::workspace_of(path)?;
         let reading = Self::reading_in(&workspace, path)?;
         Self::open_in(workspace, path, &reading)
     }
@@ -120,7 +121,7 @@ impl OpenedCsv {
         path: &Path,
         change: impl FnOnce(ReadingSettings) -> ReadingSettings,
     ) -> anyhow::Result<Self> {
-        let workspace = Self::workspace_of(path);
+        let workspace = Self::workspace_of(path)?;
         let reading = change(Self::reading_in(&workspace, path)?);
         let mut opened = Self::open_in(workspace, path, &reading)?;
         if opened.workspace.project().is_none() {
@@ -156,7 +157,7 @@ impl OpenedCsv {
         })
     }
 
-    pub fn workspace_of(path: &Path) -> Workspace {
+    pub fn workspace_of(path: &Path) -> splitter_core::Result<Workspace> {
         Workspace::locate(&Self::directory_of(path))
     }
 

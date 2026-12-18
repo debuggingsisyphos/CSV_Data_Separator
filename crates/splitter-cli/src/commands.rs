@@ -146,11 +146,11 @@ impl Cli {
 }
 
 fn current_workspace() -> anyhow::Result<Workspace> {
-    Ok(Workspace::locate(&std::env::current_dir()?))
+    Ok(Workspace::locate(&std::env::current_dir()?)?)
 }
 
 fn project_folder(directory: &Path) -> anyhow::Result<(Workspace, CsvFolder)> {
-    let workspace = Workspace::locate(directory);
+    let workspace = Workspace::locate(directory)?;
     if workspace.project().is_none() {
         return Err(SplitterError::ProjectNotFound).context(messages::FOLDER_NEEDS_PROJECT);
     }

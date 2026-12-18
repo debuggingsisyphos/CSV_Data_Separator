@@ -231,7 +231,7 @@ impl FileChecks {
             .filter(|column| column.is_being_read() || is_changed(&column.name))
             .map(|column| column.name.clone())
             .collect();
-        let mut opened = OpenedCsv::of_source(OpenedCsv::workspace_of(&path), &path, source)?;
+        let mut opened = OpenedCsv::of_source(OpenedCsv::workspace_of(&path)?, &path, source)?;
         opened.reading_change = change.clone();
         let mut checks = Self::checking(opened, to_profile)?;
         let without_project = checks.opened.workspace.project().is_none();

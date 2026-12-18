@@ -347,6 +347,14 @@ fn review_saves_the_recipe_and_logs_every_decision() {
 }
 
 #[test]
+fn an_empty_answer_accepts_the_suggested_column_name() {
+    let project = initialized_project();
+    review(project.path(), "a\n\nq\n").success();
+    let recipe = std::fs::read_to_string(project.path().join("recipes/cpus.toml")).unwrap();
+    assert!(recipe.contains("name = \"C\""), "{recipe}");
+}
+
+#[test]
 fn review_outside_a_project_needs_an_explicit_recipe_path() {
     let directory = tempfile::tempdir().unwrap();
     splitter()
