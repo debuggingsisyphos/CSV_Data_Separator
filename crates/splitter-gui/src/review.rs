@@ -1,25 +1,21 @@
 use crate::app::Transition;
+use crate::column_browser::ColumnBrowser;
 use crate::decision_bar::DecisionBar;
 use crate::file_checks::FileChecks;
 use crate::file_dialog::FileChoice;
 use crate::file_screen::FileScreen;
 use crate::language::{Layer, texts};
-use crate::notices::{InlineError, Offer, Remedy, StatusLine, Toast};
+use crate::notices::{Offer, Remedy, StatusLine, Toast};
 use crate::pages::{ApplyPage, ManualRuleDialog, TestPage};
 use crate::proposal_view::{ProposalEditor, ProposalSummary};
 use crate::rule_editor::{ColumnPreparation, EditorOutcome};
 use crate::todo_list::TodoList;
 use crate::tutorial::{Moment, Tutorial};
-use crate::widgets::{
-    LayerRail, PreviewTable, StepBar, StepMove, VALUE_SEPARATOR, file_name, path_label,
-};
+use crate::widgets::{LayerRail, StepBar, StepMove, VALUE_SEPARATOR, file_name, path_label};
 use eframe::egui::{
     Align, Button, CentralPanel, Context, Key, Layout, Modifiers, Panel, RichText, TextWrapMode, Ui,
 };
-use splitter_core::{
-    Fix, OnMultiple, Preview, PreviewRows, Problem, ProposalId, ReviewSession, StepId, StepKind,
-    ValueRange,
-};
+use splitter_core::{Fix, OnMultiple, ProposalId, ReviewSession, StepId, StepKind, ValueRange};
 use std::path::{Path, PathBuf};
 
 pub enum Command {
@@ -145,29 +141,14 @@ impl Tab {
     }
 }
 
-fn preview_rows_label(rows: PreviewRows) -> &'static str {
-    match rows {
-        PreviewRows::Spread => texts().spread_rows,
-        PreviewRows::WithoutMatch => texts().rows_without_match,
-        PreviewRows::NeedingAttention => texts().rows_needing_attention,
-        PreviewRows::Corrected => texts().rows_corrected,
-    }
-}
-
 struct SessionView {
     editor: Option<ProposalEditor>,
-    preview: Result<Preview, Problem>,
 }
 
 impl SessionView {
-    const PREVIEW_ROWS: usize = 20;
-
-    fn of(session: &ReviewSession, rows: PreviewRows) -> Self {
+    fn of(session: &ReviewSession) -> Self {
         Self {
             editor: ProposalEditor::for_current(session),
-            preview: session
-                .preview(Self::PREVIEW_ROWS, rows)
-                .map_err(|error| error.problem()),
         }
     }
 }
@@ -193,7 +174,7 @@ pub struct ReviewScreen {
     recipe_path: PathBuf,
     tab: Tab,
     view: SessionView,
-    preview_rows: PreviewRows,
+    column: ColumnBrowser,
     todo: TodoList,
     decision_bar: DecisionBar,
     manual_rule: Option<ManualRuleDialog>,
@@ -219,7 +200,8 @@ impl ReviewScreen {
             .workspace
             .default_output(std::slice::from_ref(session.recipe()), &opened.source);
         Self {
-            view: SessionView::of(&session, PreviewRows::Spread),
+            view: SessionView::of(&session),
+            column: ColumnBrowser::of(&session),
             todo: TodoList::new(&session),
             apply: ApplyPage::new(&output, &opened.workspace),
             test: TestPage::new(opened.gold_file()),
@@ -227,7 +209,6 @@ impl ReviewScreen {
             file,
             recipe_path,
             tab: Tab::Review,
-            preview_rows: PreviewRows::Spread,
             decision_bar,
             manual_rule: None,
             preparing: None,
@@ -363,7 +344,8 @@ impl ReviewScreen {
         });
         if let Some(session) = self.status.report(restarted) {
             self.decision_bar.follow(&session);
-            self.view = SessionView::of(&session, self.preview_rows);
+            self.view = SessionView::of(&session);
+            self.column = ColumnBrowser::of(&session);
             self.todo = TodoList::new(&session);
             self.session = session;
             self.status.info(FileScreen::rules_added(&rules));
@@ -440,7 +422,8 @@ impl ReviewScreen {
         }
         self.decision_bar.follow(&self.session);
         self.todo.refresh(&self.session, decided);
-        self.view = SessionView::of(&self.session, self.preview_rows);
+        self.view = SessionView::of(&self.session);
+        self.column.follow(&self.session);
     }
 
     /// Saves the recipe after every decision; when that fails it stays in memory, and the
@@ -595,49 +578,13 @@ impl ReviewScreen {
     }
 
     fn preview_area(&mut self, ui: &mut Ui) {
-        let has_proposal = self.session.current().is_some();
-        let has_corrections = self
+        let rule_column = self
             .session
             .current()
-            .is_some_and(|draft| draft.stats().corrected_rows > 0);
-        let mut rows = self.preview_rows;
-        ui.horizontal(|ui| {
-            ui.strong(texts().preview)
-                .on_hover_text(texts().preview_hint);
-            ui.separator();
-            for option in PreviewRows::ALL {
-                if option == PreviewRows::Corrected && !has_corrections {
-                    continue;
-                }
-                let usable = has_proposal || option == PreviewRows::Spread;
-                ui.add_enabled_ui(usable, |ui| {
-                    ui.selectable_value(&mut rows, option, preview_rows_label(option));
-                });
-            }
-        });
-        if rows != self.preview_rows {
-            if rows != PreviewRows::Spread {
-                self.observe(&Moment::PreviewFiltered);
-            }
-            self.preview_rows = rows;
-            self.view = SessionView::of(&self.session, rows);
-        }
-        match &self.view.preview {
-            Ok(preview) if !preview.rows.is_empty() => {
-                let proposed_column = has_proposal
-                    .then(|| self.decision_bar.column_name().unwrap_or(texts().proposed));
-                PreviewTable {
-                    preview,
-                    proposed_column,
-                }
-                .show(ui);
-            }
-            Ok(_) => {
-                ui.weak(texts().no_rows_selected);
-            }
-            Err(problem) => {
-                InlineError(Some(texts().problems.describe(problem))).show(ui);
-            }
+            .is_some()
+            .then(|| self.decision_bar.column_name().unwrap_or(texts().proposed));
+        if self.column.show(ui, rule_column) {
+            self.observe(&Moment::PreviewFiltered);
         }
     }
 

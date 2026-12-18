@@ -301,10 +301,14 @@ list.
 - The **Progress** bar shows how much of the text (letters and digits) is already in columns, and how
   much it would be after accepting the current suggestion.
 - At the top is the current suggestion with rings for its coverage (the rows that get a value as the
-  split file will have it) and uniqueness, its most frequent values and the decision bar; in the centre a preview of sample rows. In the original text the
-  suggestion's match is highlighted and underlined, and what the recipe already takes is shaded and in
-  italics. The preview can also show only rows **without a match** or rows **needing attention**
-  (several values, out of range); where several values leave a field empty, it says *ambiguous*.
+  split file will have it) and uniqueness, its most frequent values and the decision bar; in the centre
+  every row of the column, to scroll through. In the original text the suggestion's match is highlighted
+  and underlined, and what the recipe already takes is shaded and in italics. The filters show only rows
+  **without a match**, rows **needing attention** (several values, out of range) or corrected typos, with
+  their counts over all rows; where several values leave a field empty, it says *ambiguous*. Beside the
+  table, **Values of the rule** lists what the suggestion writes, most frequent first; a click shows
+  those rows. Suggestions are found and measured on a sample of up to 20,000 rows; the counts of the
+  filters and the values are over the whole column, counted in the background.
 - The column name is pre-filled where the suggestion gives one (a unit such as `GB`, a neighbouring word
   such as `RAM_GB`, or the word of a yes/no column); names already in use are flagged next to the field.
   Press Enter (or **Accept**), or choose **Ignore as noise**, **Skip**, **Not now** (soft decline) or

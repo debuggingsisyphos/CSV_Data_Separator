@@ -379,10 +379,14 @@ pub struct Texts {
     pub flag_step: &'static str,
     pub noise_step: &'static str,
 
-    pub spread_rows: &'static str,
+    pub every_row: &'static str,
     pub rows_without_match: &'static str,
     pub rows_needing_attention: &'static str,
     pub no_rows_selected: &'static str,
+    pub counting_whole_column: &'static str,
+    pub rule_values: &'static str,
+    pub rule_values_hint: &'static str,
+    pub no_rule_values: &'static str,
 
     pub added_column: &'static str,
     pub added_noise_rule: &'static str,

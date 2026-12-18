@@ -10,10 +10,12 @@ use crate::rule::RuleDefinition;
 use crate::step::{OnMultiple, Origin, Provenance, Step, StepKind, ValueRange};
 use crate::suggestion::{PreparedProposals, PreparedStep};
 use crate::text::Tokenizer;
+use crate::whole_column::WholeColumn;
 use crate::working_sample::{
     AppliedRecipe, Preview, PreviewRows, ResidualHint, ResidualSummary, WorkingSample,
 };
 use std::path::Path;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionInput {
@@ -116,6 +118,7 @@ pub struct ReviewSession {
     log: DecisionLog,
     decisions: usize,
     prepared: Vec<(ProposalId, PreparedStep)>,
+    whole_column: Arc<[String]>,
 }
 
 impl ReviewSession {
@@ -140,6 +143,7 @@ impl ReviewSession {
         let mut engine =
             ProposalEngine::standard(config.proposals.clone(), &recipe.input.column, base_dir);
         engine.prepare(PreparedProposals::of(prepared));
+        let whole_column = Arc::clone(sample.whole_column());
         let sample = sample.read_with(&recipe.input);
         let analyzed = AnalyzedSample::analyze(&sample, &Tokenizer::default());
         let working = WorkingSample::new(analyzed, engine, &recipe)?;
@@ -158,6 +162,7 @@ impl ReviewSession {
             draft: None,
             log,
             decisions: 0,
+            whole_column,
             prepared: prepared
                 .iter()
                 .filter_map(|step| Some((step.candidate()?.id(), step.clone())))
@@ -398,6 +403,15 @@ impl ReviewSession {
     pub fn preview(&self, rows: usize, selection: PreviewRows) -> Result<Preview> {
         let proposed = self.draft.as_ref().map(ProposalDraft::step);
         self.sample.preview(proposed, rows, selection)
+    }
+
+    /// Every row of the column, split with the recipe so far and the open rule.
+    pub fn whole_column(&self) -> Result<WholeColumn> {
+        self.sample.whole_column(
+            Arc::clone(&self.whole_column),
+            self.state.recipe.input.clone(),
+            self.draft.as_ref().map(ProposalDraft::step),
+        )
     }
 
     pub fn split_progress(&self) -> SplitProgress {

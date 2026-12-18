@@ -1516,3 +1516,41 @@ Identifier columns get no amount view (T-19); counted texts (T-20, T-26); plural
 ### Deferred
 
 A memory budget for profiles; `sep=` lines (T-14); files without a header row and unnamed columns (T-15, T-16); backslash escapes and comment lines (T-17); summary rows (T-18); column widths in the preview (T-32); joining split fields; decoding line by line.
+
+## 22. Plan: the whole column in the review, and one rule editor
+
+Status: round E1 built. Two weak spots of layer 3, found after 0.6.0, in two rounds, each one shippable.
+
+**The whole column is not visible in the review.** Layers 1 and 2 scroll through every row; layer 3 shows 20 rows of its 20 000-row sample, and its filters (*without a match*, *needing attention*, *corrected*) stop at 20 rows as well. The figures say how much a rule covers, but not how it treats the rows the analyst knows to be difficult, and rows outside the sample are never shown.
+
+**A proposal and a manual rule are edited differently.** A proposal can be refined (range, several matches, nothing found, unless, regex, spellings, alternatives) but its type is fixed: a value proposal cannot become a yes/no column. A manual rule has a type, a name and a regex, shows only figures and not the preview, and has none of the refinements. An accepted rule can only be removed.
+
+### Decisions
+
+- **One rule, three ways in (UX).** A proposal is a rule filled in, a manual rule an empty one, an accepted rule a saved one; all three are edited in the same place with the same options. The type is a choice at the top: **Wert · Ja/Nein · Rauschen**, preset from the proposal; the accept button says what happens ("Als Ja/Nein-Spalte übernehmen", "Als Rauschen entfernen"), and the name field is hidden for noise. `I` stays the shortcut for noise.
+- **The preview is the whole column (UX, data scientist).** The same scrolling table as layers 1 and 2, with the row numbers of the column. The filters become buttons with their counts over the whole column ("Alle 1.000.000 · Kein Treffer 12.345 · Prüfen 87 · Korrigiert 410"), and a list of the values the open rule writes, with their counts; a click on a value shows its rows. Scrolling a million rows is not reviewing them: the value list and the filters are where a rule is judged.
+- **Sample for ranking, whole column for counting (data scientist).** Proposals are found, measured and ranked on the sample, which is precise enough for that (a share of 20 000 rows is within about ±0.7 points) and keeps the review fast. The counts on the filters and in the value list come from the whole column, since the rare rows are what the sample misses; the figures of a proposal say that they come from the sample.
+- **What the review shows is what `apply` writes (engineer).** The whole-column view splits each row with the recipe compiled as `apply` compiles it, reads each cell with the recipe's input settings first, and extracts the open rule's value with the same compiled step.
+- **Cheap where it matters (engineer).** The table splits only the rows on screen. The counts take one pass over the column on a thread of their own, restarted after each decision or edit and stopped when a newer one starts (as the rule editor's counts since round B). The session keeps the column it was started with, shared, not copied per view.
+- **The figures follow the type (data scientist).** Coverage and distinct values for a value, the share of yes for a yes/no column, the shrinking residual for noise: switching the type measures again.
+- **Switching the type loses nothing (engineer).** The value settings (range, several matches, nothing found) stay in the draft while it is a yes/no or noise rule and come back when it is a value again. A value rule without a capture group already takes the whole match, so every pattern works as every type. The recipe format does not change: a step already carries its type.
+
+### Round E1: the whole column in the review
+
+1. Core: `ColumnSample` keeps the whole column (shared) besides its sample; `ReviewSession::whole_column()` returns a `WholeColumn`: the column, the recipe's input settings, the compiled recipe and the open rule's compiled step. `WholeColumn::row(n)` is the row as the preview shows it; `WholeColumn::outcomes(still_wanted)` counts the rows of each filter and the rows of each value, and gives up when no longer wanted. `PreviewRow` is built by one function for the sample preview (CLI) and the whole column.
+2. Window: the review's preview becomes a scrolling table over the whole column, with row numbers, the filters with their counts, and the value list beside it; counting runs on a thread and shows that it is running.
+3. Tests: the whole column's rows equal what `apply` writes; the outcomes agree with a row-by-row count; a count that is no longer wanted stops.
+
+**Built in round E1.**
+
+- `ColumnSample` keeps the whole column as read (`Arc<[String]>`, shared with the session, not copied); `ReviewSession::whole_column()` gives a `WholeColumn` (`whole_column.rs`) with the recipe compiled as `WorkingSample` has it and the open rule's `CompiledStep`. `PreviewRow::of` builds a row for the sample preview of the CLI and for the whole column alike.
+- `WholeColumn::outcomes` passes over the filled rows once: the rows of each filter (`RuleOutcomes::rows_of`, the filter definitions of `PreviewRows::selects`) and the rows of each value `apply` writes (a found value or the one written when nothing is found; ambiguous and out-of-range fields write none), most rows first. It looks every 4096 rows whether it is still wanted. `PreviewRows::Spread` is now `All`: every row of the whole column, or rows spread over the sample in a preview of a few.
+- Window: `ColumnBrowser` (`column_browser.rs`) replaces the 20-row table: a table that scrolls by rows (only the rows on screen are split), the filters with their counts, **Werte der Regel** on the right; the count runs on a thread, is replaced after each decision or edit and stops when dropped. The filter stays across decisions; a chosen value does not, since the rule's values change.
+- Counting the open rule over 100 000 rows takes about 45 ms (release build; the performance check allows 1 s); over 1 000 000 rows the counts arrive while the window is still settling.
+
+### Round E2: one rule editor
+
+1. Core: the open proposal becomes a rule draft with an origin (proposal, manual, accepted step) and `set_kind`; a manual rule is an empty draft edited with the same operations; editing an accepted step replaces it under its id, logged as `edit_step`. Accept writes the step of the draft's type, and `ignore` remains accepting as noise.
+2. Window: the type choice and an accept button that names the type; **Eigene Regel** opens an empty draft in the review (the dialog goes); **Bearbeiten** on an accepted rule opens it; the figures follow the type.
+3. CLI: a key in the review switches the type.
+4. Tests: switching the type and back keeps the value settings; a manual draft refined and accepted equals the same rule written by hand; editing a step keeps its id and position, and undo restores it.

@@ -4,13 +4,15 @@ use crate::proposal::{
     AnalyzedSample, Correction, MatchTable, PatternStats, Proposal, ProposalEngine, RowSpans,
     RowTally, SharedClaim, ValueCount,
 };
-use crate::recipe::Recipe;
+use crate::recipe::{InputSettings, Recipe};
 use crate::split::{
     CompiledRecipe, CompiledStep, FieldOutcome, Residual, SharedClaims, StepExtraction,
 };
 use crate::step::Step;
 use crate::text::Span;
+use crate::whole_column::WholeColumn;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 pub struct WorkingSample {
     analyzed: AnalyzedSample,
@@ -81,6 +83,25 @@ impl WorkingSample {
             .zip(&self.covered)
             .map(|(cell, covered)| Residual::of(cell, covered, tokenizer))
             .collect();
+    }
+
+    /// Every row of the column, split as the sample is, with the open rule's step.
+    pub(crate) fn whole_column(
+        &self,
+        values: Arc<[String]>,
+        input: InputSettings,
+        rule: Option<&Step>,
+    ) -> Result<WholeColumn> {
+        let rule = rule
+            .map(|step| CompiledStep::new(step, self.engine.base_dir()))
+            .transpose()?;
+        Ok(WholeColumn::new(
+            values,
+            input,
+            self.compiled.clone(),
+            rule,
+            self.residual_column.clone(),
+        ))
     }
 
     pub fn analyzed(&self) -> &AnalyzedSample {
@@ -233,7 +254,7 @@ impl WorkingSample {
                 .map(|step| step.extract(&self.cells()[row]))
         };
         let chosen: Vec<(usize, Option<StepExtraction>)> = match selection {
-            PreviewRows::Spread => {
+            PreviewRows::All => {
                 let shown = rows.min(self.rows());
                 (0..shown)
                     .map(|position| position * self.rows() / shown)
@@ -251,20 +272,12 @@ impl WorkingSample {
         let preview_rows = chosen
             .into_iter()
             .map(|(row, extraction)| {
-                let cell = &self.cells()[row];
-                let split = self.compiled.split(cell);
-                let proposal_spans: Vec<Span> = extraction
-                    .as_ref()
-                    .map(|extraction| extraction.covered().collect())
-                    .unwrap_or_default();
-                PreviewRow {
-                    original: cell.clone(),
-                    recipe_spans: self.covered[row].clone(),
-                    residual: self.residual_after(row, &proposal_spans).text().to_string(),
-                    proposal_spans,
-                    values: split.fields,
-                    proposed: extraction.and_then(|extraction| extraction.field),
-                }
+                PreviewRow::of(
+                    &self.cells()[row],
+                    &self.compiled,
+                    self.covered[row].clone(),
+                    extraction,
+                )
             })
             .collect();
         Ok(Preview {
@@ -334,10 +347,12 @@ impl ResidualHint {
     }
 }
 
+/// The rows a preview shows: all of them (in a preview of a few rows, spread evenly over the
+/// sample), or those the open rule finds nothing in, those needing attention, or the corrected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PreviewRows {
     #[default]
-    Spread,
+    All,
     WithoutMatch,
     NeedingAttention,
     Corrected,
@@ -345,18 +360,18 @@ pub enum PreviewRows {
 
 impl PreviewRows {
     pub const ALL: [Self; 4] = [
-        Self::Spread,
+        Self::All,
         Self::WithoutMatch,
         Self::NeedingAttention,
         Self::Corrected,
     ];
 
-    fn selects(self, extraction: Option<&StepExtraction>) -> bool {
+    pub(crate) fn selects(self, extraction: Option<&StepExtraction>) -> bool {
         let Some(extraction) = extraction else {
             return false;
         };
         match self {
-            Self::Spread => true,
+            Self::All => true,
             Self::WithoutMatch => {
                 extraction.matches.is_empty() && extraction.rejected_by_range.is_empty()
             }
@@ -389,4 +404,34 @@ pub struct PreviewRow {
     /// What `apply` would write into the proposed column.
     pub proposed: Option<FieldOutcome>,
     pub residual: String,
+}
+
+impl PreviewRow {
+    /// A cell as the recipe splits it, with what the open rule would take from it.
+    pub(crate) fn of(
+        cell: &str,
+        recipe: &CompiledRecipe,
+        recipe_spans: Vec<Span>,
+        extraction: Option<StepExtraction>,
+    ) -> Self {
+        let proposal_spans: Vec<Span> = extraction
+            .as_ref()
+            .map(|extraction| extraction.covered().collect())
+            .unwrap_or_default();
+        let covered: Vec<Span> = recipe_spans
+            .iter()
+            .chain(&proposal_spans)
+            .cloned()
+            .collect();
+        Self {
+            original: cell.to_string(),
+            residual: Residual::of(cell, &covered, recipe.tokenizer())
+                .text()
+                .to_string(),
+            values: recipe.split(cell).fields,
+            recipe_spans,
+            proposal_spans,
+            proposed: extraction.and_then(|extraction| extraction.field),
+        }
+    }
 }

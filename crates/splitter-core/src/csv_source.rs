@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TextEncoding {
@@ -1059,6 +1060,7 @@ pub struct ColumnSample {
     column: String,
     cells: Vec<String>,
     extra_rows: usize,
+    whole_column: Arc<[String]>,
 }
 
 impl ColumnSample {
@@ -1102,6 +1104,7 @@ impl ColumnSample {
                 .chain(extra)
                 .map(|row| values[row].clone())
                 .collect(),
+            whole_column: values.into(),
         }
     }
 
@@ -1115,7 +1118,13 @@ impl ColumnSample {
                 .map(|cell| input.read_cell(cell).into_owned())
                 .collect(),
             extra_rows: self.extra_rows,
+            whole_column: Arc::clone(&self.whole_column),
         }
+    }
+
+    /// Every value of the column as read from the file, the sample's and all others.
+    pub fn whole_column(&self) -> &Arc<[String]> {
+        &self.whole_column
     }
 
     pub fn column(&self) -> &str {

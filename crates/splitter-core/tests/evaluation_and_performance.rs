@@ -147,6 +147,7 @@ fn assert_faster(elapsed: Duration, limit: Duration, what: &str) {
 fn a_hundred_thousand_rows_stay_within_the_time_budget() {
     const FIRST_PROPOSAL_LIMIT: Duration = Duration::from_secs(3);
     const RECOMPUTE_LIMIT: Duration = Duration::from_millis(500);
+    const WHOLE_COLUMN_COUNT_LIMIT: Duration = Duration::from_secs(1);
     const APPLY_LIMIT: Duration = Duration::from_secs(3);
     const EXTRA_FLAGS: [&str; 4] = ["RAM", "SSD", "Gen", "Plus"];
 
@@ -191,6 +192,16 @@ fn a_hundred_thousand_rows_stay_within_the_time_budget() {
         started.elapsed(),
         RECOMPUTE_LIMIT,
         "recomputing after a decision",
+    );
+
+    let started = Instant::now();
+    let whole_column = session.whole_column().unwrap();
+    let outcomes = whole_column.outcomes(|| true).expect("a rule is open");
+    assert!(!outcomes.values().is_empty());
+    assert_faster(
+        started.elapsed(),
+        WHOLE_COLUMN_COUNT_LIMIT,
+        "counting the open rule over the whole column",
     );
 
     let mut recipe = demo_recipe();

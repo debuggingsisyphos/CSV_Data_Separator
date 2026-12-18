@@ -1,8 +1,9 @@
 use crate::language::{ReadingTexts, is_unseen, texts, visible};
+use crate::widgets::fixed_width;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, Color32, InnerResponse, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, Response,
-    RichText, ScrollArea, Sense, Shape, Stroke, TextStyle, Ui, Vec2,
+    Color32, Key, KeyboardShortcut, Label, Modifiers, Rect, RichText, ScrollArea, Sense, Shape,
+    Stroke, TextStyle, Ui, Vec2,
     scroll_area::{ScrollBarVisibility, ScrollSource},
 };
 use splitter_core::{ChangeIndex, Preparation, ReadingPreview, RowRole};
@@ -305,7 +306,7 @@ impl FilePreview {
                             .map_or(RichText::new("").weak(), |name| {
                                 RichText::new(name).strong()
                             });
-                        Self::fixed_width(ui, Self::CELL_WIDTH, Label::new(name).truncate());
+                        fixed_width(ui, Self::CELL_WIDTH, Label::new(name).truncate());
                     }
                 });
             });
@@ -364,7 +365,7 @@ impl FilePreview {
             let hint = note.map_or(says.make_header_hint.to_string(), |note| {
                 format!("{note}\n{}", says.make_header_hint)
             });
-            let chosen = Self::fixed_width(
+            let chosen = fixed_width(
                 ui,
                 Self::ROW_NUMBER_WIDTH,
                 Label::new(text).sense(Sense::click()),
@@ -401,7 +402,7 @@ impl FilePreview {
                 };
                 let job = Self::cell_text(ui, shown, greyed || cell.column.is_none());
                 let background = ui.painter().add(Shape::Noop);
-                let shown_cell = Self::fixed_width(
+                let shown_cell = fixed_width(
                     ui,
                     Self::CELL_WIDTH,
                     Label::new(job).truncate().sense(Sense::click()),
@@ -427,14 +428,6 @@ impl FilePreview {
     }
 
     /// A label at the start of a space of fixed width, so that the columns line up.
-    fn fixed_width(ui: &mut Ui, width: f32, label: Label) -> InnerResponse<Response> {
-        let size = Vec2::new(width, ui.spacing().interact_size.y);
-        ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
-            ui.set_width(width);
-            ui.add(label)
-        })
-    }
-
     /// A cell's text with characters that cannot be seen shown as `·` in the warning colour.
     fn cell_text(ui: &Ui, text: &str, greyed: bool) -> LayoutJob {
         let visuals = ui.visuals();

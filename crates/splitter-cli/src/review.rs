@@ -338,9 +338,7 @@ impl ReviewLoop {
     }
 
     fn show_preview(&mut self) -> anyhow::Result<()> {
-        let preview = self
-            .session
-            .preview(Self::PREVIEW_ROWS, PreviewRows::Spread)?;
+        let preview = self.session.preview(Self::PREVIEW_ROWS, PreviewRows::All)?;
         println!("{}", PreviewTable(&preview));
         self.terminal.wait_for_key(messages::PRESS_ANY_KEY)?;
         Ok(())

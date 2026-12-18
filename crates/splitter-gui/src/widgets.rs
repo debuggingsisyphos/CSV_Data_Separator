@@ -1,13 +1,11 @@
 use crate::language::{Layer, texts};
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align, Align2, Button, Color32, FontId, Frame, Grid, Key, KeyboardShortcut, Label, Layout,
-    Modifiers, Panel, Response, RichText, ScrollArea, Sense, Stroke, TextFormat, TextStyle,
+    Align, Align2, Button, Color32, FontId, Frame, InnerResponse, Key, KeyboardShortcut, Label,
+    Layout, Modifiers, Panel, Response, RichText, Sense, Stroke, TextFormat, TextStyle,
     TextWrapMode, Ui, Vec2,
 };
-use splitter_core::{
-    FieldOutcome, FieldStatus, PatternStats, Preview, PreviewRow, Span, ValueCount,
-};
+use splitter_core::{FieldStatus, PatternStats, Span, ValueCount};
 use std::path::Path;
 
 const ELLIPSIS: char = '…';
@@ -108,6 +106,15 @@ pub fn highlighted(ui: &Ui, cell: &str, proposal: &[Span], recipe: &[Span]) -> L
     job
 }
 
+/// A label in a cell of a fixed width, as in the columns of a table that scrolls by rows.
+pub fn fixed_width(ui: &mut Ui, width: f32, label: Label) -> InnerResponse<Response> {
+    let size = Vec2::new(width, ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        ui.set_width(width);
+        ui.add(label)
+    })
+}
+
 pub fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -147,82 +154,6 @@ pub fn path_label(ui: &mut Ui, path: &Path) -> Response {
 
 pub fn entered(response: &Response, ui: &Ui) -> bool {
     response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter))
-}
-
-pub struct PreviewTable<'a> {
-    pub preview: &'a Preview,
-    pub proposed_column: Option<&'a str>,
-}
-
-impl PreviewTable<'_> {
-    const MAX_CELL_CHARS: usize = 48;
-
-    pub fn show(&self, ui: &mut Ui) {
-        ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            Grid::new("preview_table").striped(true).show(ui, |ui| {
-                self.header(ui);
-                for row in &self.preview.rows {
-                    self.row(ui, row);
-                }
-            });
-        });
-    }
-
-    fn header(&self, ui: &mut Ui) {
-        ui.strong(texts().original)
-            .on_hover_text(texts().original_hint);
-        for column in &self.preview.columns {
-            ui.strong(column);
-        }
-        if let Some(column) = self.proposed_column {
-            let marked = ui.visuals().selection.bg_fill;
-            ui.label(RichText::new(column).strong().background_color(marked))
-                .on_hover_text(texts().proposed_column_hint);
-        }
-        ui.strong(&self.preview.residual_column)
-            .on_hover_text(texts().residual_column_hint);
-        ui.end_row();
-    }
-
-    fn row(&self, ui: &mut Ui, row: &PreviewRow) {
-        ui.label(highlighted(
-            ui,
-            &row.original,
-            &row.proposal_spans,
-            &row.recipe_spans,
-        ));
-        for value in &row.values {
-            Self::field(ui, value, RichText::into);
-        }
-        if self.proposed_column.is_some() {
-            match &row.proposed {
-                Some(proposed) => Self::field(ui, proposed, RichText::strong),
-                None => Self::cell(ui, "", RichText::strong),
-            }
-        }
-        Self::cell(ui, &row.residual, RichText::weak);
-        ui.end_row();
-    }
-
-    /// A value as `apply` writes it; where several values left it empty, the status in italics.
-    fn field(ui: &mut Ui, field: &FieldOutcome, emphasis: impl FnOnce(RichText) -> RichText) {
-        if field.is_ambiguous() {
-            let status = texts().field_status(FieldStatus::Ambiguous);
-            Self::cell(ui, status, |text| text.italics().weak());
-        } else {
-            Self::cell(ui, &field.value, emphasis);
-        }
-    }
-
-    fn cell(ui: &mut Ui, text: &str, emphasis: impl FnOnce(RichText) -> RichText) {
-        let label = ui.label(emphasis(RichText::new(shortened(
-            text,
-            Self::MAX_CELL_CHARS,
-        ))));
-        if text.chars().count() > Self::MAX_CELL_CHARS {
-            label.on_hover_text(text);
-        }
-    }
 }
 
 /// Where the analyst is among the three layers, as a rail on the left of the screen: the layers

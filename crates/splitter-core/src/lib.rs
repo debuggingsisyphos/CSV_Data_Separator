@@ -28,6 +28,7 @@ pub mod step;
 pub mod suggestion;
 pub mod text;
 pub mod warning;
+pub mod whole_column;
 pub mod working_sample;
 pub mod workspace;
 
@@ -89,6 +90,7 @@ pub use suggestion::{
 };
 pub use text::{Span, TextSignature, Token, Tokenizer};
 pub use warning::Warning;
+pub use whole_column::{RuleOutcomes, ValueRows, WholeColumn};
 pub use working_sample::{
     Preview, PreviewRow, PreviewRows, ResidualHint, ResidualSummary, WorkingSample,
 };

@@ -377,7 +377,7 @@ fn a_category_ignored_as_noise_removes_only_its_kept_values() {
         .unwrap();
     session.ignore().expect("a category can be ignored");
     session.recipe().validate_structure().unwrap();
-    let preview = session.preview(input.rows, PreviewRows::Spread).unwrap();
+    let preview = session.preview(input.rows, PreviewRows::All).unwrap();
     let residual_of = |maker: &str| {
         preview
             .rows
@@ -496,7 +496,7 @@ fn preview_marks_what_the_recipe_and_the_proposal_take() {
     let mut session = input.review(input.new_recipe());
     accept(&mut session, "[number] C", "Kerne");
     advance_to(&mut session, "[number] T");
-    let preview = session.preview(1, PreviewRows::Spread).unwrap();
+    let preview = session.preview(1, PreviewRows::All).unwrap();
     let row = &preview.rows[0];
     let marked = |spans: &[Span]| -> Vec<String> {
         spans
@@ -612,7 +612,7 @@ fn preview_can_show_only_rows_without_a_match() {
             .iter()
             .all(|row| row.proposal_spans.is_empty())
     );
-    let spread = session.preview(5, PreviewRows::Spread).unwrap();
+    let spread = session.preview(5, PreviewRows::All).unwrap();
     assert_eq!(spread.rows.len(), 5);
 }
 
@@ -778,7 +778,7 @@ fn rows_a_column_check_pinned_are_shown_once_but_not_counted() {
         .unwrap();
     assert_eq!(stats.matched_rows, 0);
     assert_eq!(stats.coverage, 0.0);
-    let preview = session.preview(10, PreviewRows::Spread).unwrap();
+    let preview = session.preview(10, PreviewRows::All).unwrap();
     assert!(preview.rows.iter().any(|row| row.original == "16GB"));
 }
 
@@ -886,7 +886,8 @@ fn assert_apply_writes_what_the_review_showed(
     while session.current().is_some() {
         session.hard_decline().unwrap();
     }
-    let preview = session.preview(input.rows, PreviewRows::Spread).unwrap();
+    let preview = session.preview(input.rows, PreviewRows::All).unwrap();
+    let whole_column = session.whole_column().unwrap();
     let recipe = session.finish().unwrap();
     let compiled = recipe.compile(Path::new(".")).unwrap();
     let options = ApplyOptions {
@@ -930,6 +931,15 @@ fn assert_apply_writes_what_the_review_showed(
         .map(|column| output.column_values(column).unwrap())
         .collect();
     assert_eq!(preview.rows.len(), originals.len());
+    assert_eq!(whole_column.rows(), originals.len());
+    for (row, original) in originals.iter().enumerate() {
+        let shown = whole_column.row(row);
+        assert_eq!(shown.original, *original);
+        for (column, value) in columns.iter().zip(&shown.values) {
+            assert_eq!(column[row], value.value, "a value of row {row}");
+        }
+        assert_eq!(residuals[row], shown.residual, "the residual of row {row}");
+    }
     for shown in &preview.rows {
         let at = originals
             .iter()
@@ -990,4 +1000,52 @@ fn the_notebook_review_with_ranges_and_ignores_promises_what_apply_writes() {
         session.ignore().unwrap();
     }
     assert_apply_writes_what_the_review_showed(&input, session, &promises);
+}
+
+#[test]
+fn the_whole_column_counts_what_the_preview_of_every_row_selects() {
+    let input = DemoInput::load(NOTEBOOKS);
+    let mut session = input.review(input.new_recipe());
+    advance_to(&mut session, "[number] GB");
+    let whole_column = session.whole_column().unwrap();
+    let outcomes = whole_column.outcomes(|| true).expect("a rule is open");
+    for filter in [
+        PreviewRows::WithoutMatch,
+        PreviewRows::NeedingAttention,
+        PreviewRows::Corrected,
+    ] {
+        let previewed = session.preview(input.rows, filter).unwrap();
+        let counted = outcomes.rows_of(filter).unwrap();
+        let originals: Vec<String> = counted
+            .iter()
+            .map(|&row| whole_column.row(row).original)
+            .collect();
+        let shown: Vec<String> = previewed.rows.into_iter().map(|row| row.original).collect();
+        assert_eq!(originals, shown, "{filter:?}");
+    }
+    assert!(outcomes.rows_of(PreviewRows::All).is_none());
+
+    let valued_rows: usize = outcomes.values().iter().map(|value| value.rows.len()).sum();
+    let rows_with_a_value = (0..whole_column.rows())
+        .filter_map(|row| whole_column.row(row).proposed)
+        .filter(|field| field.status.has_value() && !field.value.is_empty())
+        .count();
+    assert_eq!(valued_rows, rows_with_a_value);
+    let counts: Vec<usize> = outcomes
+        .values()
+        .iter()
+        .map(|value| value.rows.len())
+        .collect();
+    assert!(counts.is_sorted_by(|more, fewer| more >= fewer));
+}
+
+#[test]
+fn a_count_of_the_whole_column_stops_when_no_longer_wanted() {
+    fn shared_with_a_thread<T: Send + Sync>(_: &T) {}
+    let input = DemoInput::load(PROCESSORS);
+    let session = input.review(input.new_recipe());
+    let whole_column = session.whole_column().unwrap();
+    shared_with_a_thread(&whole_column);
+    assert!(whole_column.has_rule());
+    assert!(whole_column.outcomes(|| false).is_none());
 }

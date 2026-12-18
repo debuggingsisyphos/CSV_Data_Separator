@@ -4,6 +4,15 @@ Changes that users of `splitter` and `splitter-gui` notice. A release's notes ar
 here, so the version bump renames **Unreleased** to the new version (`## 0.5.0`). Earlier versions are
 described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_Separator/releases).
 
+## Unreleased
+
+### Changes
+
+- **The review shows every row.** The preview in step 3 is the whole column, to scroll through as in
+  steps 1 and 2, with row numbers. Its filters (**Ohne Treffer**, **Mit Handlungsbedarf**,
+  **Korrigierte Tippfehler**) count all rows, and **Werte der Regel** lists what the open suggestion
+  writes, with its rows a click away. Suggestions are still found and measured on the sample.
+
 ## 0.6.0
 
 ### Changes
