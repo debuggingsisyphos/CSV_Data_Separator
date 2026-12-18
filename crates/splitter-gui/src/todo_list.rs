@@ -5,7 +5,7 @@ use crate::review::Command;
 use crate::widgets::{entered, shortened, value_counts, value_lines};
 use eframe::egui::{Button, CollapsingHeader, Label, RichText, ScrollArea, TextEdit, Ui};
 use splitter_core::{
-    Proposal, ProposalId, ResidualHint, ResidualSummary, ReviewSession, SessionDecline,
+    Proposal, ProposalId, ResidualHint, ResidualSummary, ReviewSession, RuleDraft, SessionDecline,
     SplitProgress, Step, StepId, StepKind,
 };
 use std::collections::BTreeSet;
@@ -103,7 +103,10 @@ impl TodoList {
 
     fn open_section(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {
         let open: Vec<&Proposal> = session.open_proposals().collect();
-        let current = session.current().map(|draft| &draft.proposal().id);
+        let current = session
+            .current()
+            .and_then(RuleDraft::proposal)
+            .map(|proposal| &proposal.id);
         ui.heading(format!("{} ({})", texts().to_do, open.len()));
         let (strong, weaker) = open.split_at(open.len().min(Self::STRONG_SHOWN));
         let mut command = strong
@@ -236,12 +239,22 @@ impl TodoList {
             ui.add(Label::new(RichText::new(step.rule().describe()).monospace()).wrap());
             let origin = step.provenance().origin.as_ref();
             if let Some(origin) = origin {
-                ui.weak(format!("{} {}", texts().proposed_by, origin.proposer));
+                ui.weak(texts().proposed_by_whom(&origin.proposer));
             }
-            ui.add(Button::new(texts().remove_step))
-                .on_hover_text(texts().remove_step_hint)
-                .clicked()
-                .then(|| Command::RemoveStep(id.clone()))
+            ui.horizontal(|ui| {
+                let edit = ui
+                    .button(texts().edit_step)
+                    .on_hover_text(texts().edit_step_hint)
+                    .clicked()
+                    .then(|| Command::EditStep(id.clone()));
+                let remove = ui
+                    .button(texts().remove_step)
+                    .on_hover_text(texts().remove_step_hint)
+                    .clicked()
+                    .then(|| Command::RemoveStep(id.clone()));
+                edit.or(remove)
+            })
+            .inner
         })
         .inner
     }

@@ -7,8 +7,8 @@ pub use column_check::{ColumnCheckTexts, Layer, Template};
 pub use reading::{ReadingTexts, columns_listed, is_unseen, visible};
 
 use splitter_core::{
-    FieldStatus, Fix, Location, NormalizeOp, OnMultiple, Problem, ProblemKind, ProposalKind,
-    StepKind, Warning,
+    FieldStatus, Fix, Location, NormalizeOp, OnMultiple, Origin, Problem, ProblemKind,
+    ProposalKind, StepKind, Warning,
 };
 use std::str::FromStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -260,6 +260,13 @@ pub struct Texts {
     pub column_name_hint: &'static str,
     pub accept: &'static str,
     pub accept_hint: &'static str,
+    pub accept_flag: &'static str,
+    pub accept_flag_hint: &'static str,
+    pub remove_noise: &'static str,
+    pub remove_noise_hint: &'static str,
+    pub close_rule: &'static str,
+    pub close_rule_hint: &'static str,
+    pub rule_type_hint: &'static str,
     pub accept_needs_name: &'static str,
     pub ignore: &'static str,
     pub ignore_hint: &'static str,
@@ -278,6 +285,9 @@ pub struct Texts {
     pub no_more_proposals: &'static str,
     pub no_more_proposals_hint: &'static str,
     pub proposal: &'static str,
+    pub own_rule: &'static str,
+    pub changing_step: &'static str,
+    pub no_pattern_yet: &'static str,
     pub open: &'static str,
     pub proposed_by: &'static str,
     pub edited: &'static str,
@@ -290,7 +300,6 @@ pub struct Texts {
     pub distinct: Counted,
     pub refine: &'static str,
     pub advanced_regex: &'static str,
-    pub regex: &'static str,
     pub enter_regex: &'static str,
     pub use_regex: &'static str,
     pub reset_text: &'static str,
@@ -318,9 +327,7 @@ pub struct Texts {
     pub proposed: &'static str,
     pub proposed_column_hint: &'static str,
 
-    pub manual_rule_title: &'static str,
     pub step_kind: &'static str,
-    pub add_rule: &'static str,
 
     pub apply_title: &'static str,
     pub apply_intro: &'static str,
@@ -372,6 +379,8 @@ pub struct Texts {
     pub done: &'static str,
     pub step_details_hint: &'static str,
     pub remove_step: &'static str,
+    pub edit_step: &'static str,
+    pub edit_step_hint: &'static str,
     pub remove_step_hint: &'static str,
     pub never: &'static str,
     pub not_now: &'static str,
@@ -389,7 +398,7 @@ pub struct Texts {
     pub no_rule_values: &'static str,
 
     pub added_column: &'static str,
-    pub added_noise_rule: &'static str,
+    pub changed_step: &'static str,
     pub ignored_as_noise: &'static str,
     pub declined_for_now: &'static str,
     pub declined_for_good: &'static str,
@@ -719,6 +728,16 @@ impl Texts {
             ProposalKind::Category => self.kind_category,
             ProposalKind::Flag => self.kind_flag,
         }
+    }
+
+    /// Who proposed a rule, with the person's own rules named as such.
+    pub fn proposed_by_whom(&self, proposer: &str) -> String {
+        let proposer = if proposer == Origin::MANUAL_PROPOSER {
+            self.own_rule
+        } else {
+            proposer
+        };
+        format!("{} {proposer}", self.proposed_by)
     }
 
     pub fn step_kind(&self, kind: StepKind) -> &'static str {

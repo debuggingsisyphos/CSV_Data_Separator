@@ -2,9 +2,9 @@ mod support;
 
 use splitter_core::{
     ApplyJob, ApplyOptions, ColumnSample, CompiledRecipe, CsvSource, DecimalMark, DecisionLog,
-    GoldStandard, InputSettings, OnMultiple, PreviewRows, ProjectConfig, ProposalId,
-    ReadingSettings, Recipe, ReviewSession, SessionInput, Span, Step, StepKind, ValuePrivacy,
-    ValueRange,
+    GoldStandard, InputSettings, OnMultiple, Origin, PreviewRows, ProjectConfig, ProposalId,
+    ReadingSettings, Recipe, ReviewSession, RuleDefinition, SessionInput, Span, Step, StepKind,
+    ValuePrivacy, ValueRange,
 };
 use std::path::Path;
 use support::{SEMICOLON, demo_path};
@@ -82,7 +82,7 @@ impl DemoInput {
 fn current_display(session: &ReviewSession) -> String {
     session
         .current()
-        .map(|draft| draft.proposal().candidate.display.clone())
+        .map(|draft| draft.proposal().unwrap().candidate.display.clone())
         .unwrap_or_default()
 }
 
@@ -91,6 +91,7 @@ fn current_id(session: &ReviewSession) -> ProposalId {
         .current()
         .expect("a proposal is open")
         .proposal()
+        .unwrap()
         .id
         .clone()
 }
@@ -305,7 +306,10 @@ fn editing_the_pattern_updates_the_statistics_and_rejects_invalid_regexes() {
     let draft = session.current().unwrap();
     assert!(draft.is_edited());
     assert_eq!(draft.stats().matched_rows, proposed_rows);
-    assert_eq!(draft.stats().top_values, draft.proposal().stats.top_values);
+    assert_eq!(
+        draft.stats().top_values,
+        draft.proposal().unwrap().stats.top_values
+    );
 }
 
 #[test]
@@ -410,7 +414,10 @@ fn proposals_are_deterministic() {
         let mut seen = Vec::new();
         for _ in 0..session.queue_len() {
             let draft = session.current().unwrap();
-            seen.push((draft.proposal().id.clone(), draft.proposal().score));
+            seen.push((
+                draft.proposal().unwrap().id.clone(),
+                draft.proposal().unwrap().score,
+            ));
             session.skip().unwrap();
         }
         seen
@@ -526,7 +533,7 @@ fn proposals_suggest_a_column_name_from_their_unit_or_word() {
     let suggested = |session: &ReviewSession| {
         session
             .current()
-            .and_then(|draft| draft.proposal().candidate.suggested_name.clone())
+            .and_then(|draft| draft.proposal().unwrap().candidate.suggested_name.clone())
     };
     assert_eq!(suggested(&session).as_deref(), Some("GHz"));
     advance_to(&mut session, "boxed | tray");
@@ -652,7 +659,9 @@ fn a_decision_whose_log_entry_fails_leaves_the_session_as_it_was() {
             session.decisions(),
             session.can_undo(),
             session.queue_len(),
-            session.current().map(|draft| draft.proposal().id.clone()),
+            session
+                .current()
+                .map(|draft| draft.proposal().unwrap().id.clone()),
             session.residual_summary(),
         )
     };
@@ -1048,4 +1057,115 @@ fn a_count_of_the_whole_column_stops_when_no_longer_wanted() {
     shared_with_a_thread(&whole_column);
     assert!(whole_column.has_rule());
     assert!(whole_column.outcomes(|| false).is_none());
+}
+
+#[test]
+fn switching_the_type_and_back_keeps_the_value_settings() {
+    let mut session = session_over(&["16GB", "8 GB", "32GB oder 64GB", "ohne"]);
+    session.start_manual_rule(StepKind::ExtractValue).unwrap();
+    session.edit_pattern(r"(\d+)GB").unwrap();
+    session.set_on_multiple(OnMultiple::First).unwrap();
+    session.set_missing_value("keiner").unwrap();
+
+    session.set_kind(StepKind::ExtractFlag).unwrap();
+    assert_eq!(session.current().unwrap().kind(), StepKind::ExtractFlag);
+    assert!(session.set_on_multiple(OnMultiple::LeaveEmpty).is_err());
+    session.edit_pattern(r"(\d+)\s?GB").unwrap();
+    session.set_kind(StepKind::Ignore).unwrap();
+    session.set_kind(StepKind::ExtractValue).unwrap();
+
+    let draft = session.current().unwrap();
+    let Step::ExtractValue(extraction) = draft.step() else {
+        panic!("the draft is a value rule again");
+    };
+    assert_eq!(extraction.on_multiple, OnMultiple::First);
+    assert_eq!(extraction.missing_value, "keiner");
+    assert_eq!(extraction.rule.pattern.as_deref(), Some(r"(\d+)\s?GB"));
+    assert_eq!(draft.stats().matched_rows, 3);
+}
+
+#[test]
+fn an_own_rule_refined_in_the_review_is_the_rule_written_by_hand() {
+    let mut session = session_over(&["16GB", "8 GB", "ohne", "32GB"]);
+    session.start_manual_rule(StepKind::ExtractFlag).unwrap();
+    assert!(session.current().unwrap().is_blank());
+    assert!(!session.whole_column().unwrap().has_rule());
+    assert!(session.accept("RAM").is_err(), "a rule needs a pattern");
+    assert!(session.skip().is_err(), "only proposals are skipped");
+    session.edit_pattern(r"(\d+)GB").unwrap();
+    session.set_kind(StepKind::ExtractValue).unwrap();
+    session.edit_pattern(r"(\d+)\s?GB").unwrap();
+    let id = session.accept("RAM").unwrap();
+
+    let written = &session.recipe().steps[&id];
+    let missing_value = &ProjectConfig::named("demo").proposals.missing_value;
+    let mut by_hand = Step::with_rule(
+        StepKind::ExtractValue,
+        "RAM",
+        SOURCE_COLUMN,
+        RuleDefinition::pattern(r"(\d+)\s?GB"),
+    )
+    .with_missing_value(missing_value);
+    *by_hand.provenance_mut() = written.provenance().clone();
+    assert_eq!(written, &by_hand);
+    let origin = written.provenance().origin.as_ref().unwrap();
+    assert_eq!(origin.proposer, Origin::MANUAL_PROPOSER);
+}
+
+#[test]
+fn an_accepted_step_is_changed_in_its_place_and_the_change_can_be_undone() {
+    let mut session = session_over(&["16GB 512GB SSD", "8 GB 256GB SSD", "ohne", "32GB 1TB"]);
+    let ram = session
+        .add_manual(StepKind::ExtractValue, "RAM", r"(\d+)\s?GB")
+        .unwrap();
+    session
+        .add_manual(StepKind::ExtractFlag, "SSD", "SSD")
+        .unwrap();
+    let before = session.recipe().clone();
+
+    session.edit_step(&ram).unwrap();
+    let draft = session.current().unwrap();
+    assert_eq!(draft.edited_step(), Some(&ram));
+    assert!(!draft.is_edited());
+    assert!(
+        draft.stats().shared_claims.is_empty(),
+        "the step is measured beside the recipe, not against itself"
+    );
+    assert!(session.accept("SSD").is_err(), "another step's column");
+    session.edit_pattern(r"^(\d+)\s?GB").unwrap();
+    assert_eq!(session.accept("RAM").unwrap(), ram);
+
+    let changed = session.recipe();
+    assert_eq!(changed.order, before.order);
+    assert_eq!(
+        changed.steps[&ram].rule().pattern.as_deref(),
+        Some(r"^(\d+)\s?GB")
+    );
+    assert_eq!(
+        changed.steps[&ram].provenance().origin,
+        before.steps[&ram].provenance().origin
+    );
+    session.undo().unwrap();
+    assert_eq!(session.recipe().steps, before.steps);
+}
+
+#[test]
+fn closing_a_changed_step_unchanged_leaves_the_recipe_as_it_was() {
+    let mut session = session_over(&["16GB", "8 GB", "ohne", "32GB"]);
+    let ram = session
+        .add_manual(StepKind::ExtractValue, "RAM", r"(\d+)\s?GB")
+        .unwrap();
+    let columns = |session: &ReviewSession| session.preview(4, PreviewRows::All).unwrap().columns;
+    session.edit_step(&ram).unwrap();
+    assert!(
+        columns(&session).is_empty(),
+        "the changed step is the open rule"
+    );
+    session.edit_pattern("ohne").unwrap();
+    session.close_rule().unwrap();
+    assert_eq!(columns(&session), ["RAM"]);
+    assert_eq!(
+        session.recipe().steps[&ram].rule().pattern.as_deref(),
+        Some(r"(\d+)\s?GB")
+    );
 }

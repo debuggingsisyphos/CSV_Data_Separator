@@ -151,6 +151,7 @@ The matched text is highlighted in each example. Single keys decide:
 | `d` | soft decline: hide it for the rest of this session |
 | `s` | skip: no decision, move it to the end of the queue |
 | `e` | edit the regex (with live statistics before you confirm) |
+| `t` | change the type: value, yes/no or noise; the value settings come back when you switch back |
 | `m` | add a step with your own regex |
 | `n` | switch to an alternative pattern for the same text |
 | `w` | set an *unless* pattern: matches overlapping it are dropped (`ohne Kühler`) |
@@ -309,6 +310,10 @@ list.
   table, **Values of the rule** lists what the suggestion writes, most frequent first; a click shows
   those rows. Suggestions are found and measured on a sample of up to 20,000 rows; the counts of the
   filters and the values are over the whole column, counted in the background.
+- **Type** above the name says what the rule writes: **value**, **yes/no** or **noise**. A suggestion
+  starts with the type it was found as, and any type can be chosen; the accept button says what happens
+  (**Accept as yes/no column**, **Remove as noise**), and noise needs no name. Switching back to a value
+  brings back its range and other settings.
 - The column name is pre-filled where the suggestion gives one (a unit such as `GB`, a neighbouring word
   such as `RAM_GB`, or the word of a yes/no column); names already in use are flagged next to the field.
   Press Enter (or **Accept**), or choose **Ignore as noise**, **Skip**, **Not now** (soft decline) or
@@ -321,9 +326,13 @@ list.
 - Changes chosen in the column check arrive first, marked *from the column check* and named by the text
   they take. Where the check chose to remove text (a copy of another column, placeholders, zero amounts),
   **Ignore as noise** is the highlighted button and comes first.
-- **Refine proposal** (closed by default) holds the settings that fit the suggestion: the vocabulary of a
+- **Refine the rule** (closed by default) holds the settings that fit the rule: the vocabulary of a
   category, the range of a number, several values, the missing value and an unless-pattern. The raw regex
   is under **Regex (advanced)**; a changed regex shows its statistics before you use it.
+- **Own rule** at the top right opens an empty rule in the same place, with the cursor in its regex: the
+  same type, refinements, whole-column preview and value list as a suggestion; **Close** (Esc) leaves it.
+  In the list of done steps, **Edit** opens an accepted rule the same way; accepting it changes the step
+  in its place in the recipe, and Undo brings the old one back.
 - **Test** and **Apply** are tabs next to **Review** and do what `splitter test` and `splitter apply` do.
   Outside a project the output and the recipe go next to the file (`<file>_split.csv`); the box
   **For Excel: write a byte order mark (BOM)** is ticked for German settings, so that Excel shows umlauts.

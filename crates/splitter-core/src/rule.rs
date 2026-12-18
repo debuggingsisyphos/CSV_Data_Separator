@@ -52,6 +52,11 @@ impl RuleDefinition {
         }
     }
 
+    /// Whether the rule has neither a pattern nor values yet.
+    pub fn is_blank(&self) -> bool {
+        self.pattern.is_none() && self.values.is_none()
+    }
+
     pub fn tolerates_typos(&self) -> bool {
         self.values.is_some() && self.typos == TypoTolerance::Auto
     }

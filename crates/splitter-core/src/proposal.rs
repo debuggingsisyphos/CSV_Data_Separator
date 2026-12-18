@@ -1,11 +1,12 @@
 use crate::csv_source::ColumnSample;
 use crate::error::Result;
-use crate::identity::ProposalId;
+use crate::identity::{ProposalId, now_timestamp};
 use crate::profile::PartKind;
 use crate::project::ProposalSettings;
 use crate::proposers::{
     CategoryProposer, LiteralProposer, ProposalContext, Proposer, ShapeProposer,
 };
+use crate::recipe::DeclinedProposal;
 use crate::rule::{RuleDefinition, RuleMatch};
 use crate::shape::{Anchors, Shape, UnitSuffixes};
 use crate::split::{CompiledStep, FieldOutcome, FieldStatus};
@@ -530,6 +531,15 @@ pub struct Proposal {
 
 impl Proposal {
     const JUDGED_MATCHES: usize = 20;
+
+    pub(crate) fn declined_by(&self, user: &str) -> DeclinedProposal {
+        DeclinedProposal {
+            kind: self.candidate.kind,
+            rule: self.candidate.rule.clone(),
+            by: user.to_string(),
+            at: now_timestamp(),
+        }
+    }
 
     /// The kind of part most of the proposal's first matches are.
     pub fn part_kind(&self, cells: &[String]) -> Option<PartKind> {

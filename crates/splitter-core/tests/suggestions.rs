@@ -297,7 +297,11 @@ fn prepared_steps_come_first_in_the_review() {
     let prepared = suggestions.prepared_steps(COLUMN, &ColumnSuffixes::default());
     assert!(!prepared.is_empty());
     let session = review(&values, &prepared);
-    let first = session.current().expect("a proposal is open").proposal();
+    let first = session
+        .current()
+        .expect("a proposal is open")
+        .proposal()
+        .unwrap();
     let step = session
         .prepared_step(&first.id)
         .expect("the first proposal comes from the column check");
@@ -380,7 +384,7 @@ fn a_prepared_step_that_removes_text_is_offered_as_ignore() {
     let session = review(&values, &extracting);
     assert!(
         session
-            .prepared_step(&session.current().unwrap().proposal().id)
+            .prepared_step(&session.current().unwrap().proposal().unwrap().id)
             .is_some()
     );
     assert!(!session.suggests_ignoring());

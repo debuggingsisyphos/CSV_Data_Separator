@@ -1,14 +1,14 @@
 use crate::graphics::ShareRing;
 use crate::language::texts;
 use crate::review::Command;
-use crate::widgets::{entered, stats_summary, value_counts, value_lines};
+use crate::widgets::{entered, focus_once_opened, stats_summary, value_counts, value_lines};
 use eframe::egui::{
     Align, Button, CollapsingHeader, ComboBox, Grid, Layout, RichText, ScrollArea, TextEdit,
     TextStyle, Ui,
 };
 use splitter_core::{
-    CorrectionEntry, FieldStatus, OnMultiple, PatternStats, ProposalDraft, ProposalKind,
-    ReviewSession, Step, StepKind, ValueExtraction, ValueRange, VocabularyEntry,
+    CorrectionEntry, DraftOrigin, FieldStatus, OnMultiple, PatternStats, ReviewSession, RuleDraft,
+    Step, StepKind, ValueExtraction, ValueRange, VocabularyEntry,
 };
 
 #[derive(Default)]
@@ -49,7 +49,7 @@ impl PatternCheck {
 
 pub struct ProposalSummary<'a> {
     pub session: &'a ReviewSession,
-    pub draft: &'a ProposalDraft,
+    pub draft: &'a RuleDraft,
 }
 
 impl ProposalSummary<'_> {
@@ -61,27 +61,39 @@ impl ProposalSummary<'_> {
         self.figures(ui);
     }
 
-    /// The proposal's kind and name, wrapping in the room the place in the queue on the right
-    /// leaves.
+    /// Where the rule comes from and its name, wrapping in the room the place in the queue on
+    /// the right leaves.
     fn headline(&self, ui: &mut Ui) {
-        let candidate = &self.draft.proposal().candidate;
-        let place = format!(
-            "{} {} · {} {}",
-            texts().proposal,
-            self.draft.rank(),
-            self.session.queue_len(),
-            texts().open
-        );
+        let draft = self.draft;
+        let (origin, place) = match draft.origin() {
+            DraftOrigin::Proposal(queued) => {
+                let kind = texts().proposal_kind(queued.proposal().candidate.kind);
+                let place = format!(
+                    "{} {} · {} {}",
+                    texts().proposal,
+                    queued.rank(),
+                    self.session.queue_len(),
+                    texts().open
+                );
+                (kind, place)
+            }
+            DraftOrigin::Manual => (texts().own_rule, String::new()),
+            DraftOrigin::AcceptedStep(_) => (texts().changing_step, String::new()),
+        };
+        let display = match draft.display() {
+            display if display.is_empty() => texts().no_pattern_yet.to_string(),
+            display => display,
+        };
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                 ui.weak(place);
                 let wrapping = Layout::left_to_right(Align::Center).with_main_wrap(true);
                 ui.with_layout(wrapping, |ui| {
-                    ui.strong(texts().proposal_kind(candidate.kind).to_uppercase())
-                        .on_hover_text(format!("{} {}", texts().proposed_by, candidate.proposer));
+                    ui.strong(origin.to_uppercase())
+                        .on_hover_text(texts().proposed_by_whom(draft.proposer()));
                     self.column_check_mark(ui);
-                    ui.label(RichText::new(&candidate.display).monospace().heading());
-                    if self.draft.is_edited() {
+                    ui.label(RichText::new(display).monospace().heading());
+                    if draft.is_edited() {
                         ui.colored_label(ui.visuals().warn_fg_color, texts().edited)
                             .on_hover_text(texts().edited_hint);
                     }
@@ -91,7 +103,11 @@ impl ProposalSummary<'_> {
     }
 
     fn column_check_mark(&self, ui: &mut Ui) {
-        let Some(prepared) = self.session.prepared_step(&self.draft.proposal().id) else {
+        let prepared = self
+            .draft
+            .proposal()
+            .and_then(|proposal| self.session.prepared_step(&proposal.id));
+        let Some(prepared) = prepared else {
             return;
         };
         let mut hint = texts().column_check.rule(prepared.rule).to_string();
@@ -101,38 +117,20 @@ impl ProposalSummary<'_> {
         ui.weak(texts().from_column_check).on_hover_text(hint);
     }
 
+    /// What the rule finds, in the figures its type writes: values have counts, uniqueness
+    /// and problems; yes/no and noise rules only cover rows.
     fn figures(&self, ui: &mut Ui) {
+        if self.draft.is_blank() {
+            ui.weak(texts().enter_regex);
+            return;
+        }
         let stats = self.draft.stats();
         ui.horizontal_wrapped(|ui| {
             ShareRing::labelled(ui, stats.coverage, texts().coverage)
                 .on_hover_text(texts().coverage_hint);
-            ShareRing::labelled(ui, stats.uniqueness, texts().unique)
-                .on_hover_text(texts().unique_hint);
-            ui.separator();
-            ui.label(format!(
-                "{}: {}",
-                texts().distinct.of(stats.distinct_values),
-                value_counts(&stats.top_values, Self::TOP_VALUES_SHOWN)
-            ))
-            .on_hover_text(value_lines(&stats.top_values, Self::TOP_VALUES_ON_HOVER));
-            let ambiguous = FieldStatus::Ambiguous;
-            Self::problem_count(ui, stats.ambiguous_rows, ambiguous, texts().ambiguous_hint);
-            if stats.corrected_rows > 0 {
-                ui.separator();
-                ui.label(format!(
-                    "{} {}",
-                    stats.corrected_rows,
-                    texts().field_status(FieldStatus::Corrected)
-                ))
-                .on_hover_text(texts().corrected_hint);
+            if self.draft.extracts_values() {
+                Self::value_figures(ui, stats);
             }
-            let out_of_range = FieldStatus::OutOfRange;
-            Self::problem_count(
-                ui,
-                stats.out_of_range_rows,
-                out_of_range,
-                texts().range_hint,
-            );
             if !stats.non_matching.is_empty() {
                 ui.separator();
                 ui.weak(texts().no_match)
@@ -140,6 +138,36 @@ impl ProposalSummary<'_> {
             }
         });
         shared_claims(ui, stats);
+    }
+
+    fn value_figures(ui: &mut Ui, stats: &PatternStats) {
+        ShareRing::labelled(ui, stats.uniqueness, texts().unique)
+            .on_hover_text(texts().unique_hint);
+        ui.separator();
+        ui.label(format!(
+            "{}: {}",
+            texts().distinct.of(stats.distinct_values),
+            value_counts(&stats.top_values, Self::TOP_VALUES_SHOWN)
+        ))
+        .on_hover_text(value_lines(&stats.top_values, Self::TOP_VALUES_ON_HOVER));
+        let ambiguous = FieldStatus::Ambiguous;
+        Self::problem_count(ui, stats.ambiguous_rows, ambiguous, texts().ambiguous_hint);
+        if stats.corrected_rows > 0 {
+            ui.separator();
+            ui.label(format!(
+                "{} {}",
+                stats.corrected_rows,
+                texts().field_status(FieldStatus::Corrected)
+            ))
+            .on_hover_text(texts().corrected_hint);
+        }
+        let out_of_range = FieldStatus::OutOfRange;
+        Self::problem_count(
+            ui,
+            stats.out_of_range_rows,
+            out_of_range,
+            texts().range_hint,
+        );
     }
 
     fn problem_count(ui: &mut Ui, rows: usize, status: FieldStatus, hint: &str) {
@@ -167,6 +195,7 @@ fn shared_claims(ui: &mut Ui, stats: &PatternStats) {
 
 pub struct ProposalEditor {
     pattern: String,
+    focus_pattern: bool,
     pattern_check: PatternCheck,
     unless: String,
     range_min: String,
@@ -190,13 +219,14 @@ impl ProposalEditor {
             _ => None,
         };
         let range = extraction.and_then(|extraction| extraction.range);
-        let vocabulary = if draft.kind() == ProposalKind::Category {
+        let vocabulary = if draft.has_vocabulary() {
             session.vocabulary().unwrap_or_default()
         } else {
             Vec::new()
         };
         Some(Self {
             pattern: rule.effective_pattern().unwrap_or_default(),
+            focus_pattern: draft.is_blank(),
             pattern_check: PatternCheck::default(),
             unless: rule.unless.clone().unwrap_or_default(),
             range_min: range.map(|range| range.min.to_string()).unwrap_or_default(),
@@ -209,11 +239,19 @@ impl ProposalEditor {
         })
     }
 
+    /// An own rule starts from its regex, so its refinements are open, regex first, and kept
+    /// open apart from those of the proposals.
+    fn is_own_rule(draft: &RuleDraft) -> bool {
+        matches!(draft.origin(), DraftOrigin::Manual)
+    }
+
+    /// The refinements of the open rule.
     pub fn show(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {
         let draft = session.current()?;
+        let own_rule = Self::is_own_rule(draft);
         CollapsingHeader::new(texts().refine)
-            .id_salt("refine")
-            .default_open(false)
+            .id_salt(("refine", own_rule))
+            .default_open(own_rule)
             .show(ui, |ui| {
                 ScrollArea::vertical()
                     .max_height(Self::MAX_HEIGHT)
@@ -229,7 +267,7 @@ impl ProposalEditor {
         &mut self,
         ui: &mut Ui,
         session: &ReviewSession,
-        draft: &ProposalDraft,
+        draft: &RuleDraft,
     ) -> Option<Command> {
         let mut command = None;
         if !self.vocabulary.is_empty() {
@@ -238,12 +276,16 @@ impl ProposalEditor {
         if !self.corrections.is_empty() {
             command = command.or(self.corrections_section(ui));
         }
+        let own_rule = Self::is_own_rule(draft);
+        if own_rule {
+            command = command.or(self.regex_section(ui, session, draft));
+        }
         let settings = Grid::new("refine_settings")
             .num_columns(2)
             .show(ui, |ui| {
                 let mut command = None;
                 if let Step::ExtractValue(extraction) = draft.step() {
-                    if draft.kind() == ProposalKind::Value {
+                    if !draft.has_vocabulary() {
                         command = self.range_row(ui, session, extraction);
                     }
                     command = command.or(Self::on_multiple_row(ui, extraction));
@@ -253,7 +295,9 @@ impl ProposalEditor {
             })
             .inner;
         command = command.or(settings);
-        command = command.or(self.regex_section(ui, session, draft));
+        if !own_rule {
+            command = command.or(self.regex_section(ui, session, draft));
+        }
         command = command.or(Self::alternatives_section(ui, session));
         ui.add_space(Self::SECTION_SPACING);
         let discard = Button::new(texts().discard_edits);
@@ -264,7 +308,7 @@ impl ProposalEditor {
         command.or(discarded.then_some(Command::DiscardEdits))
     }
 
-    fn unless_row(&mut self, ui: &mut Ui, draft: &ProposalDraft) -> Option<Command> {
+    fn unless_row(&mut self, ui: &mut Ui, draft: &RuleDraft) -> Option<Command> {
         let current = draft.step().rule().unless.clone().unwrap_or_default();
         ui.label(texts().unless).on_hover_text(texts().unless_hint);
         let command = ui
@@ -288,19 +332,22 @@ impl ProposalEditor {
         &mut self,
         ui: &mut Ui,
         session: &ReviewSession,
-        draft: &ProposalDraft,
+        draft: &RuleDraft,
     ) -> Option<Command> {
         let current = draft.step().rule().effective_pattern().unwrap_or_default();
+        let own_rule = Self::is_own_rule(draft);
         CollapsingHeader::new(texts().advanced_regex)
-            .id_salt("advanced_regex")
-            .default_open(false)
+            .id_salt(("advanced_regex", own_rule))
+            .default_open(own_rule)
             .show(ui, |ui| {
-                ui.add(
+                let field = ui.add(
                     TextEdit::multiline(&mut self.pattern)
                         .font(TextStyle::Monospace)
                         .desired_rows(1)
-                        .desired_width(f32::INFINITY),
+                        .desired_width(f32::INFINITY)
+                        .hint_text(texts().enter_regex),
                 );
+                focus_once_opened(ui, &mut self.focus_pattern, &field);
                 if self.pattern == current {
                     return None;
                 }

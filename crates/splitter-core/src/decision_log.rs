@@ -1,6 +1,6 @@
 use crate::checklist::ColumnVerdict;
 use crate::csv_source::CsvSource;
-use crate::draft::ProposalDraft;
+use crate::draft::QueuedProposal;
 use crate::error::{Result, SplitterError};
 use crate::identity::{ProposalId, RecipeId, SessionId, StepId, now_timestamp};
 use crate::preparation::ChangeIndex;
@@ -147,6 +147,7 @@ pub enum Decision {
     SoftDecline,
     Skip,
     Manual,
+    EditStep,
     NameResidual,
     RemoveStep,
     Undo,
@@ -173,15 +174,15 @@ pub struct ProposalSnapshot {
 }
 
 impl ProposalSnapshot {
-    fn of(draft: &ProposalDraft, privacy: ValuePrivacy) -> Self {
-        let proposal = draft.proposal();
+    fn of(queued: &QueuedProposal, privacy: ValuePrivacy) -> Self {
+        let proposal = queued.proposal();
         Self {
             id: proposal.id.clone(),
             kind: proposal.candidate.kind,
             proposer: proposal.candidate.proposer.to_string(),
             pattern: proposal.candidate.rule.describe(),
             display: proposal.candidate.display.clone(),
-            rank: draft.rank(),
+            rank: queued.rank(),
             score: proposal.score,
             alternatives: proposal.alternatives.len(),
             stats: StatsSnapshot::of(&proposal.stats, privacy),
@@ -345,20 +346,20 @@ impl DecisionLog {
         })
     }
 
-    pub fn proposal_shown(&mut self, draft: &ProposalDraft) -> Result<()> {
-        let proposal = ProposalSnapshot::of(draft, self.privacy);
+    pub fn proposal_shown(&mut self, queued: &QueuedProposal) -> Result<()> {
+        let proposal = ProposalSnapshot::of(queued, self.privacy);
         self.record(LogEvent::ProposalShown { proposal })
     }
 
     pub fn decided(
         &mut self,
         decision: Decision,
-        draft: Option<&ProposalDraft>,
+        proposal: Option<&QueuedProposal>,
         details: DecisionDetails,
     ) -> Result<()> {
         self.record(LogEvent::Decision {
             decision,
-            proposal: draft.map(|draft| ProposalSnapshot::of(draft, self.privacy)),
+            proposal: proposal.map(|queued| ProposalSnapshot::of(queued, self.privacy)),
             edited_pattern: details.edited_pattern,
             step_id: details.step_id,
             column_name: details.column_name,

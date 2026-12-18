@@ -3,9 +3,7 @@ use crate::messages;
 use crate::review_screen::{PreviewTable, ReviewScreen, StatsLine, VocabularyList};
 use crate::terminal::Terminal;
 use console::style;
-use splitter_core::{
-    OnMultiple, PreviewRows, ProposalDraft, ProposalKind, ReviewSession, StepKind, ValueRange,
-};
+use splitter_core::{OnMultiple, PreviewRows, ReviewSession, RuleDraft, StepKind, ValueRange};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -17,6 +15,7 @@ pub enum Action {
     SoftDecline,
     Skip,
     EditPattern,
+    Kind,
     Manual,
     NextAlternative,
     Unless,
@@ -33,13 +32,14 @@ pub enum Action {
 type KeyBinding = (Action, char, &'static str);
 
 impl Action {
-    const KEY_BINDINGS: [KeyBinding; 17] = [
+    const KEY_BINDINGS: [KeyBinding; 18] = [
         (Self::Accept, 'a', messages::ACTION_ACCEPT),
         (Self::Ignore, 'i', messages::ACTION_IGNORE),
         (Self::HardDecline, 'x', messages::ACTION_HARD_DECLINE),
         (Self::SoftDecline, 'd', messages::ACTION_SOFT_DECLINE),
         (Self::Skip, 's', messages::ACTION_SKIP),
         (Self::EditPattern, 'e', messages::ACTION_EDIT_PATTERN),
+        (Self::Kind, 't', messages::ACTION_KIND),
         (Self::Manual, 'm', messages::ACTION_MANUAL),
         (
             Self::NextAlternative,
@@ -69,17 +69,16 @@ impl Action {
     fn is_available(self, session: &ReviewSession) -> bool {
         let draft = session.current();
         match self {
-            Self::Accept
-            | Self::Ignore
-            | Self::HardDecline
-            | Self::SoftDecline
-            | Self::Skip
-            | Self::EditPattern
-            | Self::Unless => draft.is_some(),
+            Self::Accept | Self::Ignore | Self::EditPattern | Self::Kind | Self::Unless => {
+                draft.is_some()
+            }
+            Self::HardDecline | Self::SoftDecline | Self::Skip => {
+                draft.is_some_and(|draft| draft.proposal().is_some())
+            }
             Self::NextAlternative => !session.alternatives().is_empty(),
-            Self::Vocabulary => draft.is_some_and(|draft| draft.kind() == ProposalKind::Category),
-            Self::Range | Self::OnMultiple => draft.is_some_and(ProposalDraft::extracts_values),
-            Self::DiscardEdits => draft.is_some_and(ProposalDraft::is_edited),
+            Self::Vocabulary => draft.is_some_and(RuleDraft::has_vocabulary),
+            Self::Range | Self::OnMultiple => draft.is_some_and(RuleDraft::extracts_values),
+            Self::DiscardEdits => draft.is_some_and(RuleDraft::is_edited),
             Self::Undo => session.can_undo(),
             Self::Manual | Self::Preview | Self::NameResidual | Self::Quit => true,
         }
@@ -159,6 +158,7 @@ impl ReviewLoop {
             Action::SoftDecline => self.session.soft_decline()?,
             Action::Skip => self.session.skip()?,
             Action::EditPattern => self.edit_pattern()?,
+            Action::Kind => self.set_kind()?,
             Action::Manual => self.add_manual()?,
             Action::NextAlternative => self.session.next_alternative()?,
             Action::Unless => self.set_unless()?,
@@ -175,11 +175,14 @@ impl ReviewLoop {
     }
 
     fn accept(&mut self) -> anyhow::Result<()> {
-        let suggested = self
-            .session
-            .current()
-            .and_then(|draft| draft.proposal().candidate.suggested_name.clone())
-            .unwrap_or_default();
+        let Some(draft) = self.session.current() else {
+            return Ok(());
+        };
+        if !draft.kind().produces_column() {
+            self.session.ignore()?;
+            return Ok(());
+        }
+        let suggested = draft.suggested_name().unwrap_or_default().to_string();
         let name = self
             .terminal
             .line_with_default(messages::PROMPT_COLUMN_NAME, &suggested)?;
@@ -189,7 +192,7 @@ impl ReviewLoop {
         let extracts_values = self
             .session
             .current()
-            .is_some_and(ProposalDraft::extracts_values);
+            .is_some_and(RuleDraft::extracts_values);
         if extracts_values && self.session.settings().ask_missing_value {
             let missing_value = self.terminal.line(messages::PROMPT_MISSING_VALUE)?;
             self.session.set_missing_value(&missing_value)?;
@@ -210,12 +213,23 @@ impl ReviewLoop {
         Ok(())
     }
 
-    fn add_manual(&mut self) -> anyhow::Result<()> {
+    fn set_kind(&mut self) -> anyhow::Result<()> {
+        if let Some(kind) = self.chosen_kind()? {
+            self.session.set_kind(kind)?;
+        }
+        Ok(())
+    }
+
+    fn chosen_kind(&mut self) -> anyhow::Result<Option<StepKind>> {
         let kinds: Vec<(StepKind, &str)> = StepKind::ALL
             .into_iter()
             .map(|kind| (kind, kind.label()))
             .collect();
-        let Some(kind) = self.choose(messages::PROMPT_STEP_KIND, &kinds)? else {
+        self.choose(messages::PROMPT_STEP_KIND, &kinds)
+    }
+
+    fn add_manual(&mut self) -> anyhow::Result<()> {
+        let Some(kind) = self.chosen_kind()? else {
             return Ok(());
         };
         let name = if kind.produces_column() {

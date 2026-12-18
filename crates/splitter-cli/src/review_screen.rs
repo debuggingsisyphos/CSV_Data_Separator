@@ -2,8 +2,8 @@ use crate::messages;
 use crate::render::{LabeledWrite, TOP_TOKENS_SHOWN, VALUE_SEPARATOR, counts, percent};
 use console::{Alignment, style};
 use splitter_core::{
-    FieldOutcome, FieldStatus, PatternStats, Preview, ProposalDraft, Recipe, ReviewSession, Span,
-    Step, VocabularyEntry,
+    FieldOutcome, FieldStatus, PatternStats, Preview, Recipe, ReviewSession, RuleDraft, Span, Step,
+    VocabularyEntry,
 };
 use std::collections::BTreeSet;
 use std::fmt;
@@ -122,12 +122,7 @@ impl<'a> ReviewScreen<'a> {
         writeln!(formatter, "{}", style(banner).yellow().bold())
     }
 
-    fn write_proposal(
-        &self,
-        formatter: &mut fmt::Formatter<'_>,
-        draft: &ProposalDraft,
-    ) -> fmt::Result {
-        let candidate = &draft.proposal().candidate;
+    fn write_proposal(&self, formatter: &mut fmt::Formatter<'_>, draft: &RuleDraft) -> fmt::Result {
         let stats = draft.stats();
         writeln!(
             formatter,
@@ -135,11 +130,11 @@ impl<'a> ReviewScreen<'a> {
             style(messages::LABEL_PROPOSAL).bold(),
             self.session.queue_len(),
             messages::LABEL_OPEN,
-            style(candidate.kind.label().to_uppercase()).bold(),
-            candidate.proposer,
+            style(draft.kind().label().to_uppercase()).bold(),
+            draft.proposer(),
             StatsLine(stats),
         )?;
-        formatter.write_labeled(messages::LABEL_PATTERN, &candidate.display)?;
+        formatter.write_labeled(messages::LABEL_PATTERN, draft.display())?;
         if draft.is_edited() {
             write!(formatter, " {}", style(messages::LABEL_EDITED).yellow())?;
         }

@@ -6,7 +6,7 @@ use crate::file_dialog::FileChoice;
 use crate::file_screen::FileScreen;
 use crate::language::{Layer, texts};
 use crate::notices::{Offer, Remedy, StatusLine, Toast};
-use crate::pages::{ApplyPage, ManualRuleDialog, TestPage};
+use crate::pages::{ApplyPage, TestPage};
 use crate::proposal_view::{ProposalEditor, ProposalSummary};
 use crate::rule_editor::{ColumnPreparation, EditorOutcome};
 use crate::todo_list::TodoList;
@@ -15,7 +15,9 @@ use crate::widgets::{LayerRail, StepBar, StepMove, VALUE_SEPARATOR, file_name, p
 use eframe::egui::{
     Align, Button, CentralPanel, Context, Key, Layout, Modifiers, Panel, RichText, TextWrapMode, Ui,
 };
-use splitter_core::{Fix, OnMultiple, ProposalId, ReviewSession, StepId, StepKind, ValueRange};
+use splitter_core::{
+    Fix, OnMultiple, ProposalId, ReviewSession, RuleDraft, StepId, StepKind, ValueRange,
+};
 use std::path::{Path, PathBuf};
 
 pub enum Command {
@@ -26,11 +28,10 @@ pub enum Command {
     Skip,
     Undo,
     NameResidual(String),
-    AddManual {
-        kind: StepKind,
-        column: String,
-        pattern: String,
-    },
+    StartOwnRule,
+    EditStep(StepId),
+    CloseRule,
+    SetKind(StepKind),
     EditPattern(String),
     SetUnless(String),
     SetRange(Option<ValueRange>),
@@ -54,11 +55,10 @@ impl Command {
             Self::Skip => session.skip(),
             Self::Undo => session.undo(),
             Self::NameResidual(column) => session.name_residual(&column),
-            Self::AddManual {
-                kind,
-                column,
-                pattern,
-            } => session.add_manual(kind, &column, &pattern).map(drop),
+            Self::StartOwnRule => session.start_manual_rule(StepKind::ExtractValue),
+            Self::EditStep(id) => session.edit_step(&id),
+            Self::CloseRule => session.close_rule(),
+            Self::SetKind(kind) => session.set_kind(kind),
             Self::EditPattern(pattern) => session.edit_pattern(&pattern),
             Self::SetUnless(unless) => session.set_unless(Some(&unless)),
             Self::SetRange(range) => session.set_range(range),
@@ -76,9 +76,7 @@ impl Command {
     fn moment(&self, session: &ReviewSession) -> Option<Moment> {
         match self {
             Self::Accept(column) => {
-                let suggested = session
-                    .current()
-                    .and_then(|draft| draft.proposal().candidate.suggested_name.as_deref());
+                let suggested = session.current().and_then(RuleDraft::suggested_name);
                 Some(Moment::Accepted {
                     renamed: suggested != Some(column.as_str()),
                 })
@@ -90,16 +88,14 @@ impl Command {
     }
 
     fn announcement(&self, session: &ReviewSession) -> Option<String> {
-        let current = session
-            .current()
-            .map(|draft| draft.proposal().candidate.display.as_str())
-            .unwrap_or_default();
+        let draft = session.current();
+        let current = draft.map(RuleDraft::display).unwrap_or_default();
+        let changes_step = draft.and_then(RuleDraft::edited_step).is_some();
         match self {
-            Self::Accept(column) => Some(format!("{} '{column}'", texts().added_column)),
-            Self::AddManual { kind, column, .. } if kind.produces_column() => {
-                Some(format!("{} '{column}'", texts().added_column))
+            Self::Accept(column) if changes_step => {
+                Some(format!("{} '{column}'", texts().changed_step))
             }
-            Self::AddManual { .. } => Some(texts().added_noise_rule.to_string()),
+            Self::Accept(column) => Some(format!("{} '{column}'", texts().added_column)),
             Self::Ignore => Some(format!("'{current}' {}", texts().ignored_as_noise)),
             Self::SoftDecline => Some(format!("'{current}' {}", texts().declined_for_now)),
             Self::HardDecline => Some(format!("'{current}' {}", texts().declined_for_good)),
@@ -177,7 +173,6 @@ pub struct ReviewScreen {
     column: ColumnBrowser,
     todo: TodoList,
     decision_bar: DecisionBar,
-    manual_rule: Option<ManualRuleDialog>,
     preparing: Option<ColumnPreparation>,
     apply: ApplyPage,
     test: TestPage,
@@ -210,7 +205,6 @@ impl ReviewScreen {
             recipe_path,
             tab: Tab::Review,
             decision_bar,
-            manual_rule: None,
             preparing: None,
             toast: None,
             status: StatusLine::default(),
@@ -319,7 +313,7 @@ impl ReviewScreen {
     }
 
     fn has_dialog_open(&self) -> bool {
-        self.manual_rule.is_some() || self.preparing.is_some() || self.decision_bar.is_confirming()
+        self.preparing.is_some() || self.decision_bar.is_confirming()
     }
 
     /// The rule editor for the column; a rule added reads the file again and restarts the
@@ -397,7 +391,6 @@ impl ReviewScreen {
     }
 
     fn run(&mut self, command: Command) {
-        let adds_manual_rule = matches!(command, Command::AddManual { .. });
         let undoable = !matches!(command, Command::Undo);
         let announcement = command.announcement(&self.session);
         let moment = command.moment(&self.session);
@@ -407,9 +400,6 @@ impl ReviewScreen {
                 self.status.clear();
                 if let Some(moment) = moment {
                     self.observe(&moment);
-                }
-                if adds_manual_rule {
-                    self.manual_rule = None;
                 }
                 self.toast = announcement.map(|text| Toast::new(text, undoable));
             }
@@ -516,8 +506,7 @@ impl ReviewScreen {
                         .on_hover_text(texts().manual_rule_hint)
                         .clicked()
                 {
-                    self.manual_rule
-                        .get_or_insert_with(ManualRuleDialog::default);
+                    command = Some(Command::StartOwnRule);
                 }
                 let undo = Button::new(texts().undo).shortcut_text(Self::UNDO_KEY.name());
                 if ui
@@ -581,7 +570,7 @@ impl ReviewScreen {
         let rule_column = self
             .session
             .current()
-            .is_some()
+            .is_some_and(|draft| !draft.is_blank() && draft.kind().produces_column())
             .then(|| self.decision_bar.column_name().unwrap_or(texts().proposed));
         if self.column.show(ui, rule_column) {
             self.observe(&Moment::PreviewFiltered);
@@ -589,12 +578,7 @@ impl ReviewScreen {
     }
 
     fn dialogs(&mut self, context: &Context) -> Option<Command> {
-        let command = self
-            .manual_rule
-            .as_mut()
-            .and_then(|dialog| dialog.show(context, &self.session));
-        self.manual_rule.take_if(|dialog| !dialog.is_open());
-        command.or(self.decision_bar.confirmation(context))
+        self.decision_bar.confirmation(context)
     }
 
     fn toast(&mut self, context: &Context) -> Option<Command> {

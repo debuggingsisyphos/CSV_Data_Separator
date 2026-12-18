@@ -1,11 +1,9 @@
+use crate::decision_log::Decision;
 use crate::error::{Result, SplitterError};
-use crate::identity::{ProposalId, now_timestamp};
+use crate::identity::{ProposalId, StepId};
 use crate::proposal::{Correction, PatternStats, Proposal, RowSpans, ValueCount};
-use crate::recipe::DeclinedProposal;
 use crate::rule::RuleDefinition;
-use crate::step::{
-    OnMultiple, Origin, ProposalKind, Provenance, Step, StepKind, ValueExtraction, ValueRange,
-};
+use crate::step::{OnMultiple, Origin, Provenance, Step, StepKind, ValueExtraction, ValueRange};
 use crate::working_sample::WorkingSample;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,30 +20,113 @@ pub struct CorrectionEntry {
     pub kept: bool,
 }
 
+/// Where an open rule comes from: a proposal, the person's own idea, or a step of the recipe.
 #[derive(Debug, Clone)]
-pub struct ProposalDraft {
-    proposal: Proposal,
-    rank: usize,
+pub enum DraftOrigin {
+    Proposal(Box<QueuedProposal>),
+    Manual,
+    AcceptedStep(StepId),
+}
+
+/// The rule open in the review: whatever it starts from, it is refined with the same edits
+/// and accepted as a value, yes/no or noise step.
+#[derive(Debug, Clone)]
+pub struct RuleDraft {
+    origin: DraftOrigin,
+    start: Step,
     step: Step,
+    set_aside: Vec<Step>,
     stats: PatternStats,
     spans: RowSpans,
 }
 
-impl ProposalDraft {
-    pub fn proposal(&self) -> &Proposal {
-        &self.proposal
+impl RuleDraft {
+    fn new(origin: DraftOrigin, start: Step) -> Self {
+        Self {
+            origin,
+            step: start.clone(),
+            start,
+            set_aside: Vec::new(),
+            stats: PatternStats::default(),
+            spans: RowSpans::new(),
+        }
     }
 
-    pub fn kind(&self) -> ProposalKind {
-        self.proposal.candidate.kind
+    pub(crate) fn manual(kind: StepKind, source: &str, missing_value: &str) -> Self {
+        let blank = Step::with_rule(kind, "", source, RuleDefinition::default())
+            .with_missing_value(missing_value);
+        Self::new(DraftOrigin::Manual, blank)
+    }
+
+    pub(crate) fn of_step(id: StepId, step: Step) -> Self {
+        Self::new(DraftOrigin::AcceptedStep(id), step)
+    }
+
+    pub fn origin(&self) -> &DraftOrigin {
+        &self.origin
+    }
+
+    pub fn proposal(&self) -> Option<&Proposal> {
+        self.queued().map(QueuedProposal::proposal)
+    }
+
+    pub(crate) fn queued(&self) -> Option<&QueuedProposal> {
+        match &self.origin {
+            DraftOrigin::Proposal(queued) => Some(queued.as_ref()),
+            DraftOrigin::Manual | DraftOrigin::AcceptedStep(_) => None,
+        }
+    }
+
+    /// The recipe step this draft changes, if it changes one.
+    pub fn edited_step(&self) -> Option<&StepId> {
+        match &self.origin {
+            DraftOrigin::AcceptedStep(id) => Some(id),
+            DraftOrigin::Proposal(_) | DraftOrigin::Manual => None,
+        }
+    }
+
+    pub fn kind(&self) -> StepKind {
+        self.step.kind()
+    }
+
+    /// How the rule is shown: the proposal's own words, else the rule's pattern.
+    pub fn display(&self) -> String {
+        match self.proposal() {
+            Some(proposal) => proposal.candidate.display.clone(),
+            None => self.step.rule().describe(),
+        }
+    }
+
+    /// Who first proposed the rule.
+    pub fn proposer(&self) -> &str {
+        match (&self.origin, &self.start.provenance().origin) {
+            (DraftOrigin::Proposal(queued), _) => queued.proposal().candidate.proposer,
+            (DraftOrigin::AcceptedStep(_), Some(origin)) => &origin.proposer,
+            (DraftOrigin::AcceptedStep(_) | DraftOrigin::Manual, _) => Origin::MANUAL_PROPOSER,
+        }
+    }
+
+    /// The column name to offer: the proposal's suggestion or the name the step has.
+    pub fn suggested_name(&self) -> Option<&str> {
+        match &self.origin {
+            DraftOrigin::Proposal(queued) => queued.proposal().candidate.suggested_name.as_deref(),
+            DraftOrigin::AcceptedStep(_) => self.start.output_column(),
+            DraftOrigin::Manual => None,
+        }
     }
 
     pub fn extracts_values(&self) -> bool {
-        self.step.kind() == StepKind::ExtractValue
+        self.kind() == StepKind::ExtractValue
     }
 
-    pub fn rank(&self) -> usize {
-        self.rank
+    /// Whether the rule started from a list of values the person can choose from.
+    pub fn has_vocabulary(&self) -> bool {
+        self.start.rule().values.is_some()
+    }
+
+    /// Whether the rule has neither a pattern nor values yet, as a new own rule.
+    pub fn is_blank(&self) -> bool {
+        self.step.rule().is_blank()
     }
 
     pub fn step(&self) -> &Step {
@@ -61,17 +142,64 @@ impl ProposalDraft {
     }
 
     pub fn is_edited(&self) -> bool {
-        self.step.rule() != &self.proposal.candidate.rule
+        self.step != self.start
+    }
+
+    /// The decision accepting this draft is, for the log.
+    pub(crate) fn acceptance(&self) -> Decision {
+        match (&self.origin, self.kind()) {
+            (DraftOrigin::Proposal(_), StepKind::Ignore) => Decision::Ignore,
+            (DraftOrigin::Proposal(_), _) => Decision::Accept,
+            (DraftOrigin::Manual, _) => Decision::Manual,
+            (DraftOrigin::AcceptedStep(_), _) => Decision::EditStep,
+        }
     }
 
     pub(crate) fn edited_pattern(&self) -> Option<String> {
-        self.is_edited().then(|| self.step.rule().describe())
+        let changed = match self.origin {
+            DraftOrigin::Manual => true,
+            DraftOrigin::Proposal(_) | DraftOrigin::AcceptedStep(_) => {
+                self.step.rule() != self.start.rule()
+            }
+        };
+        changed.then(|| self.step.rule().describe())
+    }
+
+    /// Makes the draft a step of another type; the settings only the old type has are set
+    /// aside and come back when the draft returns to that type.
+    pub(crate) fn set_kind(
+        &mut self,
+        sample: &WorkingSample,
+        kind: StepKind,
+        missing_value: &str,
+    ) -> Result<()> {
+        if kind == self.kind() {
+            return Ok(());
+        }
+        let mut changed = match self.set_aside.iter().position(|step| step.kind() == kind) {
+            Some(position) => self.set_aside.remove(position),
+            None => {
+                let name = self.step.output_column().unwrap_or_default();
+                Step::with_rule(kind, name, self.step.source(), RuleDefinition::default())
+                    .with_missing_value(missing_value)
+            }
+        };
+        *changed.rule_mut() = self.step.rule().clone();
+        *changed.provenance_mut() = self.step.provenance().clone();
+        let (stats, spans) = Self::measure(sample, &changed)?;
+        let previous = std::mem::replace(&mut self.step, changed);
+        self.set_aside.push(previous);
+        self.stats = stats;
+        self.spans = spans;
+        Ok(())
     }
 
     pub(crate) fn edit_pattern(&mut self, sample: &WorkingSample, pattern: &str) -> Result<()> {
+        let pattern = Some(pattern.trim()).filter(|pattern| !pattern.is_empty());
         self.revise(sample, |step| {
             let unless = step.rule().unless.clone();
-            *step.rule_mut() = RuleDefinition::pattern(pattern).with_unless(unless);
+            let rule = pattern.map_or_else(RuleDefinition::default, RuleDefinition::pattern);
+            *step.rule_mut() = rule.with_unless(unless);
             Ok(())
         })
     }
@@ -119,6 +247,9 @@ impl ProposalDraft {
 
     /// The values the step finds when no range holds any back.
     fn unbounded_values(&self, sample: &WorkingSample) -> Result<Vec<ValueCount>> {
+        if self.is_blank() {
+            return Ok(Vec::new());
+        }
         let mut unbounded = self.step.clone();
         if let Some(extraction) = unbounded.value_extraction_mut() {
             extraction.range = None;
@@ -213,6 +344,16 @@ impl ProposalDraft {
         })
     }
 
+    /// Goes back to the rule as it was opened.
+    pub(crate) fn discard_edits(&mut self, sample: &WorkingSample) -> Result<()> {
+        let (stats, spans) = Self::measure(sample, &self.start)?;
+        self.step = self.start.clone();
+        self.set_aside.clear();
+        self.stats = stats;
+        self.spans = spans;
+        Ok(())
+    }
+
     /// The step as the recipe keeps it: the corrections the person saw become aliases.
     pub(crate) fn finished_step(
         &self,
@@ -220,6 +361,9 @@ impl ProposalDraft {
         name: &str,
         user: &str,
     ) -> Result<Step> {
+        if self.is_blank() {
+            return Err(SplitterError::decision("the rule needs a pattern"));
+        }
         let mut step = self.step.clone();
         for entry in self
             .corrections(sample)?
@@ -233,38 +377,47 @@ impl ProposalDraft {
         }
         step.rename(name);
         *step.provenance_mut() = Provenance {
-            origin: Some(Origin::now(
-                self.proposal.candidate.proposer,
-                Some(self.proposal.id.clone()),
-                user,
-            )),
+            origin: Some(self.finished_origin(user)),
             stats: Some(self.stats.creation_stats()),
         };
         Ok(step)
     }
 
-    pub(crate) fn declined_by(&self, user: &str) -> DeclinedProposal {
-        DeclinedProposal {
-            kind: self.kind(),
-            rule: self.proposal.candidate.rule.clone(),
-            by: user.to_string(),
-            at: now_timestamp(),
+    fn finished_origin(&self, user: &str) -> Origin {
+        match &self.origin {
+            DraftOrigin::Proposal(queued) => {
+                let proposal = queued.proposal();
+                Origin::now(proposal.candidate.proposer, Some(proposal.id.clone()), user)
+            }
+            DraftOrigin::AcceptedStep(_) => self
+                .start
+                .provenance()
+                .origin
+                .clone()
+                .unwrap_or_else(|| Origin::now(Origin::MANUAL_PROPOSER, None, user)),
+            DraftOrigin::Manual => Origin::now(Origin::MANUAL_PROPOSER, None, user),
         }
     }
 
     fn offered_values(&self) -> Result<&[String]> {
-        self.proposal
-            .candidate
-            .rule
+        self.start
+            .rule()
             .values
             .as_deref()
-            .ok_or_else(|| SplitterError::decision("only category proposals have a vocabulary"))
+            .ok_or_else(|| SplitterError::decision("only category rules have a vocabulary"))
     }
 
     /// The draft with its statistics measured on the sample as the recipe stands now.
     pub(crate) fn measured(mut self, sample: &WorkingSample) -> Result<Self> {
         self.revise(sample, |_| Ok(()))?;
         Ok(self)
+    }
+
+    fn measure(sample: &WorkingSample, step: &Step) -> Result<(PatternStats, RowSpans)> {
+        if step.rule().is_blank() {
+            return Ok((PatternStats::default(), RowSpans::new()));
+        }
+        sample.measure(step)
     }
 
     fn revise(
@@ -274,7 +427,7 @@ impl ProposalDraft {
     ) -> Result<()> {
         let mut step = self.step.clone();
         edit(&mut step)?;
-        let (stats, spans) = sample.measure(&step)?;
+        let (stats, spans) = Self::measure(sample, &step)?;
         self.step = step;
         self.stats = stats;
         self.spans = spans;
@@ -289,31 +442,35 @@ impl ProposalDraft {
         self.revise(sample, |step| {
             let extraction = step
                 .value_extraction_mut()
-                .ok_or_else(|| SplitterError::decision("only value proposals have this setting"))?;
+                .ok_or_else(|| SplitterError::decision("only value rules have this setting"))?;
             edit(extraction);
             Ok(())
         })
     }
 }
 
+/// A proposal waiting in the review, with its place in the ranking.
 #[derive(Debug, Clone)]
-pub(crate) struct QueuedProposal {
+pub struct QueuedProposal {
     rank: usize,
     proposal: Proposal,
 }
 
 impl QueuedProposal {
-    pub(crate) fn draft(&self, source: &str, missing_value: &str) -> ProposalDraft {
-        ProposalDraft {
-            step: self
-                .proposal
-                .candidate
-                .provisional_step(source, missing_value),
-            stats: self.proposal.stats.clone(),
-            spans: self.proposal.spans.clone(),
-            rank: self.rank,
-            proposal: self.proposal.clone(),
-        }
+    pub fn proposal(&self) -> &Proposal {
+        &self.proposal
+    }
+
+    pub fn rank(&self) -> usize {
+        self.rank
+    }
+
+    pub(crate) fn draft(&self, source: &str, missing_value: &str) -> RuleDraft {
+        let step = self
+            .proposal
+            .candidate
+            .provisional_step(source, missing_value);
+        RuleDraft::new(DraftOrigin::Proposal(Box::new(self.clone())), step)
     }
 }
 

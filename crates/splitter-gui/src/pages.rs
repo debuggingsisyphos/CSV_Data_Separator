@@ -2,24 +2,18 @@ use crate::file_checks::FileChecks;
 use crate::file_dialog::FileChoice;
 use crate::graphics::{ShareBar, ShareRing};
 use crate::language::texts;
-use crate::notices::{InlineError, Offer, Remedy, StatusLine};
+use crate::notices::{Offer, Remedy, StatusLine};
 use crate::opened_csv::OpenedCsv;
-use crate::proposal_view::PatternCheck;
-use crate::review::Command;
 use crate::widgets::{VALUE_SEPARATOR, path_label, primary_button};
-use eframe::egui::{
-    Button, ComboBox, Context, DragValue, Grid, RichText, ScrollArea, TextEdit, TextStyle, Ui,
-    Window,
-};
+use eframe::egui::{DragValue, Grid, RichText, ScrollArea, Ui};
 use splitter_core::{
-    ApplyOptions, ApplyReport, EvaluationReport, FieldStatus, Fix, PlanReport, Recipe,
-    ReviewSession, StatusTally, StepKind, StepReport, Workspace,
+    ApplyOptions, ApplyReport, EvaluationReport, FieldStatus, Fix, PlanReport, Recipe, StatusTally,
+    StepReport, Workspace,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-const DIALOG_WIDTH: f32 = 640.0;
 const PAGE_WIDTH: f32 = 960.0;
 
 fn share_cell(ui: &mut Ui, share: f64) {
@@ -27,85 +21,6 @@ fn share_cell(ui: &mut Ui, share: f64) {
         ui.add(ShareBar::new(share));
         ui.label(texts().percent(share));
     });
-}
-
-pub struct ManualRuleDialog {
-    open: bool,
-    kind: StepKind,
-    column: String,
-    pattern: String,
-    check: PatternCheck,
-}
-
-impl Default for ManualRuleDialog {
-    fn default() -> Self {
-        Self {
-            open: true,
-            kind: StepKind::ExtractValue,
-            column: String::new(),
-            pattern: String::new(),
-            check: PatternCheck::default(),
-        }
-    }
-}
-
-impl ManualRuleDialog {
-    pub fn is_open(&self) -> bool {
-        self.open
-    }
-
-    pub fn show(&mut self, context: &Context, session: &ReviewSession) -> Option<Command> {
-        let mut open = self.open;
-        let command = Window::new(texts().manual_rule_title)
-            .open(&mut open)
-            .default_width(DIALOG_WIDTH)
-            .show(context, |ui| self.contents(ui, session))
-            .and_then(|response| response.inner.flatten());
-        self.open = open;
-        command
-    }
-
-    fn contents(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {
-        let problem = (self.kind.produces_column() && !self.column.trim().is_empty())
-            .then(|| session.check_column_name(&self.column).err())
-            .flatten();
-        Grid::new("manual_rule").num_columns(2).show(ui, |ui| {
-            ui.label(texts().step_kind);
-            ComboBox::from_id_salt("manual_kind")
-                .selected_text(texts().step_kind(self.kind))
-                .show_ui(ui, |ui| {
-                    for kind in StepKind::ALL {
-                        ui.selectable_value(&mut self.kind, kind, texts().step_kind(kind));
-                    }
-                });
-            ui.end_row();
-            if self.kind.produces_column() {
-                ui.label(texts().column_name);
-                ui.vertical(|ui| {
-                    ui.text_edit_singleline(&mut self.column);
-                    InlineError(problem.as_ref()).show(ui);
-                });
-                ui.end_row();
-            }
-            ui.label(texts().regex);
-            ui.add(
-                TextEdit::singleline(&mut self.pattern)
-                    .font(TextStyle::Monospace)
-                    .desired_width(f32::INFINITY),
-            );
-            ui.end_row();
-        });
-        self.check.show(ui, session, self.kind, &self.pattern);
-        let named = !self.kind.produces_column() || session.check_column_name(&self.column).is_ok();
-        let addable = named && self.check.is_valid();
-        ui.add_enabled(addable, Button::new(texts().add_rule))
-            .clicked()
-            .then(|| Command::AddManual {
-                kind: self.kind,
-                column: self.column.clone(),
-                pattern: self.pattern.clone(),
-            })
-    }
 }
 
 struct AppliedFile {

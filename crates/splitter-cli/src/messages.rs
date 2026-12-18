@@ -82,6 +82,7 @@ pub const ACTION_HARD_DECLINE: &str = "hard decline";
 pub const ACTION_SOFT_DECLINE: &str = "soft decline";
 pub const ACTION_SKIP: &str = "skip";
 pub const ACTION_EDIT_PATTERN: &str = "edit regex";
+pub const ACTION_KIND: &str = "type";
 pub const ACTION_MANUAL: &str = "manual";
 pub const ACTION_NEXT_ALTERNATIVE: &str = "next alternative";
 pub const ACTION_UNLESS: &str = "unless-pattern";

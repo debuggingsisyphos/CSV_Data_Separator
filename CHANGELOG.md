@@ -12,6 +12,14 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
   steps 1 and 2, with row numbers. Its filters (**Ohne Treffer**, **Mit Handlungsbedarf**,
   **Korrigierte Tippfehler**) count all rows, and **Werte der Regel** lists what the open suggestion
   writes, with its rows a click away. Suggestions are still found and measured on the sample.
+- **One rule editor.** Every rule has a type, **Wert**, **ja/nein** or **Rauschen**, that can be changed
+  before accepting: a suggested value can become a yes/no column or be removed as noise, and back
+  without losing its range or other settings. The accept button names the type.
+- **Eigene Regel** opens an empty rule in the review instead of a dialog: the same refinements, the whole
+  column and the value list as for a suggestion, and **Schließen** (Esc) to leave it.
+- **Bearbeiten** on a done step opens it again; the changed step keeps its place in the recipe, and Undo
+  brings the old one back. The decision log calls this `edit_step`.
+- In `splitter review`, `t` changes the type of the open suggestion.
 
 ## 0.6.0
 

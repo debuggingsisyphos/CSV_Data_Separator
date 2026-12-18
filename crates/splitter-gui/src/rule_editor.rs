@@ -1,9 +1,8 @@
 use crate::language::{ReadingTexts, columns_listed, is_unseen, texts, visible};
 use crate::opened_csv::OpenedCsv;
-use crate::widgets::{VALUE_SEPARATOR, primary_button};
+use crate::widgets::{VALUE_SEPARATOR, focus_once_opened, primary_button};
 use eframe::egui::{
-    Align2, CollapsingHeader, Context, Grid, Response, RichText, ScrollArea, TextEdit, Ui, Vec2,
-    Window,
+    Align2, CollapsingHeader, Context, Grid, RichText, ScrollArea, TextEdit, Ui, Vec2, Window,
 };
 use splitter_core::{
     CharacterCount, CharacterInventory, ColumnScope, NormalizeOp, Preparation, PreparationRule,
@@ -585,20 +584,5 @@ impl CharacterList {
         let chosen = ui.button(says.replace_character).clicked();
         ui.end_row();
         chosen.then_some(character)
-    }
-}
-
-/// Focuses the field once the click that opened its window is over; that click would otherwise
-/// take the focus away again.
-fn focus_once_opened(ui: &Ui, pending: &mut bool, field: &Response) {
-    if !*pending {
-        return;
-    }
-    let opening_click_is_over = !ui.input(|input| input.pointer.any_click());
-    if opening_click_is_over {
-        field.request_focus();
-        *pending = false;
-    } else {
-        ui.ctx().request_repaint();
     }
 }

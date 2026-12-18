@@ -238,6 +238,23 @@ impl Recipe {
         Ok(step)
     }
 
+    /// Puts a changed step in the place of the step it changes, keeping its id and position.
+    pub fn replace_step(&mut self, id: &StepId, step: Step) -> Result<Step> {
+        let stored = self
+            .steps
+            .get_mut(id)
+            .ok_or_else(|| SplitterError::decision(format!("the recipe has no step '{id}'")))?;
+        Ok(std::mem::replace(stored, step))
+    }
+
+    /// The recipe as it would be without one of its steps.
+    pub fn without_step(&self, id: &StepId) -> Self {
+        let mut without = self.clone();
+        without.steps.remove(id);
+        without.order.retain(|ordered| ordered != id);
+        without
+    }
+
     pub fn output_columns(&self) -> Vec<&str> {
         self.ordered_steps()
             .filter_map(|(_, step)| step.output_column())

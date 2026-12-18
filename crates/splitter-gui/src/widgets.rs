@@ -469,3 +469,18 @@ impl<A> StepBar<A> {
             .map(|step| step.action)
     }
 }
+
+/// Focuses the field once the click that opened its window is over; that click would otherwise
+/// take the focus away again.
+pub fn focus_once_opened(ui: &Ui, pending: &mut bool, field: &Response) {
+    if !*pending {
+        return;
+    }
+    let opening_click_is_over = !ui.input(|input| input.pointer.any_click());
+    if opening_click_is_over {
+        field.request_focus();
+        *pending = false;
+    } else {
+        ui.ctx().request_repaint();
+    }
+}

@@ -1,13 +1,13 @@
 use crate::csv_source::{ColumnSample, CsvSource};
 use crate::decision_log::{Decision, DecisionDetails, DecisionLog};
-use crate::draft::{CorrectionEntry, ProposalDraft, ProposalQueue, VocabularyEntry};
+use crate::draft::{CorrectionEntry, ProposalQueue, QueuedProposal, RuleDraft, VocabularyEntry};
 use crate::error::{Result, SplitterError};
 use crate::identity::{ContentHash, ProposalId, StepId};
 use crate::project::{ProjectConfig, ProposalSettings};
 use crate::proposal::{AnalyzedSample, PatternStats, Proposal, ProposalEngine};
 use crate::recipe::Recipe;
 use crate::rule::RuleDefinition;
-use crate::step::{OnMultiple, Origin, Provenance, Step, StepKind, ValueRange};
+use crate::step::{OnMultiple, Step, StepKind, ValueRange};
 use crate::suggestion::{PreparedProposals, PreparedStep};
 use crate::text::Tokenizer;
 use crate::whole_column::WholeColumn;
@@ -61,10 +61,10 @@ impl SessionState {
         self.recipe.is_declined(id) || self.declined.iter().any(|declined| declined.id == *id)
     }
 
-    fn remember_decline(&mut self, draft: &ProposalDraft, for_good: bool) {
+    fn remember_decline(&mut self, proposal: &Proposal, for_good: bool) {
         self.declined.push(SessionDecline {
-            id: draft.proposal().id.clone(),
-            display: draft.proposal().candidate.display.clone(),
+            id: proposal.id.clone(),
+            display: proposal.candidate.display.clone(),
             for_good,
         });
     }
@@ -81,7 +81,7 @@ struct Checkpoint {
     history: Vec<SessionState>,
     applied: AppliedRecipe,
     queue: ProposalQueue,
-    draft: Option<ProposalDraft>,
+    draft: Option<RuleDraft>,
     decisions: usize,
 }
 
@@ -114,7 +114,7 @@ pub struct ReviewSession {
     state: SessionState,
     history: Vec<SessionState>,
     queue: ProposalQueue,
-    draft: Option<ProposalDraft>,
+    draft: Option<RuleDraft>,
     log: DecisionLog,
     decisions: usize,
     prepared: Vec<(ProposalId, PreparedStep)>,
@@ -204,11 +204,12 @@ impl ReviewSession {
     /// that Ignore is the decision offered first.
     pub fn suggests_ignoring(&self) -> bool {
         self.current()
-            .and_then(|draft| self.prepared_step(&draft.proposal().id))
+            .and_then(RuleDraft::proposal)
+            .and_then(|proposal| self.prepared_step(&proposal.id))
             .is_some_and(PreparedStep::ignores)
     }
 
-    pub fn current(&self) -> Option<&ProposalDraft> {
+    pub fn current(&self) -> Option<&RuleDraft> {
         self.draft.as_ref()
     }
 
@@ -218,6 +219,35 @@ impl ReviewSession {
 
     pub fn declined(&self) -> &[SessionDecline] {
         &self.state.declined
+    }
+
+    /// Opens a new rule of the person's own, with no pattern yet.
+    pub fn start_manual_rule(&mut self, kind: StepKind) -> Result<()> {
+        let source = &self.state.recipe.input.column;
+        let draft = RuleDraft::manual(kind, source, &self.settings.missing_value);
+        self.open_draft(draft)
+    }
+
+    /// Opens an accepted step to change it; the sample shows the recipe without it meanwhile.
+    pub fn edit_step(&mut self, id: &StepId) -> Result<()> {
+        let step = self
+            .state
+            .recipe
+            .steps
+            .get(id)
+            .ok_or_else(|| SplitterError::decision(format!("the recipe has no step '{id}'")))?
+            .clone();
+        self.open_draft(RuleDraft::of_step(id.clone(), step))
+    }
+
+    /// Closes an own or changed rule without accepting it and returns to the proposals.
+    pub fn close_rule(&mut self) -> Result<()> {
+        self.show_front()
+    }
+
+    pub fn set_kind(&mut self, kind: StepKind) -> Result<()> {
+        let missing_value = self.settings.missing_value.clone();
+        self.edit_draft(|draft, sample| draft.set_kind(sample, kind, &missing_value))
     }
 
     pub fn focus(&mut self, id: &ProposalId) -> Result<()> {
@@ -242,7 +272,8 @@ impl ReviewSession {
     pub fn alternatives(&self) -> &[Proposal] {
         self.draft
             .as_ref()
-            .map_or(&[], |draft| draft.proposal().alternatives.as_slice())
+            .and_then(RuleDraft::proposal)
+            .map_or(&[], |proposal| proposal.alternatives.as_slice())
     }
 
     pub fn next_alternative(&mut self) -> Result<()> {
@@ -253,9 +284,7 @@ impl ReviewSession {
     }
 
     pub fn discard_edits(&mut self) -> Result<()> {
-        self.require_draft()?;
-        self.draft = self.fresh_draft();
-        Ok(())
+        self.edit_draft(|draft, sample| draft.discard_edits(sample))
     }
 
     pub fn evaluate_pattern(&self, kind: StepKind, pattern: &str) -> Result<PatternStats> {
@@ -304,64 +333,76 @@ impl ReviewSession {
         self.edit_draft(|draft, sample| draft.keep_values(sample, keep))
     }
 
+    /// Writes the open rule into the recipe as the step of its type; a changed step keeps its
+    /// place.
     pub fn accept(&mut self, name: &str) -> Result<StepId> {
         let draft = self.require_draft()?.clone();
-        let name = self.check_column_name(name)?;
-        let step = draft.finished_step(&self.sample, &name, self.log.user())?;
-        let edited_pattern = draft.edited_pattern();
-        self.record_step(
-            Decision::Accept,
-            Some(&draft),
-            step,
-            edited_pattern,
-            Some(name),
-        )
+        let column_name = draft
+            .kind()
+            .produces_column()
+            .then(|| self.check_column_name(name))
+            .transpose()?;
+        let finished_name = column_name.as_deref().unwrap_or_default();
+        let step = draft.finished_step(&self.sample, finished_name, self.log.user())?;
+        let details = DecisionDetails {
+            edited_pattern: draft.edited_pattern(),
+            step_id: None,
+            column_name,
+        };
+        self.decide(|session| {
+            session.remember();
+            let recipe = &mut session.state.recipe;
+            let step_id = match draft.edited_step() {
+                Some(id) => {
+                    recipe.replace_step(id, step)?;
+                    id.clone()
+                }
+                None => recipe.add_step(step),
+            };
+            let details = DecisionDetails {
+                step_id: Some(step_id.clone()),
+                ..details
+            };
+            session.conclude(draft.acceptance(), draft.queued(), details)?;
+            Ok(step_id)
+        })
     }
 
+    /// Accepts the open rule as noise: its text is removed and no column is written.
     pub fn ignore(&mut self) -> Result<StepId> {
-        let draft = self.require_draft()?.clone();
-        let step = draft
-            .finished_step(&self.sample, "", self.log.user())?
-            .into_noise_removal();
-        let edited_pattern = draft.edited_pattern();
-        self.record_step(Decision::Ignore, Some(&draft), step, edited_pattern, None)
+        self.decide(|session| {
+            session.set_kind(StepKind::Ignore)?;
+            session.accept("")
+        })
     }
 
     pub fn hard_decline(&mut self) -> Result<()> {
         let user = self.log.user().to_string();
-        self.decide_on_draft(Decision::HardDecline, |state, draft| {
+        self.decide_on_proposal(Decision::HardDecline, |state, proposal| {
             state
                 .recipe
-                .decline(draft.proposal().id.clone(), draft.declined_by(&user));
-            state.remember_decline(draft, true);
+                .decline(proposal.id.clone(), proposal.declined_by(&user));
+            state.remember_decline(proposal, true);
         })
     }
 
     pub fn soft_decline(&mut self) -> Result<()> {
-        self.decide_on_draft(Decision::SoftDecline, |state, draft| {
-            state.remember_decline(draft, false);
+        self.decide_on_proposal(Decision::SoftDecline, |state, proposal| {
+            state.remember_decline(proposal, false);
         })
     }
 
     pub fn skip(&mut self) -> Result<()> {
-        self.decide_on_draft(Decision::Skip, |state, draft| {
-            state.skip(&draft.proposal().id)
-        })
+        self.decide_on_proposal(Decision::Skip, |state, proposal| state.skip(&proposal.id))
     }
 
+    /// Writes a rule of the person's own in one go, as opening, editing and accepting it does.
     pub fn add_manual(&mut self, kind: StepKind, name: &str, pattern: &str) -> Result<StepId> {
-        let column_name = kind
-            .produces_column()
-            .then(|| self.check_column_name(name))
-            .transpose()?;
-        let mut step = self.manual_step(kind, column_name.as_deref().unwrap_or_default(), pattern);
-        let (stats, _) = self.sample.measure(&step)?;
-        *step.provenance_mut() = Provenance {
-            origin: Some(Origin::now(Origin::MANUAL_PROPOSER, None, self.log.user())),
-            stats: Some(stats.creation_stats()),
-        };
-        let edited_pattern = Some(pattern.to_string());
-        self.record_step(Decision::Manual, None, step, edited_pattern, column_name)
+        self.decide(|session| {
+            session.start_manual_rule(kind)?;
+            session.edit_pattern(pattern)?;
+            session.accept(name)
+        })
     }
 
     pub fn name_residual(&mut self, name: &str) -> Result<()> {
@@ -401,7 +442,7 @@ impl ReviewSession {
     }
 
     pub fn preview(&self, rows: usize, selection: PreviewRows) -> Result<Preview> {
-        let proposed = self.draft.as_ref().map(ProposalDraft::step);
+        let proposed = self.measurable_rule();
         self.sample.preview(proposed, rows, selection)
     }
 
@@ -410,7 +451,7 @@ impl ReviewSession {
         self.sample.whole_column(
             Arc::clone(&self.whole_column),
             self.state.recipe.input.clone(),
-            self.draft.as_ref().map(ProposalDraft::step),
+            self.measurable_rule(),
         )
     }
 
@@ -466,7 +507,7 @@ impl ReviewSession {
         if name.is_empty() {
             return Err(SplitterError::decision("a column name must not be empty"));
         }
-        let recipe = &self.state.recipe;
+        let recipe = self.recipe_beside_draft();
         let is_taken = self
             .input
             .headers
@@ -483,13 +524,30 @@ impl ReviewSession {
         Ok(name.to_string())
     }
 
-    fn require_draft(&self) -> Result<&ProposalDraft> {
+    /// The open rule's step, unless it has no pattern yet and so nothing to measure.
+    fn measurable_rule(&self) -> Option<&Step> {
+        self.draft
+            .as_ref()
+            .filter(|draft| !draft.is_blank())
+            .map(RuleDraft::step)
+    }
+
+    /// The recipe the open rule is measured against: without the step it changes, if any.
+    fn recipe_beside_draft(&self) -> std::borrow::Cow<'_, Recipe> {
+        let edited = self.draft.as_ref().and_then(RuleDraft::edited_step);
+        match edited {
+            Some(id) => std::borrow::Cow::Owned(self.state.recipe.without_step(id)),
+            None => std::borrow::Cow::Borrowed(&self.state.recipe),
+        }
+    }
+
+    fn require_draft(&self) -> Result<&RuleDraft> {
         self.draft.as_ref().ok_or_else(Self::no_open_proposal)
     }
 
     fn edit_draft(
         &mut self,
-        edit: impl FnOnce(&mut ProposalDraft, &WorkingSample) -> Result<()>,
+        edit: impl FnOnce(&mut RuleDraft, &WorkingSample) -> Result<()>,
     ) -> Result<()> {
         let draft = self.draft.as_mut().ok_or_else(Self::no_open_proposal)?;
         edit(draft, &self.sample)
@@ -499,37 +557,19 @@ impl ReviewSession {
         SplitterError::decision("there is no open proposal")
     }
 
-    fn record_step(
+    fn decide_on_proposal(
         &mut self,
         decision: Decision,
-        draft: Option<&ProposalDraft>,
-        step: Step,
-        edited_pattern: Option<String>,
-        column_name: Option<String>,
-    ) -> Result<StepId> {
-        self.decide(|session| {
-            session.remember();
-            let step_id = session.state.recipe.add_step(step);
-            let details = DecisionDetails {
-                edited_pattern,
-                step_id: Some(step_id.clone()),
-                column_name,
-            };
-            session.conclude(decision, draft, details)?;
-            Ok(step_id)
-        })
-    }
-
-    fn decide_on_draft(
-        &mut self,
-        decision: Decision,
-        change: impl FnOnce(&mut SessionState, &ProposalDraft),
+        change: impl FnOnce(&mut SessionState, &Proposal),
     ) -> Result<()> {
-        let draft = self.require_draft()?.clone();
+        let queued =
+            self.require_draft()?.queued().cloned().ok_or_else(|| {
+                SplitterError::decision("only a proposal can be declined or skipped")
+            })?;
         self.decide(|session| {
             session.remember();
-            change(&mut session.state, &draft);
-            session.conclude(decision, Some(&draft), DecisionDetails::default())
+            change(&mut session.state, queued.proposal());
+            session.conclude(decision, Some(&queued), DecisionDetails::default())
         })
     }
 
@@ -551,16 +591,17 @@ impl ReviewSession {
     fn conclude(
         &mut self,
         decision: Decision,
-        draft: Option<&ProposalDraft>,
+        proposal: Option<&QueuedProposal>,
         details: DecisionDetails,
     ) -> Result<()> {
         self.refresh()?;
-        self.log.decided(decision, draft, details)?;
+        self.log.decided(decision, proposal, details)?;
         self.decisions += 1;
         Ok(())
     }
 
     fn refresh(&mut self) -> Result<()> {
+        self.draft = None;
         self.sample.apply(&self.state.recipe)?;
         let state = &self.state;
         let ranked = self.sample.propose(|id| state.excludes(id));
@@ -569,22 +610,51 @@ impl ReviewSession {
     }
 
     fn show_front(&mut self) -> Result<()> {
-        self.draft = self
-            .fresh_draft()
-            .map(|draft| draft.measured(&self.sample))
-            .transpose()?;
-        match &self.draft {
-            Some(draft) => self.log.proposal_shown(draft),
+        let source = &self.state.recipe.input.column;
+        let missing_value = &self.settings.missing_value;
+        match self
+            .queue
+            .front()
+            .map(|queued| queued.draft(source, missing_value))
+        {
+            Some(draft) => self.open_draft(draft),
+            None => self.close_draft(),
+        }
+    }
+
+    /// Makes the draft the open rule, measured on the recipe beside it.
+    fn open_draft(&mut self, draft: RuleDraft) -> Result<()> {
+        let was_beside = self
+            .draft
+            .as_ref()
+            .and_then(RuleDraft::edited_step)
+            .cloned();
+        self.draft = Some(draft);
+        let is_beside = self
+            .draft
+            .as_ref()
+            .and_then(RuleDraft::edited_step)
+            .cloned();
+        if was_beside != is_beside {
+            let recipe = self.recipe_beside_draft().into_owned();
+            self.sample.apply(&recipe)?;
+        }
+        let measured = self.draft.take().map(|draft| draft.measured(&self.sample));
+        self.draft = measured.transpose()?;
+        match self.draft.as_ref().and_then(RuleDraft::queued) {
+            Some(queued) => self.log.proposal_shown(queued),
             None => Ok(()),
         }
     }
 
-    fn fresh_draft(&self) -> Option<ProposalDraft> {
-        self.queue.front().map(|queued| {
-            queued.draft(
-                &self.state.recipe.input.column,
-                &self.settings.missing_value,
-            )
-        })
+    fn close_draft(&mut self) -> Result<()> {
+        let was_beside = self
+            .draft
+            .take()
+            .and_then(|draft| draft.edited_step().cloned());
+        if was_beside.is_some() {
+            self.sample.apply(&self.state.recipe)?;
+        }
+        Ok(())
     }
 }
