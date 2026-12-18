@@ -1192,7 +1192,7 @@ Back is in the bar and in the rail on purpose. The bar is the sequence (back, on
 
 ## 20. Plan: reading and preparing the file (layer 1)
 
-Status: phases 1 to 5 built (see "Built in phase 1" to "Built in phase 5" below).
+Status: phases 1 to 5 built, released with 0.6.0 (see "Built in phase 1" to "Built in phase 5" below).
 
 ### The idea
 
@@ -1433,7 +1433,7 @@ Settled in discussion:
 
 ## 21. Plan: the findings of the test pass
 
-Status: rounds A to D built. The findings, with their IDs, are in [TEST_REPORT.md](TEST_REPORT.md); this section records what the team decided to do about them, in four rounds, each one shippable.
+Status: rounds A to D built, released with 0.6.0. The findings, with their IDs, are in [TEST_REPORT.md](TEST_REPORT.md); this section records what the team decided to do about them, in four rounds, each one shippable.
 
 ### Principles confirmed
 
