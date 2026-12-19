@@ -20,6 +20,9 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
 - **Bearbeiten** on a done step opens it again; the changed step keeps its place in the recipe, and Undo
   brings the old one back. The decision log calls this `edit_step`.
 - In `splitter review`, `t` changes the type of the open suggestion.
+- **Light mode.** **Darstellung** on the start card chooses **Hell**, **Dunkel** or **Wie das System**
+  (the default); the window changes at once and `settings.toml` keeps the choice. In the light theme,
+  highlights, links, warnings and the key hints on buttons are darkened so they stay readable.
 
 ## 0.6.0
 

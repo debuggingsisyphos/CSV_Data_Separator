@@ -290,8 +290,11 @@ impl ColumnBrowser {
                         fixed_width(ui, Self::VALUE_WIDTH, name);
                     }
                     if let Some(name) = rule_column {
-                        let marked = ui.visuals().selection.bg_fill;
-                        let name = RichText::new(name).strong().background_color(marked);
+                        let selection = ui.visuals().selection;
+                        let name = RichText::new(name)
+                            .strong()
+                            .color(selection.stroke.color)
+                            .background_color(selection.bg_fill);
                         fixed_width(ui, Self::VALUE_WIDTH, Label::new(name).truncate())
                             .inner
                             .on_hover_text(texts().proposed_column_hint);

@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod appearance;
 mod column_browser;
 mod column_inspection;
 mod column_page;

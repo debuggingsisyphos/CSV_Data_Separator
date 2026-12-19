@@ -267,6 +267,8 @@ list.
   (`%APPDATA%\splitter`, `~/Library/Application Support/splitter`, `~/.config/splitter`);
   `--language de` sets it for one run. English and German are available. Files keep their English keys
   (`not_mentioned`, `keep`), so recipes and reports work the same whatever the interface shows.
+- The window is light or dark like the computer. **Appearance** (**Darstellung**) beside **Language**
+  chooses **Light**, **Dark** or **Like the system** and keeps the choice in the same `settings.toml`.
 - When something goes wrong, a card says what happened, where and what to do, with buttons for the fixes
   it can carry out (**Try again**, **Other file…**, **Read repaired**); **Details** has the error code and
   **Copy details** for a search or a bug report. A failed recipe save keeps the recipe and the review

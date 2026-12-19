@@ -1,7 +1,7 @@
 use crate::language::texts;
 use crate::notices::InlineError;
 use crate::review::Command;
-use crate::widgets::{entered, primary_button};
+use crate::widgets::{entered, key_hint, primary_button};
 use eframe::egui::{Button, Context, Id, Key, Modal, Modifiers, RichText, TextEdit, Ui};
 use splitter_core::{
     DraftOrigin, ProposalId, ReviewSession, RuleDraft, SplitterError, StepId, StepKind,
@@ -85,7 +85,7 @@ impl Decision {
             Self::HardDecline => Button::new(RichText::new(label).weak()).frame(false),
             _ => Button::new(label),
         };
-        button.shortcut_text(self.key().name())
+        button.shortcut_text(key_hint(ui, self.key().name(), self == suggested))
     }
 }
 

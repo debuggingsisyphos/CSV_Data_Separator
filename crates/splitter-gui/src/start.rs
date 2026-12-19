@@ -1,4 +1,5 @@
 use crate::app::{LaunchOptions, Transition};
+use crate::appearance::Appearance;
 use crate::file_dialog::FileChoice;
 use crate::file_screen::FileScreen;
 use crate::folder_screen::FolderScreen;
@@ -63,6 +64,7 @@ impl StartScreen {
     const CARD_MARGIN: f32 = 24.0;
     const CARD_TOP_MARGIN: f32 = 32.0;
     const LANGUAGE_PICKER: &str = "language picker";
+    const APPEARANCE_PICKER: &str = "appearance picker";
 
     /// The start card with the path that was open, so a file next to it is a small edit away.
     pub fn at(path: &Path) -> Self {
@@ -163,7 +165,9 @@ impl StartScreen {
         ui.horizontal(|ui| {
             ui.heading(RichText::new(language::APP_NAME).strong());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                self.language_picker(ui)
+                self.language_picker(ui);
+                ui.separator();
+                self.appearance_picker(ui);
             });
         });
         ui.label(texts().tagline);
@@ -247,6 +251,24 @@ impl StartScreen {
         if chosen != current {
             chosen.select();
             self.status.report(Settings::remember_language(chosen));
+        }
+    }
+
+    /// Switches between light and dark at once and remembers the choice for the next start.
+    fn appearance_picker(&mut self, ui: &mut Ui) {
+        let current = Appearance::current(ui.ctx());
+        let mut chosen = current;
+        ComboBox::from_id_salt(Self::APPEARANCE_PICKER)
+            .selected_text(current.name())
+            .show_ui(ui, |ui| {
+                for appearance in Appearance::ALL {
+                    ui.selectable_value(&mut chosen, appearance, appearance.name());
+                }
+            });
+        ui.label(texts().appearance);
+        if chosen != current {
+            chosen.select(ui.ctx());
+            self.status.report(Settings::remember_appearance(chosen));
         }
     }
 

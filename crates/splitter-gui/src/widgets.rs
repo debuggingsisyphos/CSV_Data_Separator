@@ -72,10 +72,11 @@ pub fn highlighted(ui: &Ui, cell: &str, proposal: &[Span], recipe: &[Span]) -> L
         italics: true,
         ..plain.clone()
     };
+    let on_accent = visuals.selection.stroke.color;
     let proposed = TextFormat {
         background: visuals.selection.bg_fill,
-        color: visuals.strong_text_color(),
-        underline: Stroke::new(UNDERLINE_WIDTH, visuals.strong_text_color()),
+        color: on_accent,
+        underline: Stroke::new(UNDERLINE_WIDTH, on_accent),
         ..plain.clone()
     };
     let overlaps_proposal = |span: &Span| {
@@ -130,6 +131,24 @@ pub fn primary_button(ui: &Ui, text: impl Into<String>) -> Button<'static> {
             .color(visuals.selection.stroke.color),
     )
     .fill(visuals.selection.bg_fill)
+}
+
+/// The key of a button, faint beside its label; on an accent-filled button in the accent's
+/// own text colour, as the theme's faint text would vanish there.
+pub fn key_hint(ui: &Ui, key: impl Into<String>, on_accent: bool) -> RichText {
+    const ON_ACCENT_OPACITY: f32 = 0.75;
+    let hint = RichText::new(key.into());
+    if on_accent {
+        hint.color(
+            ui.visuals()
+                .selection
+                .stroke
+                .color
+                .gamma_multiply(ON_ACCENT_OPACITY),
+        )
+    } else {
+        hint
+    }
 }
 
 /// The big filled button of a screen's main decision.
@@ -335,7 +354,10 @@ impl<A> StepMove<A> {
                 .min_size(Vec2::new(0.0, StepBar::<A>::BUTTON_HEIGHT))
         };
         match &self.key {
-            Some(key) => button.shortcut_text(ui.ctx().format_shortcut(key)),
+            Some(key) => {
+                let key = ui.ctx().format_shortcut(key);
+                button.shortcut_text(key_hint(ui, key, self.recommended))
+            }
             None => button,
         }
     }

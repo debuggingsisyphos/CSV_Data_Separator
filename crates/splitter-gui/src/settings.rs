@@ -1,3 +1,4 @@
+use crate::appearance::Appearance;
 use crate::language::{Language, texts};
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,8 @@ use std::path::PathBuf;
 pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    appearance: Option<String>,
 }
 
 impl Settings {
@@ -27,9 +30,22 @@ impl Settings {
         self.language.as_deref()?.parse().ok()
     }
 
+    pub fn appearance(&self) -> Option<Appearance> {
+        self.appearance.as_deref()?.parse().ok()
+    }
+
     pub fn remember_language(language: Language) -> anyhow::Result<()> {
+        Self::remember(|settings| settings.language = Some(language.code().to_string()))
+    }
+
+    pub fn remember_appearance(appearance: Appearance) -> anyhow::Result<()> {
+        Self::remember(|settings| settings.appearance = Some(appearance.code().to_string()))
+    }
+
+    /// Changes one choice in the settings as they are on disk, keeping the others.
+    fn remember(change: impl FnOnce(&mut Self)) -> anyhow::Result<()> {
         let mut settings = Self::load();
-        settings.language = Some(language.code().to_string());
+        change(&mut settings);
         settings.save()
     }
 

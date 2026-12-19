@@ -414,7 +414,7 @@ impl FilePreview {
                     ui.painter().rect_stroke(
                         cell_rect,
                         0.0,
-                        Stroke::new(1.0, ui.visuals().selection.stroke.color),
+                        Stroke::new(1.0, ui.visuals().selection.bg_fill),
                         eframe::egui::StrokeKind::Inside,
                     );
                 }

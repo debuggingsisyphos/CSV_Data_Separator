@@ -1,9 +1,11 @@
+use crate::appearance::Appearance;
 use crate::crash::{AfterCrash, Crash};
 use crate::file_screen::FileScreen;
 use crate::folder_screen::FolderScreen;
 use crate::language::{Language, texts};
 use crate::reading_screen::ReadingScreen;
 use crate::review::{FinishedReview, Leave, ReviewScreen};
+use crate::settings::Settings;
 use crate::start::StartScreen;
 use clap::Parser;
 use eframe::egui;
@@ -78,7 +80,6 @@ impl SplitterApp {
     const MONOSPACE_TEXT: f32 = 13.5;
     const HEADING_TEXT: f32 = 20.0;
     const WEAK_TEXT_ALPHA: f32 = 0.8;
-    const DARK_ACCENT: egui::Color32 = egui::Color32::from_rgb(38, 110, 172);
 
     pub fn window_options() -> eframe::NativeOptions {
         eframe::NativeOptions {
@@ -127,7 +128,6 @@ impl SplitterApp {
 
     fn style(context: &egui::Context) {
         context.set_fonts(Self::fonts());
-        context.options_mut(|options| options.theme_preference = egui::ThemePreference::System);
         context.all_styles_mut(|style| {
             for (text_style, font) in style.text_styles.iter_mut() {
                 font.size = match text_style {
@@ -139,9 +139,11 @@ impl SplitterApp {
             }
             style.visuals.weak_text_alpha = Self::WEAK_TEXT_ALPHA;
         });
-        context.style_mut_of(egui::Theme::Dark, |style| {
-            style.visuals.selection.bg_fill = Self::DARK_ACCENT;
-        });
+        Appearance::tune_themes(context);
+        Settings::load()
+            .appearance()
+            .unwrap_or_default()
+            .select(context);
     }
 
     fn take_screen(&mut self) -> Screen {
