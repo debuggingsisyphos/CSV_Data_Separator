@@ -1519,7 +1519,7 @@ A memory budget for profiles; `sep=` lines (T-14); files without a header row an
 
 ## 22. Plan: the whole column in the review, and one rule editor
 
-Status: rounds E1 and E2 built. Two weak spots of layer 3, found after 0.6.0, in two rounds, each one shippable.
+Status: rounds E1 and E2 built, released with 0.6.1. Two weak spots of layer 3, found after 0.6.0, in two rounds, each one shippable.
 
 **The whole column is not visible in the review.** Layers 1 and 2 scroll through every row; layer 3 shows 20 rows of its 20 000-row sample, and its filters (*without a match*, *needing attention*, *corrected*) stop at 20 rows as well. The figures say how much a rule covers, but not how it treats the rows the analyst knows to be difficult, and rows outside the sample are never shown.
 
