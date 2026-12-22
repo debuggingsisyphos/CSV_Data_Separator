@@ -1,4 +1,4 @@
-use super::{ColumnCheckTexts, Counted, ProblemTexts, ReadingTexts, Template, Texts};
+use super::{ColumnCheckTexts, Counted, ProblemTexts, ReadingTexts, RegexTexts, Template, Texts};
 
 pub const ENGLISH: Texts = Texts {
     thousands_separator: ',',
@@ -493,6 +493,55 @@ none of your files are touched",
         read_from_header_row: Template(
             "Read the column names from row {}, as splitter proposes, or remove the title in the program the file comes from",
         ),
+    },
+    regex: RegexTexts {
+        literal: "Exactly this text",
+        escaped_literal: "Exactly this character; the backslash takes away its special meaning",
+        set_members: "Characters of the set; a-z means every character from a to z",
+        alternative: "Or: what is before it or what is after it",
+        ignore_case: "From here on, upper and lower case make no difference",
+        options: "Changes how the regex is read from here on",
+        unknown_escape: "Unknown here: after a backslash, this character has no meaning in splitter",
+
+        any_character: "Any character except a line break",
+        digit: "A digit",
+        no_digit: "A character that is not a digit",
+        space: "A space, tab or other blank",
+        no_space: "A character that is not blank",
+        word_character: "A letter, a digit or an underscore",
+        no_word_character: "A character that is neither letter, digit nor underscore",
+        line_break: "A line break",
+        tab: "A tab",
+        character_with_code: "The character with this code",
+        named_class: "A character of the named class",
+
+        text_start: "The start of the cell",
+        text_end: "The end of the cell",
+        word_edge: "The start or the end of a word",
+        no_word_edge: "Not at the start or end of a word",
+        word_start: "The start of a word",
+        word_end: "The end of a word",
+        no_word_before: "No letter, digit or underscore directly before this place",
+        no_word_after: "No letter, digit or underscore directly after this place",
+
+        optional: "The part before it may be missing",
+        any_times: "The part before it any number of times, or not at all",
+        once_or_more: "The part before it once or more",
+        exactly_times: Template("The part before it exactly {}×"),
+        at_least_times: Template("The part before it at least {}×"),
+        between_times: Template("The part before it {} to {}×"),
+        as_few_as_possible: Template("{}, as few times as possible"),
+
+        value_group: Template("Group {}: the text found here becomes the value"),
+        numbered_group: Template(
+            "Group {}: keeps parts together and remembers the text found here",
+        ),
+        plain_group: "Group: keeps parts together without remembering the text",
+        look_around: "Look-ahead and look-behind do not exist in splitter; for what must not be there, a rule has the field \"Unless\"",
+        set: "One character out of this set",
+        excluding_set: "One character that is not in this set",
+        never_closed: "This bracket is never closed",
+        never_opened: "This bracket closes nothing: the opening one is missing",
     },
     reading: ReadingTexts {
         settings_title: "Reading",

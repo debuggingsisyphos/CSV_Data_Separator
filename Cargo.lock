@@ -2590,6 +2590,7 @@ dependencies = [
  "clap",
  "eframe",
  "log",
+ "regex",
  "rfd",
  "serde",
  "splitter-core",

@@ -2,9 +2,11 @@ mod column_check;
 mod english;
 mod german;
 mod reading;
+mod regex;
 
 pub use column_check::{ColumnCheckTexts, Layer, Template};
 pub use reading::{ReadingTexts, columns_listed, is_unseen, visible};
+pub use regex::RegexTexts;
 
 use splitter_core::{
     FieldStatus, Fix, Location, NormalizeOp, OnMultiple, Origin, Problem, ProblemKind,
@@ -494,6 +496,7 @@ pub struct Texts {
     pub quit: &'static str,
     pub back_to_start: &'static str,
     pub problems: ProblemTexts,
+    pub regex: RegexTexts,
     pub reading: ReadingTexts,
     pub column_check: ColumnCheckTexts,
 }

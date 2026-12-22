@@ -4,6 +4,16 @@ Changes that users of `splitter` and `splitter-gui` notice. A release's notes ar
 here, so the version bump renames **Unreleased** to the new version (`## 0.5.0`). Earlier versions are
 described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_Separator/releases).
 
+## Unreleased
+
+### Changes
+
+- **Regexes are easier to edit.** The regex fields (a rule's regex, **Außer** and the replacement rule with
+  **Regex** on) color their components. Brackets take a color by depth, the pair at the cursor lights up,
+  and a bracket without a partner is red and underlined while you type. Resting the pointer on a component
+  explains it; on a bracket, the explanation shows the whole group.
+- The `^` in the message about an invalid regex points at the right character.
+
 ## 0.6.1
 
 ### Changes

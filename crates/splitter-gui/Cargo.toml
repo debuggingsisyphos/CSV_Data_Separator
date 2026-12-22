@@ -23,4 +23,5 @@ sys-locale.workspace = true
 toml_edit.workspace = true
 
 [dev-dependencies]
+regex.workspace = true
 tempfile.workspace = true

@@ -1,4 +1,4 @@
-use super::{ColumnCheckTexts, Counted, ProblemTexts, ReadingTexts, Template, Texts};
+use super::{ColumnCheckTexts, Counted, ProblemTexts, ReadingTexts, RegexTexts, Template, Texts};
 
 pub const GERMAN: Texts = Texts {
     thousands_separator: '.',
@@ -497,6 +497,55 @@ Ihre Dateien werden nicht angefasst",
         read_from_header_row: Template(
             "Lesen Sie die Spaltennamen aus Zeile {}, wie splitter vorschlägt, oder entfernen Sie den Titel im Programm, aus dem die Datei kommt",
         ),
+    },
+    regex: RegexTexts {
+        literal: "Genau dieser Text",
+        escaped_literal: "Genau dieses Zeichen; der Backslash nimmt ihm die Sonderbedeutung",
+        set_members: "Zeichen der Auswahl; a-z heißt: jedes Zeichen von a bis z",
+        alternative: "Oder: was davor steht oder was danach steht",
+        ignore_case: "Ab hier ist Groß- und Kleinschreibung egal",
+        options: "Ändert ab hier, wie der Regex gelesen wird",
+        unknown_escape: "Hier unbekannt: nach einem Backslash hat dieses Zeichen in splitter keine Bedeutung",
+
+        any_character: "Ein beliebiges Zeichen außer einem Zeilenumbruch",
+        digit: "Eine Ziffer",
+        no_digit: "Ein Zeichen, das keine Ziffer ist",
+        space: "Ein Leerzeichen, Tabulator oder anderer Leerraum",
+        no_space: "Ein Zeichen, das kein Leerraum ist",
+        word_character: "Ein Buchstabe, eine Ziffer oder ein Unterstrich",
+        no_word_character: "Ein Zeichen, das weder Buchstabe noch Ziffer noch Unterstrich ist",
+        line_break: "Ein Zeilenumbruch",
+        tab: "Ein Tabulator",
+        character_with_code: "Das Zeichen mit diesem Code",
+        named_class: "Ein Zeichen der genannten Klasse",
+
+        text_start: "Der Anfang der Zelle",
+        text_end: "Das Ende der Zelle",
+        word_edge: "Der Anfang oder das Ende eines Wortes",
+        no_word_edge: "Nicht am Anfang oder Ende eines Wortes",
+        word_start: "Der Anfang eines Wortes",
+        word_end: "Das Ende eines Wortes",
+        no_word_before: "Direkt vor dieser Stelle kein Buchstabe, keine Ziffer, kein Unterstrich",
+        no_word_after: "Direkt nach dieser Stelle kein Buchstabe, keine Ziffer, kein Unterstrich",
+
+        optional: "Der Teil davor darf fehlen",
+        any_times: "Der Teil davor beliebig oft, auch gar nicht",
+        once_or_more: "Der Teil davor einmal oder öfter",
+        exactly_times: Template("Der Teil davor genau {}×"),
+        at_least_times: Template("Der Teil davor mindestens {}×"),
+        between_times: Template("Der Teil davor {} bis {}×"),
+        as_few_as_possible: Template("{}, so selten wie möglich"),
+
+        value_group: Template("Gruppe {}: der hier gefundene Text wird zum Wert"),
+        numbered_group: Template(
+            "Gruppe {}: hält Teile zusammen und merkt sich den hier gefundenen Text",
+        ),
+        plain_group: "Gruppe: hält Teile zusammen, ohne sich den Text zu merken",
+        look_around: "Look-ahead und Look-behind gibt es in splitter nicht; für das, was nicht dastehen darf, hat eine Regel das Feld „Außer“",
+        set: "Ein Zeichen aus dieser Auswahl",
+        excluding_set: "Ein Zeichen, das nicht in dieser Auswahl ist",
+        never_closed: "Diese Klammer wird nie geschlossen",
+        never_opened: "Diese Klammer schließt nichts: die öffnende fehlt",
     },
     reading: ReadingTexts {
         settings_title: "Lesen",

@@ -20,6 +20,8 @@ mod pages;
 mod profile_view;
 mod proposal_view;
 mod reading_screen;
+mod regex_field;
+mod regex_outline;
 mod review;
 mod rule_editor;
 mod settings;

@@ -1,10 +1,10 @@
 use crate::graphics::ShareRing;
 use crate::language::texts;
+use crate::regex_field::RegexField;
 use crate::review::Command;
 use crate::widgets::{entered, focus_once_opened, stats_summary, value_counts, value_lines};
 use eframe::egui::{
-    Align, Button, CollapsingHeader, ComboBox, Grid, Layout, RichText, ScrollArea, TextEdit,
-    TextStyle, Ui,
+    Align, Button, CollapsingHeader, ComboBox, Grid, Layout, RichText, ScrollArea, TextEdit, Ui,
 };
 use splitter_core::{
     CorrectionEntry, DraftOrigin, FieldStatus, OnMultiple, PatternStats, ReviewSession, RuleDraft,
@@ -34,7 +34,10 @@ impl PatternCheck {
                 shared_claims(ui, stats);
             }
             Some(Err(error)) => {
-                ui.colored_label(ui.visuals().error_fg_color, error);
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    RichText::new(error).monospace(),
+                );
             }
             None => {
                 ui.weak(texts().enter_regex);
@@ -313,11 +316,9 @@ impl ProposalEditor {
         ui.label(texts().unless).on_hover_text(texts().unless_hint);
         let command = ui
             .horizontal(|ui| {
-                let field = ui.add(
-                    TextEdit::singleline(&mut self.unless)
-                        .font(TextStyle::Monospace)
-                        .hint_text(texts().unless_placeholder),
-                );
+                let field = RegexField::new(&mut self.unless, "unless")
+                    .hint(texts().unless_placeholder)
+                    .show(ui);
                 let changed = self.unless != current;
                 let set = ui.add_enabled(changed, Button::new(texts().set)).clicked();
                 (changed && (set || entered(&field, ui)))
@@ -326,6 +327,14 @@ impl ProposalEditor {
             .inner;
         ui.end_row();
         command
+    }
+
+    fn value_group(draft: &RuleDraft) -> Option<usize> {
+        const FIRST_GROUP: usize = 1;
+        match draft.step() {
+            Step::ExtractValue(extraction) => Some(extraction.rule.group.unwrap_or(FIRST_GROUP)),
+            _ => None,
+        }
     }
 
     fn regex_section(
@@ -340,13 +349,11 @@ impl ProposalEditor {
             .id_salt(("advanced_regex", own_rule))
             .default_open(own_rule)
             .show(ui, |ui| {
-                let field = ui.add(
-                    TextEdit::multiline(&mut self.pattern)
-                        .font(TextStyle::Monospace)
-                        .desired_rows(1)
-                        .desired_width(f32::INFINITY)
-                        .hint_text(texts().enter_regex),
-                );
+                let field = RegexField::new(&mut self.pattern, "pattern")
+                    .hint(texts().enter_regex)
+                    .wrapping()
+                    .value_group(Self::value_group(draft))
+                    .show(ui);
                 focus_once_opened(ui, &mut self.focus_pattern, &field);
                 if self.pattern == current {
                     return None;

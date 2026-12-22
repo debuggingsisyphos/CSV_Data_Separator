@@ -1,5 +1,6 @@
 use crate::language::{ReadingTexts, columns_listed, is_unseen, texts, visible};
 use crate::opened_csv::OpenedCsv;
+use crate::regex_field::RegexField;
 use crate::widgets::{VALUE_SEPARATOR, focus_once_opened, primary_button};
 use eframe::egui::{
     Align2, CollapsingHeader, Context, Grid, RichText, ScrollArea, TextEdit, Ui, Vec2, Window,
@@ -358,7 +359,10 @@ impl RuleEditor {
                 ui.end_row();
             });
         if let Err(error) = &self.candidate {
-            ui.colored_label(ui.visuals().error_fg_color, error);
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                RichText::new(error.to_string()).monospace(),
+            );
         }
         self.single_column_offer(ui, says);
         ui.separator();
@@ -393,8 +397,13 @@ impl RuleEditor {
                 ui.label(says.replace);
                 ui.horizontal(|ui| {
                     let replace_is_given = !replace.is_empty();
-                    let replace_field =
-                        ui.add(TextEdit::singleline(replace).desired_width(Self::TEXT_WIDTH));
+                    let replace_field = if *regex {
+                        RegexField::new(replace, "replace")
+                            .width(Self::TEXT_WIDTH)
+                            .show(ui)
+                    } else {
+                        ui.add(TextEdit::singleline(replace).desired_width(Self::TEXT_WIDTH))
+                    };
                     ui.label(says.with);
                     let with_field =
                         ui.add(TextEdit::singleline(with).desired_width(Self::TEXT_WIDTH));
