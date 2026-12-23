@@ -2,7 +2,7 @@ use crate::csv_source::{CsvSource, TextEncoding};
 use crate::error;
 use crate::identity::{ContentHash, ContentHasher};
 use crate::normalize::NormalizeOp;
-use crate::preparation::PreparationRule;
+use crate::preparation::{ColumnScope, PreparationRule};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -30,6 +30,9 @@ pub struct ReadingSettings {
     /// with their extra fields cut off.
     #[serde(default, skip_serializing_if = "is_no")]
     pub leave_out_rows_with_extra_fields: bool,
+    /// A column that names the rows in reports, such as an article number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_column: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prepare: Vec<PreparationRule>,
 }
@@ -56,6 +59,7 @@ impl Default for ReadingSettings {
             leave_out_empty_rows: true,
             leave_out_unnamed_empty_columns: true,
             leave_out_rows_with_extra_fields: false,
+            key_column: None,
             prepare: Vec::new(),
         }
     }
@@ -84,6 +88,22 @@ impl ReadingSettings {
     pub fn with_rule(mut self, rule: PreparationRule) -> Self {
         self.prepare.push(rule);
         self
+    }
+
+    /// The settings without this rule, wherever it stands among the others.
+    pub fn without_rule(mut self, rule: &PreparationRule) -> Self {
+        self.prepare.retain(|kept| kept != rule);
+        self
+    }
+
+    /// The rules made for this column alone.
+    pub fn rules_only_for<'a>(
+        &'a self,
+        column: &'a str,
+    ) -> impl Iterator<Item = &'a PreparationRule> {
+        self.prepare.iter().filter(move |rule| {
+            matches!(&rule.scope, ColumnScope::Columns(names) if names.as_slice() == [column])
+        })
     }
 
     /// The operations of the rules that change this column, in their order.

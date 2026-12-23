@@ -93,8 +93,8 @@ pub use step::{
     Step, StepKind, ValueExtraction, ValueRange,
 };
 pub use suggestion::{
-    Answer, ColumnCheck, ColumnSuffixes, FileColumns, Finding, PreparedChange, PreparedStep,
-    RowContext, Rule, Suggestion, Suggestions,
+    Answer, ColumnCheck, ColumnSuffixes, FileColumns, Finding, RowContext, Rule, SuggestedAction,
+    SuggestedStep, Suggestion, Suggestions,
 };
 pub use text::{Span, TextSignature, Token, Tokenizer};
 pub use warning::Warning;

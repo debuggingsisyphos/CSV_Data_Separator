@@ -21,6 +21,27 @@ that use a newer feature. A fix that corrects wrong output is a patch, and its e
 so not every version gets a tag or a release. Fixes wait under **Unreleased** for the next version, or for a patch
 release of their own.
 
+## 0.9.0
+
+### New
+
+- **Suggestions in step 2 (Spalte) take effect with one click** and are undone in the same place, also after
+  the file was closed. Each one asks what to add and to which step: a preparation in step 1, or a rule in
+  step 3. Nothing is chosen beforehand, and nothing waits to be accepted later.
+- The suggestions are always shown with their number, also on columns already kept or split and when nothing
+  was found.
+- The **key column** is chosen in step 1 and saved with the reading.
+
+### Changed
+
+- "Treat as empty" and corrected spellings now change the original column in the output too; before, they
+  only changed what was split from it.
+- Splitting is no longer offered as a suggestion. A column of several parts is marked **can be split**, and
+  the button at the bottom leads on to step 3.
+- **Another recipe…** is in the header of step 3.
+- Opening a column in step 3 and leaving without a decision no longer creates an empty recipe.
+- The decision log is at schema 6: `suggestion_answered` no longer has `pre_set`.
+
 ## 0.8.0
 
 ### New

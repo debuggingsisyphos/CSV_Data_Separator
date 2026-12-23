@@ -68,7 +68,7 @@ splitter inspect ../delivery.csv --column Bezeichnung
 
 Judge a column before splitting it. `profile` reads every row of the column and prints the views the
 graphical column check shows (shapes, amounts, position of rare rows, frequent values, characters, parts,
-spellings, lengths) and the suggestions, each with the rule that found it and its proposed answer:
+spellings, lengths) and the suggestions, each with the rule that found it and what it would add to which step:
 
 ```bash
 splitter profile ../delivery.csv --column Bezeichnung
@@ -78,7 +78,7 @@ splitter profile ../delivery.csv --column Bezeichnung
 Suggestions
   ! a number, 7 digits equals column 'Artikelnummer' of the same row  (100.0 % of rows)
       e.g. Workstation 15,6 Zoll 32GB RAM 256GB SSD Win11 Home 4960229 · …
-      rule: same_as_other_column · see Parts · proposed: remove from the text
+      rule: same_as_other_column · see Parts · possible: leave out of the leftover text in step 3
 ```
 
 Review proposals for the column. The recipe is saved after every decision, so you can stop at any time and
@@ -225,25 +225,35 @@ list.
     **Position in the file**, **Frequent values**, **Characters**, **Parts**, **Spellings** and **Length**.
     Views with findings come first and have an orange dot. Clicking a bar or a block shows only those rows;
     Esc or **Show all rows ×** shows all again.
-  - Below are the suggestions. Each says what was found, with examples and the rule that found it (rare
-    shapes, zero amounts, recurring parts, same as another column, spelling variants, extra spaces,
-    brackets at the end, placeholders), and has an answer that is already set and can be switched, such as
-    *Leave* / *Move to column "‹name› Note"*. The rules count structure and notation only and know
-    nothing about what a column means; at most six are shown, the weaker ones are counted. Extra spaces
-    are answered by **Clean up with a rule**, which adds a rule for the column to the reading of step 1.
-    A recipe made on cells prepared by rules this file's reading lacks names them, with **Add for this
+  - Below are the **Suggestions** with their number, also on kept and split columns and also when there
+    are none. Each says what was found, with examples (rare shapes, zero amounts, same as another column,
+    spelling variants, extra spaces, brackets at the end, placeholders), and asks one question: what to
+    add, and to which step. Nothing is chosen beforehand, and nothing changes until you click **Add**.
+    The rules count structure and notation only and know nothing about what a column means; at most six
+    are shown, the weaker ones are counted.
+  - **Add** takes effect at once and is saved. The suggestion then says what was added, with **Undo** in
+    the same place, also when you open the file again. Your CSV file is never changed.
+
+    | Suggestion | Added to |
+    |---|---|
+    | extra spaces, placeholders, zero amounts, spelling variants | step 1, as a preparation for this column only: the cells are changed before anything is split |
+    | rare shapes, brackets at the end | step 3, as a rule that writes a column of its own |
+    | same as another column | step 3, as a rule that leaves the text out of the leftover text; the original column keeps it |
+
+    The preparation of step 1 always runs before the splitting of step 3. Decided columns whose values it
+    changes are named and wait to be checked again.
+  - A column whose values pack several parts is listed as **can be split**, and the bar offers **Continue
+    to 3: split values** (Enter), with **Do not split, next column** (K) beside it. For any other column
+    it offers **Leave as is, next column** (Enter or K), with **Expect these shapes in the next files
+    too** ticked below the suggestions (see *Working through a folder*) and **Split anyway…** beside it.
+  - A recipe made on cells prepared by rules this file's reading lacks names them, with **Add for this
     column**. In a folder, the header names characters the accepted files did not have, with **Look at
     reading**.
-  - When no answer changes the column, the bar offers **Leave as is, next column** (Enter or K), with
-    **Expect these shapes in the next files too** ticked below the suggestions (see *Working through a
-    folder*); **Split anyway…** beside it opens the review without changes. When an answer changes the
-    column, **Continue to 3: split values** (Enter) opens the review with the chosen changes waiting at
-    the top of its list, and **Leave as is** (K) sits beside it; nothing changes the data until a change
-    is accepted in the review.
 - The review opens with the column's recipe: the file's own (`<file>.toml`, or
   `<file>_<column>.toml` when the first name is taken by a recipe for another column), another recipe
   for the same column in the project or folder, or one of your choice (**Open…**, **New as…**, under
-  **Recipe and key column** below the buttons). In the
+  **Another recipe…** in the review's header). The **Key column**, which
+  names the rows in reports, is chosen in step 1 and saved with the reading. In the
   review, **‹ Back to columns** leaves the column in progress, and **Column done, next column** saves
   the recipe, marks the column as split and goes on with the next one. It takes Enter once no
   suggestion is open; while one is open, Enter accepts the suggestion. In the practice the bar offers
@@ -338,9 +348,7 @@ list.
 - **Prepare this column…** at the top right opens the rule editor of step 1 for the column, with the cells
   it would change counted as you type. Adding the rule reads the file again; the review goes on with the
   prepared values, and the steps accepted so far stay.
-- Changes chosen in the column check arrive first, marked *from the column check* and named by the text
-  they take. Where the check chose to remove text (a copy of another column, placeholders, zero amounts),
-  **Ignore as noise** is the highlighted button and comes first.
+- Rules added in the column check (step 2) are already in the list of finished steps.
 - **Refine the rule** (closed by default) holds the settings that fit the rule: the vocabulary of a
   category, the range of a number, several values, the missing value and an unless-pattern. The raw regex
   is under **Regex (advanced)**; a changed regex shows its statistics before you use it.
@@ -458,9 +466,9 @@ Excel's "Unicode text" export (UTF-16 with a byte order mark, tab-separated) is 
 Every review session writes `log/<time>_<user>_<session>.jsonl` with the proposals shown and every
 decision, including the statistics that led to it. This is training data for a later ranking model. Set
 `[log] values = "hashed"` or `"none"` in `project.toml` to keep cell contents out of the logs, or
-`enabled = false` to switch logging off. The column check logs how its suggestions were answered
-(`suggestion_answered`) when a column is kept or opened for splitting; their example values follow the
-same setting.
+`enabled = false` to switch logging off. The column check logs a suggestion
+(`suggestion_answered`) when it is added, and the ones left when a column is kept or opened for splitting;
+their example values follow the same setting.
 
 ## Development
 

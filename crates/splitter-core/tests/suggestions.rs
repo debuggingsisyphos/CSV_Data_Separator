@@ -1,14 +1,12 @@
 mod support;
 
 use splitter_core::project::{LogSettings, ValuePrivacy};
-use splitter_core::suggestion::PreparedProposals;
 use splitter_core::{
     Answer, ColumnProfile, ColumnSample, ColumnSuffixes, DecisionLog, Finding, InputSettings,
-    PartKind, PreparedChange, PreparedStep, ProjectConfig, Recipe, ReviewSession, RowContext, Rule,
-    SessionInput, Suggestion, Suggestions, TextEncoding,
+    PartKind, Preparation, ProjectConfig, Recipe, ReviewSession, RowContext, Rule, SessionInput,
+    StepKind, SuggestedAction, SuggestedStep, Suggestion, Suggestions, TextEncoding,
 };
-use splitter_core::{Candidate, ContentHash, CsvDialect, ProposalKind, RuleDefinition};
-use splitter_core::{CsvSource, FileColumns, NormalizeOp, PreparationRule, ReadingSettings};
+use splitter_core::{ContentHash, CsvDialect, CsvSource, FileColumns, ReadingSettings};
 use std::path::Path;
 use support::generated::{Generated, ROWS, Seeded};
 
@@ -50,127 +48,112 @@ fn matches(pattern: &str, text: &str) -> bool {
     regex::Regex::new(pattern).unwrap().is_match(text)
 }
 
-fn change(suggestion: &Suggestion) -> PreparedChange {
-    let mut suggestion = suggestion.clone();
-    suggestion.answer = Answer::Change;
-    suggestion
-        .prepared_step(COLUMN, &ColumnSuffixes::default())
-        .expect("a change prepares a step")
-        .change
+fn added_step(suggestion: &Suggestion) -> SuggestedStep {
+    match suggestion.action(COLUMN, &ColumnSuffixes::default()) {
+        SuggestedAction::AddStep(step) => step,
+        SuggestedAction::Prepare(rules) => panic!("a step is expected, not {rules:?}"),
+    }
+}
+
+/// The column's values after a click on the suggestion changed how the file is read.
+fn prepared(suggestion: &Suggestion, values: &[String]) -> Vec<String> {
+    let SuggestedAction::Prepare(rules) = suggestion.action(COLUMN, &ColumnSuffixes::default())
+    else {
+        panic!("a preparation rule is expected");
+    };
+    let columns = [COLUMN.to_string()];
+    let preparation = Preparation::for_columns(&rules, &columns).unwrap();
+    values
+        .iter()
+        .map(|value| preparation.prepare(0, value.clone(), |_| {}))
+        .collect()
 }
 
 #[test]
-fn rare_shapes_move_to_a_note_column() {
+fn rare_shapes_get_a_note_column() {
     let suggestion = found(Rule::RareShapes, prices_with_a_rare_note());
     assert_eq!(suggestion.rows, RARE_ROWS);
     assert_eq!(suggestion.examples, ["ca. 12 €"]);
-    assert_eq!(suggestion.answer, Answer::Change);
-    let PreparedChange::Extract { pattern, column } = change(&suggestion) else {
-        panic!("rare shapes extract a value");
-    };
-    assert_eq!(column, "Spalte Note");
-    assert!(matches(&pattern, "ca. 12 €"));
-    assert!(!matches(&pattern, "12,50 €"));
+    let step = added_step(&suggestion);
+    assert_eq!(step.kind, StepKind::ExtractValue);
+    assert_eq!(step.column, "Spalte Note");
+    assert!(matches(&step.pattern, "ca. 12 €"));
+    assert!(!matches(&step.pattern, "12,50 €"));
 }
 
 #[test]
-fn zero_amounts_are_left_unless_changed() {
-    let suggestion = found(Rule::ZeroAmounts, Generated::prices(7));
-    assert_eq!(suggestion.rows, Generated::ZERO_ROWS);
-    assert_eq!(suggestion.answer, Answer::Leave);
-    assert_eq!(
-        suggestion.prepared_step(COLUMN, &ColumnSuffixes::default()),
-        None
-    );
-    let PreparedChange::Ignore { pattern } = change(&suggestion) else {
-        panic!("zero amounts are ignored");
-    };
-    assert!(matches(&pattern, "0,00 €"));
-    assert!(!matches(&pattern, "10,00 €"));
+fn a_click_empties_zeros_and_placeholders_and_changes_no_other_cell() {
+    let values = Generated::prices(7);
+    for (rule, rows) in [
+        (Rule::ZeroAmounts, &Generated::ZERO_ROWS[..]),
+        (Rule::Placeholders, &Generated::PLACEHOLDER_ROWS[..]),
+    ] {
+        let suggestion = found(rule, values.clone());
+        assert_eq!(suggestion.rows, rows);
+        let after = prepared(&suggestion, &values);
+        for (row, value) in values.iter().enumerate() {
+            let expected = if rows.contains(&row) { "" } else { value };
+            assert_eq!(after[row], expected, "row {row} after {rule:?}");
+        }
+        assert!(is_settled(rule, after));
+    }
 }
 
-#[test]
-fn placeholders_are_treated_as_empty() {
-    let suggestion = found(Rule::Placeholders, Generated::prices(7));
-    assert_eq!(suggestion.rows, Generated::PLACEHOLDER_ROWS);
-    let PreparedChange::Ignore { pattern } = change(&suggestion) else {
-        panic!("placeholders are ignored");
-    };
-    assert!(matches(&pattern, " k.A. "));
-    assert!(!matches(&pattern, "k.A. 12"));
+/// Whether the rule finds nothing any more.
+fn is_settled(rule: Rule, values: Vec<String>) -> bool {
+    suggestion(rule, values, &RowContext::default()).is_none()
 }
 
 #[test]
 fn placeholders_are_no_rare_shape() {
-    assert!(
-        suggestion(
-            Rule::RareShapes,
-            Generated::prices(7),
-            &RowContext::default()
-        )
-        .is_none()
-    );
+    assert!(is_settled(Rule::RareShapes, Generated::prices(7)));
 }
 
 #[test]
-fn packed_parts_name_the_part_kind_found_in_most_rows() {
-    let suggestion = found(Rule::PackedParts, Generated::mixed_text(11));
-    assert_eq!(
-        suggestion.finding,
-        Finding::PackedParts {
-            kind: PartKind::NumberWithSuffix
-        }
-    );
-    assert_eq!(
-        change(&suggestion),
-        PreparedChange::PreferParts(PartKind::NumberWithSuffix)
-    );
+fn a_column_of_several_parts_is_there_to_be_split_but_gets_no_suggestion_for_it() {
+    let packed = profile(Generated::mixed_text(11));
+    assert_eq!(packed.packed_part(), Some(PartKind::NumberWithSuffix));
+    assert_eq!(profile(Generated::prices(7)).packed_part(), None);
+    for (name, values) in clean_columns() {
+        assert_eq!(profile(values).packed_part(), None, "column {name}");
+    }
 }
 
 #[test]
-fn spelling_variants_become_confirmed_spellings() {
-    let suggestion = found(Rule::SpellingVariants, Generated::mixed_text(11));
+fn a_click_unifies_the_spelling_of_whole_words_only() {
+    let mut values = Generated::mixed_text(11);
+    let suggestion = found(Rule::SpellingVariants, values.clone());
     assert_eq!(suggestion.rows, [Generated::VARIANT_ROW]);
-    let PreparedChange::Unify(aliases) = change(&suggestion) else {
-        panic!("variants are unified");
-    };
-    assert_eq!(aliases["Gehause"], "Gehäuse");
+    values.push("Gehausedeckel".to_string());
+    let after = prepared(&suggestion, &values);
+    assert!(after[Generated::VARIANT_ROW].contains("Gehäuse"));
+    assert_eq!(after.last().unwrap(), "Gehausedeckel");
+    let changed = values.iter().zip(&after).filter(|(old, new)| old != new);
+    assert_eq!(changed.count(), 1);
 }
 
 #[test]
-fn extra_whitespace_is_cleaned_by_a_preparation_rule_for_the_column() {
-    let mut suggestion = found(Rule::ExtraWhitespace, Generated::mixed_text(11));
+fn a_click_cleans_extra_whitespace() {
+    let values = Generated::mixed_text(11);
+    let suggestion = found(Rule::ExtraWhitespace, values.clone());
     assert_eq!(suggestion.rows, Generated::DOUBLE_SPACE_ROWS);
-    assert_eq!(
-        suggestion.preparation_rule(COLUMN),
-        Some(PreparationRule::for_column(
-            NormalizeOp::CollapseSpaces,
-            COLUMN
-        ))
-    );
-    suggestion.answer = Answer::Change;
-    assert!(
-        suggestion
-            .prepared_step(COLUMN, &ColumnSuffixes::default())
-            .is_none(),
-        "the reading cleans the cells, no step of the recipe"
-    );
+    assert!(is_settled(
+        Rule::ExtraWhitespace,
+        prepared(&suggestion, &values)
+    ));
 }
 
 #[test]
-fn a_bracketed_tail_is_left_unless_changed() {
+fn a_bracketed_tail_gets_its_own_column() {
     let suggestion = found(Rule::BracketedTail, Generated::mixed_text(11));
     assert_eq!(suggestion.rows, Generated::BRACKET_ROWS);
-    assert_eq!(suggestion.answer, Answer::Leave);
-    let PreparedChange::Extract { pattern, column } = change(&suggestion) else {
-        panic!("a bracketed tail is extracted");
-    };
-    assert_eq!(column, "Spalte Brackets");
-    assert!(matches(&pattern, "Rahmen rot, 45mm (Muster)"));
+    let step = added_step(&suggestion);
+    assert_eq!(step.column, "Spalte Brackets");
+    assert!(matches(&step.pattern, "Rahmen rot, 45mm (Muster)"));
 }
 
 #[test]
-fn a_token_equal_to_another_column_is_removed_by_its_kind() {
+fn a_token_equal_to_another_column_is_left_out_of_the_leftover_by_its_kind() {
     let (descriptions, ids) = descriptions_with_ids(3);
     let context = RowContext::new([("Nummer".to_string(), ids)]);
     let suggestion =
@@ -181,11 +164,10 @@ fn a_token_equal_to_another_column_is_removed_by_its_kind() {
     };
     assert_eq!(other, "Nummer");
     assert_eq!(*kind, PartKind::Number { digits: 7 });
-    let PreparedChange::Ignore { pattern } = change(&suggestion) else {
-        panic!("the copy is ignored");
-    };
-    assert!(matches(&pattern, "Teil 7654321 rot"));
-    assert!(!matches(&pattern, "Teil 765432 rot"));
+    let step = added_step(&suggestion);
+    assert_eq!(step.kind, StepKind::Ignore);
+    assert!(matches(&step.pattern, "Teil 7654321 rot"));
+    assert!(!matches(&step.pattern, "Teil 765432 rot"));
 }
 
 fn clean_columns() -> Vec<(&'static str, Vec<String>)> {
@@ -251,10 +233,9 @@ fn suggestions_come_strongest_first_and_few_are_shown() {
         suggestions.shown().len() + suggestions.hidden(),
         suggestions.all().len()
     );
-    assert!(suggestions.has_changes());
 }
 
-fn review(values: &[String], prepared: &[PreparedStep]) -> ReviewSession {
+fn review(values: &[String], preferred_part: Option<PartKind>) -> ReviewSession {
     let config = ProjectConfig::named("profile");
     let dialect = CsvDialect {
         delimiter: DELIMITER as u8,
@@ -262,16 +243,7 @@ fn review(values: &[String], prepared: &[PreparedStep]) -> ReviewSession {
     };
     let recipe = Recipe::new("profile", InputSettings::new(COLUMN, None, dialect));
     let log = DecisionLog::discarding(&config.log, &recipe.id);
-    let wanted: Vec<usize> = prepared
-        .iter()
-        .flat_map(|step| step.rows.iter().copied())
-        .collect();
-    let sample = ColumnSample::evenly_spaced_including(
-        COLUMN,
-        values.to_vec(),
-        config.proposals.sample_size,
-        &wanted,
-    );
+    let sample = ColumnSample::evenly_spaced(COLUMN, values.to_vec(), config.proposals.sample_size);
     let input = SessionInput {
         file_name: "generated.csv".to_string(),
         sha256: ContentHash::of(b"generated"),
@@ -285,50 +257,32 @@ fn review(values: &[String], prepared: &[PreparedStep]) -> ReviewSession {
         &config,
         Path::new("."),
         log,
-        prepared,
+        preferred_part,
     )
     .expect("session starts")
 }
 
 #[test]
-fn prepared_steps_come_first_in_the_review() {
+fn a_step_added_from_a_suggestion_is_found_in_the_recipe_and_can_be_removed() {
     let values = prices_with_a_rare_note();
-    let suggestions = Suggestions::for_column(&profile(values.clone()), &RowContext::default());
-    let prepared = suggestions.prepared_steps(COLUMN, &ColumnSuffixes::default());
-    assert!(!prepared.is_empty());
-    let session = review(&values, &prepared);
-    let first = session
-        .current()
-        .expect("a proposal is open")
-        .proposal()
+    let step = added_step(&found(Rule::RareShapes, values.clone()));
+    let mut session = review(&values, None);
+    assert_eq!(step.added_to(session.recipe()), None);
+    session
+        .add_manual(step.kind, &step.column, &step.pattern)
         .unwrap();
-    let step = session
-        .prepared_step(&first.id)
-        .expect("the first proposal comes from the column check");
-    assert_eq!(first.candidate.proposer, step.rule.name());
-    assert!(first.stats.matched_rows > 0);
+    let added = step.added_to(session.recipe()).unwrap().clone();
+    session.remove_step(&added).unwrap();
+    assert_eq!(step.added_to(session.recipe()), None);
 }
 
 #[test]
-fn confirmed_spellings_join_category_proposals_that_have_the_usual_value() {
-    let aliases = [("Gehause".to_string(), "Gehäuse".to_string())].into();
-    let prepared = PreparedProposals::of(&[PreparedStep {
-        rule: Rule::SpellingVariants,
-        display: String::new(),
-        change: PreparedChange::Unify(aliases),
-        rows: Vec::new(),
-    }]);
-    let category = |values: &[&str]| Candidate {
-        kind: ProposalKind::Category,
-        rule: RuleDefinition::vocabulary(values.iter().map(|value| value.to_string()).collect()),
-        proposer: "test",
-        display: String::new(),
-        suggested_name: None,
-    };
-    let with_usual = prepared.with_aliases(category(&["Gehäuse", "Rahmen"]));
-    let without_usual = prepared.with_aliases(category(&["Rahmen"]));
-    assert_eq!(with_usual.rule.aliases["Gehause"], "Gehäuse");
-    assert!(without_usual.rule.aliases.is_empty());
+fn proposals_for_the_preferred_part_come_first() {
+    let values = Generated::mixed_text(11);
+    let preferred = Some(PartKind::NumberWithSuffix);
+    let session = review(&values, preferred);
+    let first = session.current().unwrap().proposal().unwrap();
+    assert_eq!(first.part_kind(session.sample().cells()), preferred);
 }
 
 #[test]
@@ -363,38 +317,9 @@ fn a_file_read_once_checks_each_column_against_the_others() {
 }
 
 #[test]
-fn a_prepared_step_that_removes_text_is_offered_as_ignore() {
-    let (descriptions, ids) = descriptions_with_ids(5);
-    let context = RowContext::new([("Nummer".to_string(), ids)]);
-    let mut copy =
-        suggestion(Rule::SameAsOtherColumn, descriptions.clone(), &context).expect("fires");
-    copy.answer = Answer::Change;
-    let prepared = copy
-        .prepared_step(COLUMN, &ColumnSuffixes::default())
-        .expect("a change prepares a step");
-    assert!(prepared.ignores());
-    assert!(!prepared.display.contains("Teil"));
-    assert!(prepared.display.split(" | ").all(|id| id.len() == 7));
-    let session = review(&descriptions, &[prepared]);
-    assert!(session.suggests_ignoring());
-
-    let values = prices_with_a_rare_note();
-    let suggestions = Suggestions::for_column(&profile(values.clone()), &RowContext::default());
-    let extracting = suggestions.prepared_steps(COLUMN, &ColumnSuffixes::default());
-    let session = review(&values, &extracting);
-    assert!(
-        session
-            .prepared_step(&session.current().unwrap().proposal().unwrap().id)
-            .is_some()
-    );
-    assert!(!session.suggests_ignoring());
-}
-
-#[test]
 fn answers_to_suggestions_are_logged_with_values_as_the_privacy_setting_allows() {
     let values = prices_with_a_rare_note();
-    let mut note = found(Rule::RareShapes, values.clone());
-    note.answer = Answer::Leave;
+    let note = found(Rule::RareShapes, values.clone());
     let input = SessionInput {
         file_name: "preise.csv".to_string(),
         sha256: ContentHash::of(b"preise"),
@@ -408,7 +333,8 @@ fn answers_to_suggestions_are_logged_with_values_as_the_privacy_setting_allows()
             ..LogSettings::default()
         };
         let mut log = DecisionLog::of_checks(directory.path(), &settings).unwrap();
-        log.suggestion_answered(&input, COLUMN, &note).unwrap();
+        log.suggestion_answered(&input, COLUMN, &note, Answer::Change)
+            .unwrap();
         let text = std::fs::read_to_string(log.path().unwrap()).unwrap();
         serde_json::from_str(text.lines().next().unwrap()).unwrap()
     };
@@ -416,8 +342,7 @@ fn answers_to_suggestions_are_logged_with_values_as_the_privacy_setting_allows()
     let full = logged(ValuePrivacy::Full);
     assert_eq!(full["event"], "suggestion_answered");
     assert_eq!(full["rule"], "rare_shapes");
-    assert_eq!(full["answer"], "leave");
-    assert_eq!(full["pre_set"], false);
+    assert_eq!(full["answer"], "change");
     assert_eq!(full["rows"], RARE_ROWS.len());
     assert_eq!(full["examples"][0], "ca. 12 €");
     let hashed = logged(ValuePrivacy::Hashed);

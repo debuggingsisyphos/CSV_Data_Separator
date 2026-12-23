@@ -133,7 +133,7 @@ fn review(recipe: Recipe) -> ReviewSession {
         &config,
         Path::new("."),
         log,
-        &[],
+        None,
     )
     .unwrap()
 }

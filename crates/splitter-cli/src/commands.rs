@@ -278,7 +278,7 @@ impl ReviewCommand {
         if workspace.project().is_none() {
             println!("{}", messages::NO_DECISION_LOG);
         }
-        let session = workspace.start_review(&source, recipe, &[])?;
+        let session = workspace.start_review(&source, recipe, None)?;
         let session = ReviewLoop::new(session, Terminal::detect(), recipe_path.clone()).run()?;
         let decisions = session.decisions();
         let log_path = session.log().path().map(Path::to_path_buf);

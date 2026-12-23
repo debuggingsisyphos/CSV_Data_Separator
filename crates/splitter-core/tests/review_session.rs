@@ -73,7 +73,7 @@ impl DemoInput {
             config,
             Path::new("."),
             log,
-            &[],
+            None,
         )
         .expect("session starts")
     }
@@ -468,7 +468,7 @@ fn decision_log_records_features_and_respects_privacy() {
         .unwrap();
     assert_eq!(accepted["column_name"], "Kerne");
     assert_eq!(accepted["user"], "analyst");
-    assert_eq!(accepted["schema"], 5);
+    assert_eq!(accepted["schema"], 6);
     assert_eq!(accepted["proposal"]["rank"], 1);
     let example = accepted["proposal"]["stats"]["examples"][0]
         .as_str()
@@ -706,7 +706,7 @@ fn session_over(values: &[&str]) -> ReviewSession {
         &config,
         Path::new("."),
         log,
-        &[],
+        None,
     )
     .unwrap()
 }
@@ -779,7 +779,7 @@ fn rows_a_column_check_pinned_are_shown_once_but_not_counted() {
         &config,
         Path::new("."),
         log,
-        &[],
+        None,
     )
     .unwrap();
     let stats = session

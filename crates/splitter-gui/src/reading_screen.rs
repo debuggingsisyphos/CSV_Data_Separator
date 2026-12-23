@@ -489,6 +489,10 @@ impl ReadingScreen {
                     .on_hover_text(says.header_row_hint);
                 self.header_row_choice(ui);
                 ui.end_row();
+                ui.label(texts().key_column)
+                    .on_hover_text(texts().key_column_hint);
+                self.key_column_choice(ui);
+                ui.end_row();
             });
         ui.checkbox(
             &mut self.settings.quotes_mark_fields,
@@ -511,6 +515,26 @@ impl ReadingScreen {
         )
         .on_hover_text(says.leave_out_extra_fields_hint);
         self.settings != before
+    }
+
+    fn key_column_choice(&mut self, ui: &mut Ui) {
+        let headers = self
+            .preview
+            .as_ref()
+            .and_then(|preview| preview.source())
+            .map(|source| source.headers().to_vec())
+            .unwrap_or_default();
+        let key = &mut self.settings.key_column;
+        let selected = key.clone().unwrap_or(texts().no_key_column.to_string());
+        ComboBox::from_id_salt("key_column")
+            .selected_text(selected)
+            .width(Self::COMBO_WIDTH)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(key, None, texts().no_key_column);
+                for header in headers {
+                    ui.selectable_value(key, Some(header.clone()), header);
+                }
+            });
     }
 
     fn encoding_choice(&mut self, ui: &mut Ui, says: &ReadingTexts, detected: Option<CsvDialect>) {

@@ -1,5 +1,8 @@
 use super::{Counted, Texts};
-use splitter_core::{CharacterIssue, Finding, PartKind, ProfileView, Rule};
+use splitter_core::{
+    CharacterIssue, ColumnSuffixes, Finding, PartKind, ProfileView, Rule, SuggestedAction,
+    Suggestion,
+};
 use std::fmt::Display;
 
 /// A sentence with `{}` where values go, so that each language can put them where it needs.
@@ -48,8 +51,8 @@ pub struct ColumnCheckTexts {
     pub layer_file_hint: &'static str,
     pub layer_column_hint: &'static str,
     pub layer_values_hint: &'static str,
-    pub changes_ready: Counted,
-    pub nothing_to_change: &'static str,
+    pub can_be_split: &'static str,
+    pub nothing_to_split: &'static str,
     pub choose_a_file: &'static str,
     pub choose_a_column: &'static str,
 
@@ -132,48 +135,44 @@ pub struct ColumnCheckTexts {
     pub suggestions_title: &'static str,
     pub suggestions_note: &'static str,
     pub weaker_suggestions: Counted,
-    pub rule_prefix: &'static str,
+    pub nothing_found: &'static str,
+    pub add: &'static str,
+    pub add_hint: &'static str,
+    pub undo_added_hint: &'static str,
+    pub add_to_reading: Template,
+    pub add_to_values: Template,
+    pub added_to_reading: Template,
+    pub added_to_values: Template,
     pub see: &'static str,
-    pub rare_shapes_rule: &'static str,
-    pub zero_amounts_rule: &'static str,
-    pub packed_parts_rule: &'static str,
-    pub same_as_other_column_rule: &'static str,
-    pub spelling_variants_rule: &'static str,
-    pub extra_whitespace_rule: &'static str,
-    pub bracketed_tail_rule: &'static str,
-    pub placeholders_rule: &'static str,
+    pub see_hint: &'static str,
     pub rare_shapes_finding: Counted,
     pub rare_shapes_cluster: Template,
     pub zero_amounts_finding: Counted,
     pub zero_amounts_detail: &'static str,
-    pub packed_parts_finding: Counted,
     pub same_as_other_column_finding: Counted,
     pub spelling_variants_finding: Counted,
     pub extra_whitespace_finding: Counted,
     pub bracketed_tail_finding: Counted,
     pub placeholders_finding: Counted,
-    pub leave: &'static str,
-    pub move_to_column: Template,
+    pub own_column: Template,
     pub treat_as_empty: &'static str,
-    pub split_into_columns: &'static str,
-    pub remove_from_text: &'static str,
+    pub leave_out_of_leftover: &'static str,
     pub unify_spelling: &'static str,
     pub clean_spaces: &'static str,
     pub note_suffix: &'static str,
     pub bracketed_suffix: &'static str,
 
-    pub nothing_chosen: &'static str,
-    pub changes_chosen: Template,
-    pub changes: Counted,
-    pub changes_waiting: &'static str,
+    pub stays_as_it_is: &'static str,
+    pub several_parts: &'static str,
+    pub splitting_started: &'static str,
     pub go_to_values: &'static str,
     pub go_to_values_hint: &'static str,
     pub keep_and_next: &'static str,
     pub keep_and_next_hint: &'static str,
+    pub do_not_split: &'static str,
     pub split_anyway: &'static str,
     pub expect_shapes: Template,
     pub expect_shapes_hint: &'static str,
-    pub recipe_settings: &'static str,
 }
 
 impl ColumnCheckTexts {
@@ -222,19 +221,6 @@ impl ColumnCheckTexts {
         }
     }
 
-    pub fn rule(&self, rule: Rule) -> &'static str {
-        match rule {
-            Rule::RareShapes => self.rare_shapes_rule,
-            Rule::ZeroAmounts => self.zero_amounts_rule,
-            Rule::PackedParts => self.packed_parts_rule,
-            Rule::SameAsOtherColumn => self.same_as_other_column_rule,
-            Rule::SpellingVariants => self.spelling_variants_rule,
-            Rule::ExtraWhitespace => self.extra_whitespace_rule,
-            Rule::BracketedTail => self.bracketed_tail_rule,
-            Rule::Placeholders => self.placeholders_rule,
-        }
-    }
-
     /// What a rule found, as one sentence about the rows it found it in.
     pub fn finding(
         &self,
@@ -259,10 +245,7 @@ impl ColumnCheckTexts {
                     None => found,
                 }
             }
-            Finding::ZeroAmounts => self.zero_amounts_finding.of(count),
-            Finding::PackedParts { kind } => {
-                self.packed_parts_finding.fill(count, &[&self.part(*kind)])
-            }
+            Finding::ZeroAmounts { .. } => self.zero_amounts_finding.of(count),
             Finding::SameAsOtherColumn { other, kind, .. } => self
                 .same_as_other_column_finding
                 .fill(count, &[&self.part(*kind), other]),
@@ -273,18 +256,26 @@ impl ColumnCheckTexts {
         }
     }
 
-    /// The label of the answer that changes the column.
-    pub fn change(&self, rule: Rule, column: &str) -> String {
+    /// What a click on the suggestion adds, its new columns named in this language.
+    pub fn suggested_action(&self, suggestion: &Suggestion, column: &str) -> SuggestedAction {
+        let suffixes = ColumnSuffixes {
+            note: self.note_suffix.to_string(),
+            bracketed: self.bracketed_suffix.to_string(),
+        };
+        suggestion.action(column, &suffixes)
+    }
+
+    /// What taking a rule's suggestion does.
+    pub fn action(&self, rule: Rule, column: &str) -> String {
         match rule {
             Rule::RareShapes => self
-                .move_to_column
+                .own_column
                 .fill(&[&format!("{column} {}", self.note_suffix)]),
             Rule::BracketedTail => self
-                .move_to_column
+                .own_column
                 .fill(&[&format!("{column} {}", self.bracketed_suffix)]),
             Rule::ZeroAmounts | Rule::Placeholders => self.treat_as_empty.to_string(),
-            Rule::PackedParts => self.split_into_columns.to_string(),
-            Rule::SameAsOtherColumn => self.remove_from_text.to_string(),
+            Rule::SameAsOtherColumn => self.leave_out_of_leftover.to_string(),
             Rule::SpellingVariants => self.unify_spelling.to_string(),
             Rule::ExtraWhitespace => self.clean_spaces.to_string(),
         }

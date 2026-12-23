@@ -476,7 +476,7 @@ at = "2026-12-11T10:17:40Z"
 ### Decision log
 
 - One file per session, `log/<UTC timestamp>_<user>_<session id>.jsonl`, written append-only. Separate files avoid merge conflicts when the project is synced with git.
-- Every line has the fields `schema` (currently 5), `ts`, `session`, `user`, `recipe_id` and `event`; `recipe_id` is left out on `column_checked`, `file_accepted`, `suggestion_answered` and `reading_confirmed`, which belong to no recipe.
+- Every line has the fields `schema` (currently 6), `ts`, `session`, `user`, `recipe_id` and `event`; `recipe_id` is left out on `column_checked`, `file_accepted`, `suggestion_answered` and `reading_confirmed`, which belong to no recipe.
 - **Events:**
   - `session_start`: input file name, sha256, row count, column, engine version
   - `proposal_shown`
@@ -484,8 +484,8 @@ at = "2026-12-11T10:17:40Z"
   - `session_end`
   - `column_checked`: input file name, sha256, column and `outcome`, the verdict (`{"verdict":"keep"}` or `{"verdict":"split","recipe":"recipes/x.toml","done":true}`), or `null` when a verdict is taken back. Written by the GUI's column checklist into a log of its own per file visit.
   - `file_accepted`: input file name, sha256, row count and the output written (`null` when every column is kept).
-  - `suggestion_answered`: input file name, sha256, column, `rule` (its stable name), `answer` (`leave` or `change`), `pre_set` (the analyst kept the rule's own answer), `rows` it is about and `examples`, which follow the privacy setting (hashed, or left out with `"none"`). Written by the GUI for each suggestion shown when the column is kept or opened for splitting, not for every change of an answer.
-- Schema 2 added `column_checked` and the optional `recipe_id`, schema 3 `file_accepted`, schema 4 `suggestion_answered`, schema 5 `reading_confirmed` (the file and how it is read, only what differs from the default reading, the cells each preparation rule changed per column, and the columns to check again); older lines stay valid.
+  - `suggestion_answered`: input file name, sha256, column, `rule` (its stable name), `answer` (`leave` or `change`), `rows` it is about and `examples`, which follow the privacy setting (hashed, or left out with `"none"`). Written by the GUI with `change` when a suggestion is added, and with `leave` for each one still shown when the column is kept or opened for splitting.
+- Schema 2 added `column_checked` and the optional `recipe_id`, schema 3 `file_accepted`, schema 4 `suggestion_answered`, schema 5 `reading_confirmed` (the file and how it is read, only what differs from the default reading, the cells each preparation rule changed per column, and the columns to check again), and schema 6 dropped `pre_set` from `suggestion_answered`; older lines stay valid.
 - **Privacy:** with `values = "hashed"`, example values and top values are replaced by sha256 hashes; with `"none"` they are left out.
 - **Purpose:** training data for a later ranking model. Record features, not just outcomes.
 
@@ -1012,12 +1012,11 @@ A narrow **layer rail** at the very left of every screen, left of Progress / To 
 | Rule | Fires when | Proposal |
 |---|---|---|
 | Rare shapes | values whose shape covers < 0.3 % of rows; mentions a block if most sit together | move them to a column "‹name› Hinweis" |
-| Zero amounts | numeric column with values equal to 0 | leave (zero may be meant) / treat as empty |
-| Packed parts | a part kind other than words appears in most rows | split in layer 3 |
-| Same as another column | a token equals another column's value in the same row in most rows where it appears | remove from the text |
+| Zero amounts | numeric column with values equal to 0 | treat as empty |
+| Same as another column | a token equals another column's value in the same row in most rows where it appears | leave out of the leftover text |
 | Spelling variants | rare case or one-letter variants of a frequent word | unify the spelling |
 | Extra whitespace | double, leading or trailing spaces | clean up spaces |
-| Bracketed tail | bracketed text at the end of some values | leave / own column |
+| Bracketed tail | bracketed text at the end of some values | own column |
 | Placeholders | values like `-`, `k.A.`, `n/a`, `NULL` in an otherwise typed column | treat as empty |
 
 The suggestion shows its rule's name so the analyst sees why it fired.
@@ -1037,30 +1036,33 @@ Two new modules in `splitter-core`, both free of any GUI type, so the CLI and te
   - `RowFilter`: what a click on a graph or a suggestion's "see …" means (shapes, a part kind, a bracketed tail, values, a block of rows, a set of rows, an amount filter, a length range, spellings, character issues; one click is a set of one). `matches(row, value)` and `marks(value) -> Vec<Span>` give the rows to show and the parts to highlight. The GUI only holds the current `RowFilter`; it never decides itself which rows match.
   - The existing `csv_source::ColumnProfile` (filled rows only) is renamed `ColumnFill`, so the name means one thing.
 - `suggestion.rs`: the **rule catalogue**.
-  - `Rule`: one variant per rule in the table above, each with a stable name (`rare_shapes`, …), its view, its pre-set answer, its thresholds as named constants, and `fn find(&ColumnProfile, &RowContext) -> Option<Suggestion>`. `RowContext` holds the other columns' values of the same rows, for "same as another column" (`RowContext::of_source`).
+  - `Rule`: one variant per rule in the table above, each with a stable name (`rare_shapes`, …), its view, its thresholds as named constants, and `fn find(&ColumnProfile, &RowContext) -> Option<Suggestion>`. `RowContext` holds the other columns' values of the same rows, for "same as another column" (`RowContext::of_source`).
   - `FileColumns::read(source)` reads every column of a file once (the values shared, not copied, between the columns' contexts); `check(column)` gives a `ColumnCheck { profile, suggestions }`. The GUI profiles a file with it.
   - `Finding`: what the rule found, as data (rare shapes and their cluster, a part kind, the other column and a pattern, spelling aliases, placeholder values); the GUI and the CLI turn it into text in their language.
-  - `Suggestion { rule, finding, filter, rows, strength, examples, answer }`: `filter` is the `RowFilter` behind "see …"; `answer` is `Leave` or `Change`, pre-set by the rule (Leave for zero amounts and bracketed tails).
+  - `Suggestion { rule, finding, filter, rows, strength, examples }`: `filter` is the `RowFilter` behind "see …".
   - `Suggestions::for_column(profile, context)`: all rules, sorted by strength, at most `SHOWN` (6) shown, the rest counted.
-  - `Suggestion::prepared_step(column, suffixes) -> Option<PreparedStep>`: what a `Change` answer becomes in layer 3 (next section). `ColumnSuffixes` holds the words for new columns ("Hinweis", "Klammer" in German), passed in by the interface.
+  - `Suggestion::action(column, suffixes) -> SuggestedAction`: what a click adds (next section). `ColumnSuffixes` holds the words for new columns ("Hinweis", "Klammer" in German), passed in by the interface.
 - `ColumnVerdict::Keep` gets an optional `expected: Vec<String>`, the common shapes of the column when it was kept with "expect this in the next files" (`ShapeTally::common_shapes`, checked with `ShapeTally::meets`). It is read with a serde default, so existing `checks.toml` files stay valid. Taking over checks for the next file compares its shapes and sends the column back to "To check" when new shapes cover more than the rare-shape threshold.
 
-### How the choices reach layer 3
+### What a click on a suggestion does (rebuilt with 0.9.0)
 
-A `Change` answer never changes data by itself. It becomes a **prepared step** at the top of layer 3's to-do list, marked "from the column check", and is accepted, edited or declined there like any proposal. This keeps one place where rules are made and the decision log complete.
+The first version pre-set an answer per suggestion and carried the changes to layer 3 as prepared steps, to be accepted there. Users could not tell when a choice took effect, and columns already checked showed no suggestions. Now:
 
-| Rule | Prepared step in layer 3 |
+- **Nothing is pre-set, a click applies.** Each suggestion asks one question that names the change and the step it goes to. **Add** applies and saves it at once; the same place then shows what was added, with **Undo**.
+- **The saved rules are the state.** What was added is read from the reading (`ReadingSettings::rules_only_for`) and the recipe (`SuggestedStep::added_to`), so it is there again after reopening, and there is no second record to disagree.
+- **Always visible**, with its count, also for kept and split columns and when nothing was found.
+
+| Rule | Added to |
 |---|---|
-| Rare shapes | extract value, pattern from the rare shapes (`Shape::regex_body`, anchored), column "‹name› Hinweis" |
-| Zero amounts | ignore, pattern for a zero amount in the column's notation |
-| Packed parts | no step of its own: layer 3's proposals for that part kind come first |
-| Same as another column | ignore, pattern of that part kind (e.g. `\b\d{7}\b`) |
-| Spelling variants | the listed variants arrive as ticked corrections in the Refine list of the category step that covers them |
-| Extra whitespace | input setting `clean_spaces = true` in the recipe (new; collapses runs of spaces and trims before splitting; default false, so old recipes give the same output) |
-| Bracketed tail | extract value, pattern for bracketed text at the end, column "‹name› Klammer" |
-| Placeholders | ignore, pattern of the found placeholder values, anchored |
+| Extra whitespace, placeholders, zero amounts, spelling variants | layer 1: preparation rules scoped to this column. They run before splitting, so the original column in the output is clean as well. Placeholders and zeros are replaced as whole cells, spellings as whole words |
+| Rare shapes, bracketed tail | layer 3: extract value into "‹name› Hinweis" or "‹name› Klammer" |
+| Same as another column | layer 3: ignore, so the text is only left out of the leftover text. Not layer 1: the pattern may also match a number that differs from the other column, and a preparation would delete it silently |
 
-Core change: `ReviewSession::start` takes the prepared steps. Steps with a pattern become pinned proposals (`PreparedStep::candidate`, proposed by the rule's name) that come first and are shown even below the minimum coverage; proposals whose matches are of a preferred part kind come next; confirmed spellings are added as aliases to category proposals that contain the usual spelling; `CleanSpaces` sets `clean_spaces` on the recipe and the sample is read with it. `ReviewSession::prepared_step(id)` tells the interface which proposal came from the column check, so it can pre-select Ignore. `Workspace::start_review` passes the steps on and puts their rows into the sample, so a rare value is there to review.
+**Splitting is no suggestion**: it is layer 3 itself. `ColumnProfile::packed_part` marks such a column ("can be split"), keeps it under To check, and makes layer 3 the prominent button; layer 3's proposals for that part kind come first (`ProposalEngine::prefer`).
+
+Code: `Suggestion::action(column, suffixes)` gives a `SuggestedAction`, either `Prepare(rules)` or `AddStep(step)`. `FileChecks::take` and `take_back` apply it and undo a step, `prepare_without` undoes a preparation rule. `suggestion_panel.rs` draws the cards, `recipe_choice.rs` the choice of another recipe, which moved to layer 3; the key column moved to layer 1 (`ReadingSettings::key_column`). A review that is left with nothing decided leaves no recipe behind and the column open. Measured on 200,000 rows (release build): a click takes about 0.36 s in layer 1 and 0.26 s in layer 3.
+
+The phases and "Built in" notes below describe the first version where they mention prepared steps and answers.
 
 ### GUI
 
@@ -1119,7 +1121,7 @@ Controls that move through the workflow sit in a different place on every screen
 - **Step bar** (new; bottom edge of every screen, full window width, under the rail): moving one step. On the left **‹ back** one step. On the right the action that finishes this step and leads on, filled when it is the recommended way on, with the key on the button; at most one secondary button beside it. Between them one sentence: what the right-hand button will do, or why it is not available yet.
 - **Layer rail** (left, unchanged): the map. Where the analyst is, what each step holds, and a click on a step above to jump back to it.
 - **Header** (top): what is open (file, how it was read, project, column, recipe) and settings for the whole file (**Create project…**). No navigation; the folder breadcrumb becomes plain text.
-- **Page**: decisions about one item stay next to that item: suggestion answers, **Expect these shapes**, **Recipe and key column**, **Reopen** and **Review again** of a settled column, Accept / Ignore / Skip of a proposal, Undo and Manual rule.
+- **Page**: decisions about one item stay next to that item: suggestion answers, **Expect these shapes**, **Reopen** and **Review again** of a settled column, Accept / Ignore / Skip of a proposal, Undo and Manual rule.
 
 Back is in the bar and in the rail on purpose. The bar is the sequence (back, on), the rail is the map (jump). Step 1 has no step above it in the rail, yet needs a way back to choosing another file or folder, and a back key needs one fixed target.
 

@@ -17,7 +17,7 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const LOG_SCHEMA_VERSION: u32 = 5;
+pub const LOG_SCHEMA_VERSION: u32 = 6;
 
 pub trait DecisionSink: Send {
     fn record(&mut self, record: &LogRecord) -> Result<()>;
@@ -131,7 +131,6 @@ pub enum LogEvent {
         column: String,
         rule: String,
         answer: Answer,
-        pre_set: bool,
         rows: usize,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         examples: Vec<String>,
@@ -425,13 +424,15 @@ impl DecisionLog {
         })
     }
 
-    /// How the analyst answered a column check's suggestion, logged when the column is decided;
+    /// How the analyst answered a column check's suggestion: taken when they click it, left when
+    /// the column is decided without it;
     /// example values follow the privacy setting.
     pub fn suggestion_answered(
         &mut self,
         input: &SessionInput,
         column: &str,
         suggestion: &Suggestion,
+        answer: Answer,
     ) -> Result<()> {
         let examples = suggestion
             .examples
@@ -443,8 +444,7 @@ impl DecisionLog {
             sha256: input.sha256.to_string(),
             column: column.to_string(),
             rule: suggestion.rule.name().to_string(),
-            answer: suggestion.answer,
-            pre_set: suggestion.keeps_proposed_answer(),
+            answer,
             rows: suggestion.rows.len(),
             examples,
         })

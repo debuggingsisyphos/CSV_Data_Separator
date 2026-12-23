@@ -1,7 +1,5 @@
-use crate::language::texts;
 use splitter_core::{
-    Answer, ColumnCheck, ColumnProfile, ColumnSuffixes, ColumnVerdict, FileColumns, PreparedStep,
-    ProfileView, RowFilter, Suggestions,
+    ColumnCheck, ColumnProfile, ColumnVerdict, FileColumns, ProfileView, RowFilter, Suggestions,
 };
 use std::ops::Range;
 use std::sync::mpsc::{Receiver, channel};
@@ -76,10 +74,9 @@ impl ColumnInspection {
         &self.check.suggestions
     }
 
-    pub fn answer(&mut self, suggestion: usize, answer: Answer) {
-        if let Some(answered) = self.check.suggestions.all_mut().get_mut(suggestion) {
-            answered.answer = answer;
-        }
+    /// Whether the column is one to be split, or something in it catches the eye.
+    pub fn needs_a_look(&self) -> bool {
+        self.check.needs_a_look()
     }
 
     pub fn views(&self) -> &[ProfileView] {
@@ -164,26 +161,6 @@ impl ColumnInspection {
         }
     }
 
-    pub fn changes(&self) -> usize {
-        self.check
-            .suggestions
-            .all()
-            .iter()
-            .filter(|suggestion| suggestion.answer == Answer::Change)
-            .count()
-    }
-
-    pub fn prepared_steps(&self) -> Vec<PreparedStep> {
-        let column_check = &texts().column_check;
-        let suffixes = ColumnSuffixes {
-            note: column_check.note_suffix.to_string(),
-            bracketed: column_check.bracketed_suffix.to_string(),
-        };
-        self.check
-            .suggestions
-            .prepared_steps(self.check.profile.column(), &suffixes)
-    }
-
     /// Keeping the column, expecting its usual shapes in the next files if the analyst wants.
     pub fn keep_verdict(&self) -> ColumnVerdict {
         if self.expect_shapes {
@@ -261,18 +238,6 @@ mod tests {
         inspection.show_suggestion(placeholders);
         assert_eq!(inspection.current_view(), Some(ProfileView::FrequentValues));
         assert_eq!(inspection.shown_rows(), 2);
-    }
-
-    #[test]
-    fn answers_decide_which_changes_are_prepared() {
-        let mut inspection = prices_with_placeholders();
-        let changes = inspection.changes();
-        assert_eq!(inspection.prepared_steps().len(), changes);
-        for index in 0..inspection.suggestions().all().len() {
-            inspection.answer(index, Answer::Leave);
-        }
-        assert_eq!(inspection.changes(), 0);
-        assert!(inspection.prepared_steps().is_empty());
     }
 
     #[test]

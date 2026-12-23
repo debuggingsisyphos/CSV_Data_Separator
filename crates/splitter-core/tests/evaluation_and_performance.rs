@@ -178,7 +178,7 @@ fn a_hundred_thousand_rows_stay_within_the_time_budget() {
         &config,
         Path::new("."),
         log,
-        &[],
+        None,
     )
     .unwrap();
     assert!(session.current().is_some());

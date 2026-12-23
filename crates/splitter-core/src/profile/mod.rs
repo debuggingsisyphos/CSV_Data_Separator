@@ -15,6 +15,7 @@ pub use writing::{
 
 use crate::shape::Shape;
 use crate::text::Span;
+use std::collections::BTreeSet;
 use std::ops::{Range, RangeInclusive};
 
 pub(crate) fn is_filled(value: &str) -> bool {
@@ -136,6 +137,9 @@ pub struct ColumnProfile {
 }
 
 impl ColumnProfile {
+    const MOST_ROWS: f64 = 0.5;
+    const MIN_PACKED_PARTS: usize = 2;
+
     pub fn of(column: impl Into<String>, values: Vec<String>, delimiter: char) -> Self {
         let shapes = ShapeTally::of(&values);
         let positions = PositionStrip::of(values.len(), &shapes.rare_rows());
@@ -209,6 +213,30 @@ impl ColumnProfile {
             .filter(|(row, value)| filter.matches(*row, value))
             .map(|(row, _)| row)
             .collect()
+    }
+
+    /// The different values, as written, in the rows the filter shows.
+    pub fn distinct_values(&self, filter: &RowFilter) -> Vec<String> {
+        let values: BTreeSet<&String> = self
+            .rows_matching(filter)
+            .into_iter()
+            .map(|row| &self.values[row])
+            .collect();
+        values.into_iter().cloned().collect()
+    }
+
+    /// The kind of part most values contain beside others, if the values pack several parts:
+    /// such a column is there to be split.
+    pub fn packed_part(&self) -> Option<PartKind> {
+        let packs_several =
+            self.amounts.is_none() && self.parts.parts_per_value() >= Self::MIN_PACKED_PARTS as f64;
+        self.parts
+            .counts()
+            .iter()
+            .filter(|count| !matches!(count.kind, PartKind::Word | PartKind::Symbols))
+            .find(|count| self.parts.share(count) > Self::MOST_ROWS)
+            .filter(|_| packs_several)
+            .map(|count| count.kind)
     }
 
     pub fn is_available(&self, view: ProfileView) -> bool {

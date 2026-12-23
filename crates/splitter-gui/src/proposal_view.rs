@@ -119,7 +119,6 @@ impl ProposalSummary<'_> {
                 ui.with_layout(wrapping, |ui| {
                     ui.strong(origin.to_uppercase())
                         .on_hover_text(texts().proposed_by_whom(draft.proposer()));
-                    self.column_check_mark(ui);
                     ui.label(RichText::new(display).monospace().heading());
                     if draft.is_edited() {
                         ui.colored_label(ui.visuals().warn_fg_color, texts().edited)
@@ -128,21 +127,6 @@ impl ProposalSummary<'_> {
                 });
             });
         });
-    }
-
-    fn column_check_mark(&self, ui: &mut Ui) {
-        let prepared = self
-            .draft
-            .proposal()
-            .and_then(|proposal| self.session.prepared_step(&proposal.id));
-        let Some(prepared) = prepared else {
-            return;
-        };
-        let mut hint = texts().column_check.rule(prepared.rule).to_string();
-        if prepared.ignores() {
-            hint = format!("{hint}\n{}", texts().from_column_check_ignore);
-        }
-        ui.weak(texts().from_column_check).on_hover_text(hint);
     }
 
     /// What the rule finds, in the figures its type writes: values have counts, uniqueness

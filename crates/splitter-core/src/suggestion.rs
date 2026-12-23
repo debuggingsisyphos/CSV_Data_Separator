@@ -1,15 +1,17 @@
 use crate::csv_source::{CsvSource, RaggedRows};
 use crate::error::Result;
+use crate::identity::StepId;
 use crate::normalize::NormalizeOp;
 use crate::preparation::PreparationRule;
 use crate::profile::{
     AmountFilter, CharacterIssue, ColumnProfile, FrequentValues, PartKind, ProfileView, RowFilter,
     is_filled,
 };
-use crate::proposal::{Candidate, RowTally};
+use crate::proposal::RowTally;
+use crate::recipe::Recipe;
 use crate::rule::RuleDefinition;
 use crate::shape::Shape;
-use crate::step::ProposalKind;
+use crate::step::StepKind;
 use crate::text::Tokenizer;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -21,7 +23,6 @@ use std::sync::Arc;
 pub enum Rule {
     RareShapes,
     ZeroAmounts,
-    PackedParts,
     SameAsOtherColumn,
     SpellingVariants,
     ExtraWhitespace,
@@ -30,10 +31,9 @@ pub enum Rule {
 }
 
 impl Rule {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::RareShapes,
         Self::ZeroAmounts,
-        Self::PackedParts,
         Self::SameAsOtherColumn,
         Self::SpellingVariants,
         Self::ExtraWhitespace,
@@ -41,7 +41,6 @@ impl Rule {
         Self::Placeholders,
     ];
     const MOST_ROWS: f64 = 0.5;
-    const MIN_PACKED_PARTS: usize = 2;
     const MIN_AGREEMENT: f64 = 0.5;
     const MIN_SAME_SHARE: f64 = 0.05;
     const MAX_LISTED_VALUES: usize = 50;
@@ -56,7 +55,6 @@ impl Rule {
         match self {
             Self::RareShapes => "rare_shapes",
             Self::ZeroAmounts => "zero_amounts",
-            Self::PackedParts => "packed_parts",
             Self::SameAsOtherColumn => "same_as_other_column",
             Self::SpellingVariants => "spelling_variants",
             Self::ExtraWhitespace => "extra_whitespace",
@@ -70,18 +68,10 @@ impl Rule {
         match self {
             Self::RareShapes => ProfileView::Shapes,
             Self::ZeroAmounts => ProfileView::Distribution,
-            Self::PackedParts | Self::SameAsOtherColumn | Self::BracketedTail => ProfileView::Parts,
+            Self::SameAsOtherColumn | Self::BracketedTail => ProfileView::Parts,
             Self::SpellingVariants => ProfileView::Spellings,
             Self::ExtraWhitespace => ProfileView::Characters,
             Self::Placeholders => ProfileView::FrequentValues,
-        }
-    }
-
-    /// The answer the rule sets before the analyst decides.
-    fn proposed_answer(self) -> Answer {
-        match self {
-            Self::ZeroAmounts | Self::BracketedTail | Self::ExtraWhitespace => Answer::Leave,
-            _ => Answer::Change,
         }
     }
 
@@ -89,7 +79,6 @@ impl Rule {
         let (finding, filter) = match self {
             Self::RareShapes => Self::rare_shapes(profile)?,
             Self::ZeroAmounts => Self::zero_amounts(profile)?,
-            Self::PackedParts => Self::packed_parts(profile)?,
             Self::SameAsOtherColumn => Self::same_as_other_column(profile, context)?,
             Self::SpellingVariants => Self::spelling_variants(profile)?,
             Self::ExtraWhitespace => Self::extra_whitespace(profile)?,
@@ -126,20 +115,8 @@ impl Rule {
             mark: amounts.mark(),
             filter: AmountFilter::zero(),
         };
-        Some((Finding::ZeroAmounts, zeros))
-    }
-
-    fn packed_parts(profile: &ColumnProfile) -> Option<(Finding, RowFilter)> {
-        let parts = profile.parts();
-        let is_compound =
-            profile.amounts().is_none() && parts.parts_per_value() >= Self::MIN_PACKED_PARTS as f64;
-        let kind = parts
-            .counts()
-            .iter()
-            .filter(|count| !matches!(count.kind, PartKind::Word | PartKind::Symbols))
-            .find(|count| parts.share(count) > Self::MOST_ROWS)?
-            .kind;
-        is_compound.then_some((Finding::PackedParts { kind }, RowFilter::Part(kind)))
+        let values = profile.distinct_values(&zeros);
+        Some((Finding::ZeroAmounts { values }, zeros))
     }
 
     fn same_as_other_column(
@@ -211,11 +188,9 @@ impl Rule {
         let placeholder_rows: usize = placeholders.iter().map(|count| count.rows).sum();
         let is_otherwise_typed =
             crate::share(placeholder_rows, profile.filled_rows()) < Self::MOST_ROWS;
-        let values: Vec<String> = placeholders
-            .iter()
-            .map(|count| count.value.clone())
-            .collect();
-        let filter = RowFilter::Values(values.clone());
+        let listed = placeholders.iter().map(|count| count.value.clone());
+        let filter = RowFilter::Values(listed.collect());
+        let values = profile.distinct_values(&filter);
         (is_otherwise_typed && !values.is_empty())
             .then_some((Finding::Placeholders { values }, filter))
     }
@@ -289,16 +264,15 @@ impl SameValues {
     }
 }
 
-/// What a rule found, with what is needed to describe it and to prepare the change.
+/// What a rule found, with what is needed to describe it and to act on it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Finding {
     RareShapes {
         shapes: Vec<Shape>,
         cluster: Option<Range<usize>>,
     },
-    ZeroAmounts,
-    PackedParts {
-        kind: PartKind,
+    ZeroAmounts {
+        values: Vec<String>,
     },
     SameAsOtherColumn {
         other: String,
@@ -315,6 +289,7 @@ pub enum Finding {
     },
 }
 
+/// What became of a suggestion: the analyst left the column as it is, or took the action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Answer {
@@ -322,7 +297,8 @@ pub enum Answer {
     Change,
 }
 
-/// A finding offered to the analyst with an answer already set.
+/// A finding offered to the analyst with what can be done about it; nothing is done before
+/// they choose it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Suggestion {
     pub rule: Rule,
@@ -331,14 +307,10 @@ pub struct Suggestion {
     pub rows: Vec<usize>,
     pub strength: f64,
     pub examples: Vec<String>,
-    pub answer: Answer,
 }
 
 impl Suggestion {
     const EXAMPLES: usize = 3;
-    const EXAMPLE_SEPARATOR: &str = " | ";
-    const SAMPLE_ROWS: usize = 50;
-    const ZERO_AMOUNT_PATTERN: &str = r"^\s*\p{Sc}?\s*[-+]?0+(?:[.,]0+)?\s*\p{Sc}?\s*$";
     const BRACKETED_TAIL_PATTERN: &str = r"[(\[]([^()\[\]]*)[)\]]\s*$";
     const WHOLE_VALUE: (&str, &str) = (r"^\s*(", r")\s*$");
 
@@ -366,88 +338,57 @@ impl Suggestion {
             filter,
             rows,
             examples,
-            answer: rule.proposed_answer(),
         }
     }
 
-    /// Whether the analyst left the answer the rule set.
-    pub fn keeps_proposed_answer(&self) -> bool {
-        self.answer == self.rule.proposed_answer()
-    }
-
-    /// The preparation rule that settles the finding for the column, where the reading is the
-    /// place to change its cells: they are then clean in the output too, kept or split.
-    pub fn preparation_rule(&self, column: &str) -> Option<PreparationRule> {
-        match self.finding {
-            Finding::ExtraWhitespace => Some(PreparationRule::for_column(
-                NormalizeOp::CollapseSpaces,
+    /// What a click on the suggestion adds, and to which step of the work. A change of the
+    /// column's own cells is a preparation rule, so that it runs before everything else; what
+    /// makes a new column, or only leaves text out of the leftover, is a rule of the recipe.
+    pub fn action(&self, column: &str, suffixes: &ColumnSuffixes) -> SuggestedAction {
+        match &self.finding {
+            Finding::ExtraWhitespace => {
+                SuggestedAction::prepare(column, [NormalizeOp::CollapseSpaces])
+            }
+            Finding::ZeroAmounts { values } | Finding::Placeholders { values } => {
+                SuggestedAction::prepare(column, values.iter().map(|value| Self::emptied(value)))
+            }
+            Finding::SpellingVariants { aliases } => SuggestedAction::prepare(
                 column,
-            )),
-            _ => None,
-        }
-    }
-
-    /// What a Change answer becomes in the review of the column's values.
-    pub fn prepared_step(&self, column: &str, suffixes: &ColumnSuffixes) -> Option<PreparedStep> {
-        if self.answer == Answer::Leave {
-            return None;
-        }
-        let change = match &self.finding {
-            Finding::ExtraWhitespace => return None,
-            Finding::RareShapes { shapes, .. } => PreparedChange::Extract {
+                aliases
+                    .iter()
+                    .map(|(written, usual)| Self::respelled(written, usual)),
+            ),
+            Finding::RareShapes { shapes, .. } => SuggestedAction::AddStep(SuggestedStep {
+                kind: StepKind::ExtractValue,
                 pattern: Self::whole_value(shapes.iter().map(Shape::value_pattern)),
                 column: format!("{column} {}", suffixes.note),
-            },
-            Finding::ZeroAmounts => PreparedChange::Ignore {
-                pattern: Self::ZERO_AMOUNT_PATTERN.to_string(),
-            },
-            Finding::PackedParts { kind } => PreparedChange::PreferParts(*kind),
-            Finding::SameAsOtherColumn { pattern, .. } => PreparedChange::Ignore {
-                pattern: pattern.clone(),
-            },
-            Finding::SpellingVariants { aliases } => PreparedChange::Unify(aliases.clone()),
-            Finding::BracketedTail => PreparedChange::Extract {
+            }),
+            Finding::BracketedTail => SuggestedAction::AddStep(SuggestedStep {
+                kind: StepKind::ExtractValue,
                 pattern: Self::BRACKETED_TAIL_PATTERN.to_string(),
                 column: format!("{column} {}", suffixes.bracketed),
-            },
-            Finding::Placeholders { values } => PreparedChange::Ignore {
-                pattern: Self::whole_value(values.iter().map(|value| regex::escape(value.trim()))),
-            },
-        };
-        Some(PreparedStep {
-            rule: self.rule,
-            display: self.taken_text(&change),
-            change,
-            rows: self.rows.iter().copied().take(Self::SAMPLE_ROWS).collect(),
-        })
+            }),
+            Finding::SameAsOtherColumn { pattern, .. } => SuggestedAction::AddStep(SuggestedStep {
+                kind: StepKind::Ignore,
+                pattern: pattern.clone(),
+                column: String::new(),
+            }),
+        }
     }
 
-    /// The text the change's pattern takes from the examples, so that the review names what a
-    /// step removes or extracts rather than whole values.
-    fn taken_text(&self, change: &PreparedChange) -> String {
-        let whole_examples = self.examples.join(Self::EXAMPLE_SEPARATOR);
-        let (PreparedChange::Extract { pattern, .. } | PreparedChange::Ignore { pattern }) = change
-        else {
-            return whole_examples;
-        };
-        let Ok(regex) = regex::Regex::new(pattern) else {
-            return whole_examples;
-        };
-        let mut taken: Vec<&str> = Vec::new();
-        for found in self
-            .examples
-            .iter()
-            .filter_map(|example| regex.find(example))
-        {
-            let text = found.as_str().trim();
-            if !taken.contains(&text) {
-                taken.push(text);
-            }
+    fn emptied(value: &str) -> NormalizeOp {
+        NormalizeOp::Replace {
+            from: value.to_string(),
+            to: String::new(),
+            whole_cell: true,
         }
-        if taken.is_empty() {
-            whole_examples
-        } else {
-            taken.join(Self::EXAMPLE_SEPARATOR)
+    }
+
+    fn respelled(written: &str, usual: &str) -> NormalizeOp {
+        NormalizeOp::RegexReplace {
+            pattern: format!(r"\b{}\b", regex::escape(written)),
+            with: usual.replace('$', "$$"),
+            whole_cell: false,
         }
     }
 
@@ -474,45 +415,44 @@ impl Default for ColumnSuffixes {
     }
 }
 
-/// A change chosen in the column check, waiting in the review of the column's values.
+/// What a suggestion adds when it is taken.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PreparedStep {
-    pub rule: Rule,
-    pub display: String,
-    pub change: PreparedChange,
-    /// Rows the change is about, so that the review's sample contains them.
-    pub rows: Vec<usize>,
+pub enum SuggestedAction {
+    /// Rules of the reading, which change the column's cells before it is split.
+    Prepare(Vec<PreparationRule>),
+    /// A rule of the column's recipe.
+    AddStep(SuggestedStep),
 }
 
-impl PreparedStep {
-    /// The proposal the step becomes in the review, for the changes that make a step.
-    pub fn candidate(&self) -> Option<Candidate> {
-        let (pattern, suggested_name) = match &self.change {
-            PreparedChange::Extract { pattern, column } => (pattern, Some(column.clone())),
-            PreparedChange::Ignore { pattern } => (pattern, None),
-            _ => return None,
-        };
-        Some(Candidate {
-            kind: ProposalKind::Value,
-            rule: RuleDefinition::pattern(pattern.clone()),
-            proposer: self.rule.name(),
-            display: self.display.clone(),
-            suggested_name,
-        })
-    }
-
-    /// Whether the review should offer to ignore the matched text rather than keep it.
-    pub fn ignores(&self) -> bool {
-        matches!(self.change, PreparedChange::Ignore { .. })
+impl SuggestedAction {
+    fn prepare(column: &str, ops: impl IntoIterator<Item = NormalizeOp>) -> Self {
+        Self::Prepare(
+            ops.into_iter()
+                .map(|op| PreparationRule::for_column(op, column))
+                .collect(),
+        )
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum PreparedChange {
-    Extract { pattern: String, column: String },
-    Ignore { pattern: String },
-    PreferParts(PartKind),
-    Unify(BTreeMap<String, String>),
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SuggestedStep {
+    pub kind: StepKind,
+    pub pattern: String,
+    /// The new column's name; empty for a rule that only leaves text out.
+    pub column: String,
+}
+
+impl SuggestedStep {
+    /// The step of the recipe that does what this one suggests, once it was added.
+    pub fn added_to<'a>(&self, recipe: &'a Recipe) -> Option<&'a StepId> {
+        recipe
+            .ordered_steps()
+            .find(|(_, step)| {
+                step.kind() == self.kind
+                    && step.rule().pattern.as_deref() == Some(self.pattern.as_str())
+            })
+            .map(|(id, _)| id)
+    }
 }
 
 /// Every rule's suggestion for a column, strongest first.
@@ -537,10 +477,6 @@ impl Suggestions {
         &self.all
     }
 
-    pub fn all_mut(&mut self) -> &mut [Suggestion] {
-        &mut self.all
-    }
-
     pub fn shown(&self) -> &[Suggestion] {
         &self.all[..self.all.len().min(Self::SHOWN)]
     }
@@ -551,19 +487,6 @@ impl Suggestions {
 
     pub fn is_empty(&self) -> bool {
         self.all.is_empty()
-    }
-
-    pub fn has_changes(&self) -> bool {
-        self.all
-            .iter()
-            .any(|suggestion| suggestion.answer == Answer::Change)
-    }
-
-    pub fn prepared_steps(&self, column: &str, suffixes: &ColumnSuffixes) -> Vec<PreparedStep> {
-        self.all
-            .iter()
-            .filter_map(|suggestion| suggestion.prepared_step(column, suffixes))
-            .collect()
     }
 }
 
@@ -602,6 +525,13 @@ impl RowContext {
 pub struct ColumnCheck {
     pub profile: ColumnProfile,
     pub suggestions: Suggestions,
+}
+
+impl ColumnCheck {
+    /// Whether there is something to look at before the column is kept as it is.
+    pub fn needs_a_look(&self) -> bool {
+        !self.suggestions.is_empty() || self.profile.packed_part().is_some()
+    }
 }
 
 /// Every column of a file, read once, so that each can be checked against the others.
@@ -674,52 +604,5 @@ impl FileColumns {
             profile,
             suggestions,
         })
-    }
-}
-
-/// The prepared steps as the proposal engine uses them: pinned proposals first, then proposals
-/// of preferred part kinds, and confirmed spellings added to category proposals.
-#[derive(Debug, Clone, Default)]
-pub struct PreparedProposals {
-    pinned: Vec<Candidate>,
-    preferred_parts: Vec<PartKind>,
-    aliases: BTreeMap<String, String>,
-}
-
-impl PreparedProposals {
-    pub fn of(steps: &[PreparedStep]) -> Self {
-        let mut prepared = Self {
-            pinned: steps.iter().filter_map(PreparedStep::candidate).collect(),
-            ..Self::default()
-        };
-        for step in steps {
-            match &step.change {
-                PreparedChange::PreferParts(kind) => prepared.preferred_parts.push(*kind),
-                PreparedChange::Unify(aliases) => prepared.aliases.extend(aliases.clone()),
-                _ => {}
-            }
-        }
-        prepared
-    }
-
-    pub fn pinned(&self) -> &[Candidate] {
-        &self.pinned
-    }
-
-    pub fn prefers(&self, kind: Option<PartKind>) -> bool {
-        kind.is_some_and(|kind| self.preferred_parts.contains(&kind))
-    }
-
-    /// A category proposal also takes the confirmed spellings of its values.
-    pub fn with_aliases(&self, mut candidate: Candidate) -> Candidate {
-        if let Some(values) = &candidate.rule.values {
-            let confirmed = self
-                .aliases
-                .iter()
-                .filter(|(_, usual)| values.contains(usual))
-                .map(|(written, usual)| (written.clone(), usual.clone()));
-            candidate.rule.aliases.extend(confirmed);
-        }
-        candidate
     }
 }

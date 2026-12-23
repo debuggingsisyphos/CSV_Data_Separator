@@ -2,16 +2,15 @@ use crate::column_inspection::ColumnInspection;
 use crate::graphics::ViewDot;
 use crate::language::{ColumnCheckTexts, texts};
 use crate::profile_view::ProfileViewPanel;
-use crate::widgets::{VALUE_SEPARATOR, shortened};
+use crate::widgets::VALUE_SEPARATOR;
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align, Button, Frame, Key, Label, Layout, Modifiers, RichText, ScrollArea, TextFormat,
-    TextStyle, Ui, scroll_area::ScrollBarVisibility,
+    Button, Key, Label, Modifiers, RichText, ScrollArea, TextFormat, TextStyle, Ui,
+    scroll_area::ScrollBarVisibility,
 };
-use splitter_core::{Answer, CharacterIssue, PreparationRule, RowFilter, Span, Suggestion};
+use splitter_core::{CharacterIssue, RowFilter, Span};
 
-/// A column being judged: its values on the left, a view of its profile on the right, the
-/// suggestions and what follows from them below.
+/// A column being judged: its values on the left, a view of its profile on the right.
 pub struct ColumnPage<'a> {
     pub inspection: &'a mut ColumnInspection,
 }
@@ -19,8 +18,6 @@ pub struct ColumnPage<'a> {
 impl ColumnPage<'_> {
     const ROW_NUMBER_WIDTH: f32 = 56.0;
     const ROW_SPACING: f32 = 4.0;
-    const EXAMPLE_PADDING: &'static str = " ";
-    const EXAMPLE_CHARS: usize = 32;
     const HIDDEN_SPACE: char = '·';
     const VISIBLE_ISSUES: [CharacterIssue; 4] = [
         CharacterIssue::LeadingSpace,
@@ -206,108 +203,15 @@ impl ColumnPage<'_> {
         }
     }
 
-    /// The suggestions with their answers; returns the preparation rule one of them asked for.
-    pub fn suggestions(&mut self, ui: &mut Ui) -> Option<PreparationRule> {
+    /// How far the column is, or what is in it to split, and how many views were looked at.
+    pub fn decision_note(inspection: &ColumnInspection, started: bool) -> String {
         let says = Self::says();
-        let suggestions = self.inspection.suggestions();
-        if suggestions.is_empty() {
-            return None;
-        }
-        ui.horizontal(|ui| {
-            let title = format!("{} ({})", says.suggestions_title, suggestions.all().len());
-            ui.label(RichText::new(title).strong());
-            ui.weak(says.suggestions_note);
-        });
-        let column = self.inspection.profile().column().to_string();
-        let shown = suggestions.shown().to_vec();
-        let hidden = suggestions.hidden();
-        let mut answered = None;
-        let mut opened = None;
-        let mut prepared = None;
-        for (index, suggestion) in shown.iter().enumerate() {
-            Frame::group(ui.style()).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        match suggestion.preparation_rule(&column) {
-                            Some(rule) => {
-                                let reading = &texts().reading;
-                                let clicked = ui
-                                    .button(reading.clean_with_rule)
-                                    .on_hover_text(reading.clean_with_rule_hint)
-                                    .clicked();
-                                if clicked {
-                                    prepared = Some(rule);
-                                }
-                            }
-                            None => {
-                                let mut answer = suggestion.answer;
-                                let change = says.change(suggestion.rule, &column);
-                                ui.selectable_value(&mut answer, Answer::Change, change);
-                                ui.selectable_value(&mut answer, Answer::Leave, says.leave);
-                                if answer != suggestion.answer {
-                                    answered = Some((index, answer));
-                                }
-                            }
-                        }
-                        ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                            if self.evidence(ui, suggestion) {
-                                opened = Some(index);
-                            }
-                        });
-                    });
-                });
-            });
-        }
-        if hidden > 0 {
-            ui.weak(says.weaker_suggestions.of(hidden));
-        }
-        if let Some((index, answer)) = answered {
-            self.inspection.answer(index, answer);
-        }
-        if let Some(index) = opened {
-            self.inspection.show_suggestion(index);
-        }
-        prepared
-    }
-
-    /// What a suggestion found and its examples; returns whether its view was asked for.
-    fn evidence(&self, ui: &mut Ui, suggestion: &Suggestion) -> bool {
-        let says = Self::says();
-        let finding = says.finding(&suggestion.finding, &suggestion.rows, |count| {
-            texts().number(count)
-        });
-        ui.label(RichText::new(finding).strong());
-        ui.horizontal_wrapped(|ui| {
-            let rule = format!("{} {} ·", says.rule_prefix, says.rule(suggestion.rule));
-            ui.label(RichText::new(rule).small().weak());
-            let visuals = ui.visuals().clone();
-            for example in &suggestion.examples {
-                let example = shortened(example, Self::EXAMPLE_CHARS);
-                let padded = format!("{pad}{example}{pad}", pad = Self::EXAMPLE_PADDING);
-                ui.label(
-                    RichText::new(padded)
-                        .monospace()
-                        .color(visuals.warn_fg_color)
-                        .background_color(visuals.widgets.inactive.bg_fill),
-                );
-            }
-            if suggestion.rule == splitter_core::Rule::ZeroAmounts {
-                ui.weak(says.zero_amounts_detail);
-            }
-            let see = format!("{} {}", says.see, says.view(suggestion.rule.view()));
-            ui.link(see).clicked()
-        })
-        .inner
-    }
-
-    /// What the answers chosen so far mean, and how many views were looked at.
-    pub fn decision_note(inspection: &ColumnInspection) -> String {
-        let says = Self::says();
-        let changes = inspection.changes();
-        let sentence = match changes {
-            0 => says.nothing_chosen.to_string(),
-            _ => says.changes_chosen.fill(&[&says.changes.of(changes)]),
+        let sentence = if started {
+            says.splitting_started
+        } else if inspection.profile().packed_part().is_some() {
+            says.several_parts
+        } else {
+            says.stays_as_it_is
         };
         let seen = says
             .views_seen
@@ -315,17 +219,8 @@ impl ColumnPage<'_> {
         format!("{sentence}{VALUE_SEPARATOR}{seen}")
     }
 
-    /// What follows from the answers: kept as it is, the shapes to expect in the next files;
-    /// changed, the changes wait in step 3.
-    pub fn follow_up(ui: &mut Ui, inspection: &mut ColumnInspection) {
-        if inspection.changes() == 0 {
-            Self::expectation(ui, inspection);
-        } else {
-            ui.weak(Self::says().changes_waiting);
-        }
-    }
-
-    fn expectation(ui: &mut Ui, inspection: &mut ColumnInspection) {
+    /// The shapes to expect in the next files, for a column that is kept as it is.
+    pub fn expectation(ui: &mut Ui, inspection: &mut ColumnInspection) {
         let shapes: Vec<String> = inspection
             .profile()
             .shapes()

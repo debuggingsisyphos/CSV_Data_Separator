@@ -81,14 +81,14 @@ impl Decision {
         }
     }
 
-    fn button(self, ui: &Ui, kind: StepKind, suggested: Self) -> Button<'static> {
+    fn button(self, ui: &Ui, kind: StepKind) -> Button<'static> {
         let label = self.label(kind);
         let button = match self {
-            _ if self == suggested => primary_button(ui, label),
+            Self::Accept => primary_button(ui, label),
             Self::HardDecline => Button::new(RichText::new(label).weak()).frame(false),
             _ => Button::new(label),
         };
-        button.shortcut_text(key_hint(ui, self.key().name(), self == suggested))
+        button.shortcut_text(key_hint(ui, self.key().name(), self == Self::Accept))
     }
 }
 
@@ -113,7 +113,6 @@ impl OpenRule {
 #[derive(Default)]
 pub struct DecisionBar {
     open: Option<OpenRule>,
-    suggested: Decision,
     column_name: String,
     focus_column_name: bool,
     confirming_hard_decline: bool,
@@ -138,11 +137,6 @@ impl DecisionBar {
             return;
         }
         self.open = open;
-        self.suggested = if session.suggests_ignoring() {
-            Decision::Ignore
-        } else {
-            Decision::Accept
-        };
         self.column_name = draft
             .and_then(RuleDraft::suggested_name)
             .unwrap_or_default()
@@ -170,12 +164,6 @@ impl DecisionBar {
             .horizontal_wrapped(|ui| {
                 let mut chosen = None;
                 let offered = |decision: Decision| decision.applies_to(session, draft);
-                if self.suggested == Decision::Ignore && offered(Decision::Ignore) {
-                    if self.offer(ui, Decision::Ignore, kind) {
-                        chosen = Some(Decision::Ignore);
-                    }
-                    ui.separator();
-                }
                 let mut entered_name = false;
                 if names_column {
                     ui.label(texts().column_name);
@@ -196,7 +184,7 @@ impl DecisionBar {
                 } else {
                     texts().accept_needs_name
                 };
-                let accept = Decision::Accept.button(ui, kind, self.suggested);
+                let accept = Decision::Accept.button(ui, kind);
                 let accepted = ui
                     .add_enabled(ready, accept)
                     .on_hover_text(Decision::Accept.hint(kind))
@@ -208,7 +196,7 @@ impl DecisionBar {
                 ui.separator();
                 let secondary = Decision::SECONDARY
                     .into_iter()
-                    .filter(|decision| offered(*decision) && *decision != self.suggested);
+                    .filter(|decision| offered(*decision));
                 for decision in secondary {
                     if self.offer(ui, decision, kind) {
                         chosen = Some(decision);
@@ -328,7 +316,7 @@ impl DecisionBar {
     }
 
     fn offer(&self, ui: &mut Ui, decision: Decision, kind: StepKind) -> bool {
-        ui.add(decision.button(ui, kind, self.suggested))
+        ui.add(decision.button(ui, kind))
             .on_hover_text(decision.hint(kind))
             .clicked()
     }

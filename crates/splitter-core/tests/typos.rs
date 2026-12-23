@@ -86,7 +86,7 @@ fn brand_review() -> ReviewSession {
         &config,
         Path::new("."),
         log,
-        &[],
+        None,
     )
     .unwrap();
     let brand_proposal = session

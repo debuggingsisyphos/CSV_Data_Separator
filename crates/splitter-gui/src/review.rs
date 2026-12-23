@@ -8,12 +8,14 @@ use crate::language::{Layer, Template, texts};
 use crate::notices::{Offer, Remedy, StatusLine, Toast};
 use crate::pages::{ApplyPage, TestPage};
 use crate::proposal_view::{ProposalEditor, ProposalSummary};
+use crate::recipe_choice::RecipeChoice;
 use crate::rule_editor::{ColumnPreparation, EditorOutcome};
 use crate::todo_list::TodoList;
 use crate::tutorial::{Moment, Tutorial};
 use crate::widgets::{LayerRail, StepBar, StepMove, VALUE_SEPARATOR, file_name, path_label};
 use eframe::egui::{
-    Align, Button, CentralPanel, Context, Key, Layout, Modifiers, Panel, RichText, TextWrapMode, Ui,
+    Align, Align2, Button, CentralPanel, Context, Key, Layout, Modifiers, Panel, RichText,
+    TextWrapMode, Ui, Window,
 };
 use splitter_core::{
     ColumnChange, Fix, OnMultiple, ProposalId, ReviewSession, RuleDraft, StepId, StepKind,
@@ -193,6 +195,7 @@ pub struct ReviewScreen {
     todo: TodoList,
     decision_bar: DecisionBar,
     preparing: Option<ColumnPreparation>,
+    choosing_recipe: bool,
     apply: ApplyPage,
     test: TestPage,
     toast: Option<Toast>,
@@ -225,6 +228,7 @@ impl ReviewScreen {
             tab: Tab::Review,
             decision_bar,
             preparing: None,
+            choosing_recipe: false,
             toast: None,
             status: StatusLine::default(),
             tutorial: None,
@@ -262,6 +266,7 @@ impl ReviewScreen {
             }
         }
         self.preparation(ui.ctx());
+        self.recipe_window(ui.ctx());
         command = command.or(self.dialogs(ui.ctx()));
         command = command.or(self.toast(ui.ctx()));
         command = command.or(self.shortcut(ui));
@@ -332,7 +337,7 @@ impl ReviewScreen {
     }
 
     fn has_dialog_open(&self) -> bool {
-        self.preparing.is_some() || self.decision_bar.is_confirming()
+        self.preparing.is_some() || self.choosing_recipe || self.decision_bar.is_confirming()
     }
 
     /// The rule editor for the column; a rule added reads the file again and restarts the
@@ -350,18 +355,62 @@ impl ReviewScreen {
             return;
         };
         let rules = [rule];
-        let restarted = self.file.prepare_further(&rules).and_then(|_| {
-            let opened = &self.file.opened;
-            let recipe = self.session.recipe().clone();
-            Ok(opened.workspace.start_review(&opened.source, recipe, &[])?)
-        });
+        let restarted = self
+            .file
+            .prepare_further(&rules)
+            .and_then(|_| self.file.session_with(self.session.recipe().clone()));
         if let Some(session) = self.status.report(restarted) {
-            self.decision_bar.follow(&session);
-            self.view = SessionView::of(&session);
-            self.column = ColumnBrowser::of(&session);
-            self.todo = TodoList::new(&session);
-            self.session = session;
+            self.go_on_with(session);
             self.status.info(FileScreen::rules_added(&rules));
+        }
+    }
+
+    /// Shows another review in the place of this one, with nothing of the old one left open.
+    fn go_on_with(&mut self, session: ReviewSession) {
+        self.decision_bar.clear();
+        self.decision_bar.follow(&session);
+        self.view = SessionView::of(&session);
+        self.column = ColumnBrowser::of(&session);
+        self.todo = TodoList::new(&session);
+        self.session = session;
+    }
+
+    /// The choice of another recipe for the column; this one is saved after every decision, so
+    /// nothing is lost by changing over.
+    fn recipe_window(&mut self, context: &Context) {
+        if !self.choosing_recipe {
+            return;
+        }
+        let mut open = true;
+        Window::new(texts().change_recipe)
+            .open(&mut open)
+            .pivot(Align2::CENTER_CENTER)
+            .default_pos(context.content_rect().center())
+            .collapsible(false)
+            .resizable(false)
+            .show(context, |ui| {
+                RecipeChoice {
+                    checks: &mut self.file,
+                    status: &mut self.status,
+                }
+                .show(ui);
+            });
+        let chosen = self
+            .file
+            .recipe()
+            .map(|check| check.path.clone())
+            .filter(|path| *path != self.recipe_path);
+        self.choosing_recipe = open && chosen.is_none();
+        if chosen.is_none() {
+            return;
+        }
+        let started = self.file.start_review();
+        if let Some((session, recipe_path)) = self.status.report(started) {
+            self.recipe_path = recipe_path;
+            self.toast = None;
+            self.go_on_with(session);
+        } else {
+            self.file.choose_recipe(self.recipe_path.clone());
         }
     }
 
@@ -473,14 +522,14 @@ impl ReviewScreen {
     }
 
     /// The file, column and recipe, shortened where the window is narrow.
-    fn identity_row(&self, ui: &mut Ui) {
+    fn identity_row(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
             self.identity(ui);
         });
     }
 
-    fn identity(&self, ui: &mut Ui) {
+    fn identity(&mut self, ui: &mut Ui) {
         ui.heading(self.session.input().file_name.as_str())
             .on_hover_text(self.file.opened.path.display().to_string());
         ui.label(format!(
@@ -490,6 +539,14 @@ impl ReviewScreen {
         ));
         ui.weak(texts().recipe_file);
         path_label(ui, &self.recipe_path);
+        if self.tutorial.is_none()
+            && ui
+                .link(texts().change_recipe)
+                .on_hover_text(texts().change_recipe_hint)
+                .clicked()
+        {
+            self.choosing_recipe = true;
+        }
         if self.file.opened.workspace.project().is_none() {
             ui.weak(texts().without_decision_log)
                 .on_hover_text(texts().no_decision_log);

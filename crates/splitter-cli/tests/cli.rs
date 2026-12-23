@@ -104,7 +104,7 @@ fn profile_lines_up_the_shape_counts_and_names_the_rule_of_each_suggestion() {
         .args(["--column", "Bezeichnung"])
         .run()
         .success()
-        .stdout_contains("rule: packed_parts");
+        .stdout_contains("most values pack several parts");
     let stdout = String::from_utf8_lossy(&finished.0.stdout);
     let count_columns: Vec<usize> = stdout
         .lines()

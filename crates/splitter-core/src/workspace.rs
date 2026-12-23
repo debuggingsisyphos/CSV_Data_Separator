@@ -4,6 +4,7 @@ use crate::csv_source::{ColumnSample, CsvSource};
 use crate::decision_log::DecisionLog;
 use crate::error::{Result, SplitterError};
 use crate::evaluation::{EvaluationReport, GoldStandard};
+use crate::profile::PartKind;
 use crate::project::{Project, ProjectConfig};
 use crate::reading::{ColumnFingerprints, ReadingChange, ReadingSettings};
 use crate::reading_findings::{CharacterInventory, ReadingFinding};
@@ -11,7 +12,6 @@ use crate::recipe::Recipe;
 use crate::replacing_file::ReplacingFile;
 use crate::session::{ReviewSession, SessionInput};
 use crate::split::CompiledRecipe;
-use crate::suggestion::PreparedStep;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
@@ -432,20 +432,15 @@ impl Workspace {
         &self,
         source: &CsvSource,
         mut recipe: Recipe,
-        prepared: &[PreparedStep],
+        preferred_part: Option<PartKind>,
     ) -> Result<ReviewSession> {
         recipe.input.remember_reading(source.reading());
         let values = source.column_values(&recipe.input.column)?;
         let rows = values.len();
-        let wanted_rows: Vec<usize> = prepared
-            .iter()
-            .flat_map(|step| step.rows.iter().copied())
-            .collect();
-        let sample = ColumnSample::evenly_spaced_including(
+        let sample = ColumnSample::evenly_spaced(
             &recipe.input.column,
             values,
             self.config().proposals.sample_size,
-            &wanted_rows,
         );
         let log = self.decision_log(&recipe)?;
         ReviewSession::start(
@@ -455,7 +450,7 @@ impl Workspace {
             &self.config(),
             self.base_dir(),
             log,
-            prepared,
+            preferred_part,
         )
     }
 

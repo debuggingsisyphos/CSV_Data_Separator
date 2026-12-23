@@ -1,8 +1,8 @@
 use crate::render::{LabeledWrite, VALUE_SEPARATOR, counts, percent};
 use console::style;
 use splitter_core::{
-    Answer, CharacterIssue, ColumnProfile, Finding, PartKind, ProfileView, Rule, Suggestion,
-    Suggestions,
+    CharacterIssue, ColumnProfile, ColumnSuffixes, Finding, PartKind, ProfileView, SuggestedAction,
+    Suggestion, Suggestions,
 };
 use std::fmt;
 
@@ -202,7 +202,13 @@ impl ProfileReport<'_> {
     fn suggestions(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let suggestions = self.suggestions;
         writeln!(formatter, "{}", style("Suggestions").bold())?;
-        if suggestions.is_empty() {
+        if let Some(kind) = self.profile.packed_part() {
+            writeln!(
+                formatter,
+                "  most values pack several parts, among them a {}: the review splits them",
+                part_name(kind)
+            )?;
+        } else if suggestions.is_empty() {
             return writeln!(formatter, "  none: the column looks fine");
         }
         for suggestion in suggestions.shown() {
@@ -231,13 +237,10 @@ impl ProfileReport<'_> {
             "      e.g. {}",
             suggestion.examples.join(VALUE_SEPARATOR)
         )?;
-        let proposed = match suggestion.preparation_rule(self.profile.column()) {
-            Some(rule) => format!("the preparation rule \"{}\" in the reading", rule.op),
-            None => answer_text(suggestion.rule, suggestion.answer).to_string(),
-        };
+        let action = action_text(suggestion, self.profile.column());
         writeln!(
             formatter,
-            "      rule: {} · see {} · proposed: {proposed}",
+            "      rule: {} · see {} · possible: {action}",
             suggestion.rule.name(),
             view_name(suggestion.rule.view()),
         )
@@ -291,8 +294,7 @@ fn finding_text(finding: &Finding, column: &str) -> String {
             });
             format!("rare shapes {}{place}", shapes.join(VALUE_SEPARATOR))
         }
-        Finding::ZeroAmounts => "amounts equal to zero".to_string(),
-        Finding::PackedParts { kind } => format!("most values contain a {}", part_name(*kind)),
+        Finding::ZeroAmounts { .. } => "amounts equal to zero".to_string(),
         Finding::SameAsOtherColumn { other, kind, .. } => {
             format!(
                 "a {} equals column '{other}' of the same row",
@@ -317,15 +319,16 @@ fn finding_text(finding: &Finding, column: &str) -> String {
     }
 }
 
-fn answer_text(rule: Rule, answer: Answer) -> &'static str {
-    match (rule, answer) {
-        (_, Answer::Leave) => "leave",
-        (Rule::RareShapes, Answer::Change) => "move to a note column",
-        (Rule::ZeroAmounts | Rule::Placeholders, Answer::Change) => "treat as empty",
-        (Rule::PackedParts, Answer::Change) => "split in the review",
-        (Rule::SameAsOtherColumn, Answer::Change) => "remove from the text",
-        (Rule::SpellingVariants, Answer::Change) => "unify the spelling",
-        (Rule::BracketedTail, Answer::Change) => "own column",
-        (Rule::ExtraWhitespace, Answer::Change) => "collapse the spaces",
+/// What a click on the suggestion in the window adds, and to which step.
+fn action_text(suggestion: &Suggestion, column: &str) -> String {
+    match suggestion.action(column, &ColumnSuffixes::default()) {
+        SuggestedAction::Prepare(rules) => {
+            let ops: Vec<String> = rules.iter().map(|rule| rule.op.to_string()).collect();
+            format!("prepare in step 1: {}", ops.join(VALUE_SEPARATOR))
+        }
+        SuggestedAction::AddStep(step) if step.column.is_empty() => {
+            "leave out of the leftover text in step 3".to_string()
+        }
+        SuggestedAction::AddStep(step) => format!("own column '{}' in step 3", step.column),
     }
 }

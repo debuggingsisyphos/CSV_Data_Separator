@@ -140,8 +140,6 @@ pub struct ReadingTexts {
     pub only_plain_characters: &'static str,
     pub columns_counted: Counted,
 
-    pub clean_with_rule: &'static str,
-    pub clean_with_rule_hint: &'static str,
     pub prepare_column: &'static str,
     pub prepare_column_hint: &'static str,
     pub rule_added: Template,

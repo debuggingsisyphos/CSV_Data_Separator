@@ -35,7 +35,7 @@ fn write(directory: &Path, name: &str, text: &str) -> PathBuf {
 fn recipe_made_on(workspace: &Workspace, source: &CsvSource) -> Recipe {
     let input = InputSettings::new(COLUMN, None, source.dialect());
     workspace
-        .start_review(source, Recipe::new("bezeichnung", input), &[])
+        .start_review(source, Recipe::new("bezeichnung", input), None)
         .unwrap()
         .recipe()
         .clone()

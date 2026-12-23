@@ -5,17 +5,19 @@ use crate::file_dialog::FileChoice;
 use crate::graphics::{Mark, ShareBar};
 use crate::language::{Layer, texts, visible};
 use crate::notices::{Offer, Remedy, StatusLine};
-use crate::opened_csv::{OpenedCsv, RecipeStatus};
+use crate::opened_csv::{OpenedCsv, RecipeCheck};
 use crate::pages::FileOutputPage;
+use crate::recipe_choice::RecipeChoice;
 use crate::review::{FinishedReview, Leave, ReviewScreen};
+use crate::suggestion_panel::{SuggestionMove, SuggestionPanel};
 use crate::widgets::{LayerRail, StepBar, StepMove, VALUE_SEPARATOR, file_name, path_label};
 use eframe::egui::{
-    Button, CentralPanel, CollapsingHeader, ComboBox, Grid, KeyboardShortcut, Modifiers, Panel,
-    RichText, ScrollArea, Ui,
+    Button, CentralPanel, CollapsingHeader, KeyboardShortcut, Modifiers, Panel, RichText,
+    ScrollArea, Ui,
 };
 use splitter_core::{
-    CsvFolder, Fix, NormalizeOp, PreparationRule, RaggedRows, ReadingSettings, TextEncoding,
-    Workspace,
+    CsvFolder, Fix, NormalizeOp, PreparationRule, RaggedRows, ReadingChange, ReadingSettings,
+    TextEncoding, Workspace,
 };
 use std::path::Path;
 use std::time::Duration;
@@ -34,6 +36,7 @@ enum Action {
     Accept,
     NextFile,
     Prepare(Vec<PreparationRule>),
+    Suggested(SuggestionMove),
 }
 
 /// One file's columns as a to-do list: each is judged from its profile and the suggestions, then
@@ -48,10 +51,7 @@ impl FileScreen {
     const LIST_WIDTH: f32 = 250.0;
     const VALUES_WIDTH: f32 = 380.0;
     const SECTION_SPACING: f32 = 12.0;
-    const SUGGESTIONS_SHARE_OF_HEIGHT: f32 = 0.34;
     const READING_REPAINT: Duration = Duration::from_millis(100);
-    const RECIPE_LIST_WIDTH: f32 = 360.0;
-    const FORM_SPACING: [f32; 2] = [16.0, 10.0];
     const KEEP_SHORTCUT: KeyboardShortcut =
         KeyboardShortcut::new(Modifiers::NONE, ColumnPage::KEEP_KEY);
     const BREADCRUMB_SEPARATOR: &'static str = "›";
@@ -143,22 +143,17 @@ impl FileScreen {
         if !done {
             screen.checks.choose(&finished.column);
         }
-        if let Some(summary) = screen.status.report(finished.summary) {
+        let summary = screen.status.report(finished.summary);
+        let is_kept = screen.status.report(recorded).unwrap_or_default();
+        if let Some(summary) = summary.filter(|_| is_kept) {
             screen.status.info(summary);
         }
-        screen.status.report(recorded);
         screen
     }
 
     /// Starts the review of the selected column.
     pub fn split(mut self: Box<Self>) -> Result<ReviewScreen, Box<Self>> {
-        let prepared = self
-            .checks
-            .selected()
-            .and_then(|column| column.inspection.as_ref())
-            .map(|inspection| inspection.prepared_steps())
-            .unwrap_or_default();
-        let started = self.checks.start_session(&prepared);
+        let started = self.checks.start_review();
         match self.status.report(started) {
             Some((session, recipe_path)) => {
                 Ok(ReviewScreen::new(session, self.checks, recipe_path))
@@ -207,12 +202,9 @@ impl FileScreen {
         let column = selected.map_or(says.choose_a_column.to_string(), |column| {
             column.name.clone()
         });
-        let changes = selected
-            .and_then(|column| column.inspection.as_ref())
-            .map_or(0, |inspection| inspection.changes());
-        let values = match changes {
-            0 => says.nothing_to_change.to_string(),
-            _ => says.changes_ready.of(changes),
+        let values = match selected.and_then(FileColumn::packed_part) {
+            Some(_) => says.can_be_split,
+            None => says.nothing_to_split,
         };
         LayerRail::at(Layer::Column)
             .detail(Layer::File, file_name(&self.checks.opened.path))
@@ -252,20 +244,21 @@ impl FileScreen {
             }
             FileStage::Reading => StepBar::new(says.reading_column)
                 .primary(StepMove::new(says.go_to_values, Action::Split).enabled(false)),
-            FileStage::Deciding { changes } => {
-                let note = self
-                    .checks
-                    .selected()
+            FileStage::Deciding { splits } => {
+                let selected = self.checks.selected();
+                let started =
+                    selected.is_some_and(|column| column.state() == ColumnState::InProgress);
+                let note = selected
                     .and_then(|column| column.inspection.as_ref())
-                    .map(ColumnPage::decision_note)
+                    .map(|inspection| ColumnPage::decision_note(inspection, started))
                     .unwrap_or_default();
                 let column = column.unwrap_or_default();
                 let can_split = self.checks.can_split();
                 let keep = Action::Keep(column);
                 let bar = StepBar::new(note);
-                if changes > 0 {
+                if splits {
                     bar.secondary(
-                        StepMove::new(says.leave, keep)
+                        StepMove::new(says.do_not_split, keep)
                             .hint(says.keep_and_next_hint)
                             .key(Self::KEEP_SHORTCUT),
                     )
@@ -387,19 +380,45 @@ impl FileScreen {
             Action::Prepare(rules) => {
                 let decided = self.decided_columns();
                 self.checks.prepare_further(&rules).map(|change| {
-                    let mut said = Self::rules_added(&rules);
-                    let undone: Vec<String> = change.among(&decided).touched().cloned().collect();
-                    if !undone.is_empty() {
-                        let columns = undone.join(VALUE_SEPARATOR);
-                        let again = texts().columns_to_check_again.fill(&[&columns]);
-                        said = format!("{said}{VALUE_SEPARATOR}{again}");
+                    let said = Self::rules_added(&rules);
+                    match Self::to_check_again(change, &decided) {
+                        Some(again) => self.status.info(format!("{said}{VALUE_SEPARATOR}{again}")),
+                        None => self.status.info(said),
                     }
-                    self.status.info(said);
                 })
             }
+            Action::Suggested(chosen) => self.follow_suggestion(chosen),
         };
         self.status.report(outcome);
         None
+    }
+
+    /// Does or undoes what a suggestion offers, and names the columns that need another look.
+    fn follow_suggestion(&mut self, chosen: SuggestionMove) -> anyhow::Result<()> {
+        let decided = self.decided_columns();
+        let change = match chosen {
+            SuggestionMove::Take(suggestion) => self.checks.take(&suggestion)?,
+            SuggestionMove::RemoveRule(rule) => self.checks.prepare_without(&rule)?,
+            SuggestionMove::RemoveStep(step) => {
+                self.checks.take_back(&step)?;
+                ReadingChange::default()
+            }
+        };
+        match Self::to_check_again(change, &decided) {
+            Some(again) => self.status.info(again),
+            None => self.status.clear(),
+        }
+        Ok(())
+    }
+
+    /// Which decided columns a changed reading sends back, in words.
+    fn to_check_again(change: ReadingChange, decided: &[String]) -> Option<String> {
+        let undone: Vec<String> = change.among(decided).touched().cloned().collect();
+        (!undone.is_empty()).then(|| {
+            texts()
+                .columns_to_check_again
+                .fill(&[&undone.join(VALUE_SEPARATOR)])
+        })
     }
 
     /// What a status line says about rules added from a later step.
@@ -627,7 +646,10 @@ impl FileScreen {
                     .on_hover_text(says.look_again_hint);
             }
             _ if state == ColumnState::ToCheck => {
-                let note = says.suggestions.of(suggestions);
+                let note = match suggestions {
+                    0 => says.can_be_split.to_string(),
+                    _ => says.suggestions.of(suggestions),
+                };
                 ui.label(RichText::new(note).color(ui.visuals().warn_fg_color));
             }
             _ => {
@@ -692,7 +714,9 @@ impl FileScreen {
 
     fn decision_area(&mut self, ui: &mut Ui, name: &str, state: ColumnState) -> Option<Action> {
         ui.add_space(Self::SECTION_SPACING / 2.0);
-        let action = match state {
+        let suggested = self.suggestions(ui, name).map(Action::Suggested);
+        ui.separator();
+        let settled = match state {
             ColumnState::Kept => Self::settled_actions(ui, name, texts().kept_as_it_is, false),
             ColumnState::Split => {
                 let recipe = self
@@ -704,40 +728,53 @@ impl FileScreen {
                 let text = format!("{} {recipe}.", texts().split_with);
                 Self::settled_actions(ui, name, &text, true)
             }
-            _ => {
-                let most = ui.ctx().content_rect().height() * Self::SUGGESTIONS_SHARE_OF_HEIGHT;
-                let with_suggestions = self
-                    .checks
-                    .selected_inspection_mut()
-                    .filter(|inspection| !inspection.suggestions().is_empty());
-                let mut prepared = None;
-                if let Some(inspection) = with_suggestions {
-                    prepared = ScrollArea::vertical()
-                        .id_salt("suggestions")
-                        .max_height(most)
-                        .show(ui, |ui| ColumnPage { inspection }.suggestions(ui))
-                        .inner;
-                    ui.separator();
-                }
-                let missing = self.missing_rules_offer(ui, name);
-                match self.checks.selected_inspection_mut() {
-                    Some(inspection) => ColumnPage::follow_up(ui, inspection),
-                    None => {
-                        ui.weak(texts().column_check.reading_column);
-                    }
-                }
-                CollapsingHeader::new(texts().column_check.recipe_settings)
-                    .id_salt("recipe_settings")
-                    .default_open(false)
-                    .show(ui, |ui| self.recipe_rows(ui));
-                prepared
-                    .map(|rule| vec![rule])
-                    .or(missing)
-                    .map(Action::Prepare)
-            }
+            _ => self.open_column(ui, name).map(Action::Prepare),
         };
         ui.add_space(Self::SECTION_SPACING / 2.0);
-        action
+        suggested.or(settled)
+    }
+
+    fn suggestions(&mut self, ui: &mut Ui, column: &str) -> Option<SuggestionMove> {
+        let prepared_by = self
+            .checks
+            .opened
+            .source
+            .reading()
+            .rules_only_for(column)
+            .cloned()
+            .collect();
+        let recipe = self
+            .checks
+            .recipe()
+            .and_then(RecipeCheck::existing)
+            .cloned();
+        SuggestionPanel {
+            column,
+            prepared_by,
+            recipe,
+            inspection: self.checks.selected_inspection_mut(),
+        }
+        .show(ui)
+    }
+
+    /// What else belongs to deciding an open column: rules its recipe misses, returned when the
+    /// analyst adds them, the shapes to expect, and another recipe where its own is unreadable.
+    fn open_column(&mut self, ui: &mut Ui, name: &str) -> Option<Vec<PreparationRule>> {
+        let missing = self.missing_rules_offer(ui, name);
+        let is_kept_by_default = self.checks.stage() == FileStage::Deciding { splits: false };
+        if let Some(inspection) = self.checks.selected_inspection_mut()
+            && is_kept_by_default
+        {
+            ColumnPage::expectation(ui, inspection);
+        }
+        if !self.checks.can_split() {
+            RecipeChoice {
+                checks: &mut self.checks,
+                status: &mut self.status,
+            }
+            .show(ui);
+        }
+        missing
     }
 
     /// The rules the chosen recipe was made with that the reading leaves out for the column,
@@ -809,90 +846,6 @@ impl FileScreen {
             }
         })
         .inner
-    }
-
-    fn recipe_rows(&mut self, ui: &mut Ui) {
-        let checks = &mut self.checks;
-        let mut index = checks.recipe_index();
-        let mut picked = None;
-        Grid::new("recipe_choice")
-            .num_columns(2)
-            .spacing(Self::FORM_SPACING)
-            .show(ui, |ui| {
-                ui.label(texts().recipe);
-                ui.horizontal(|ui| {
-                    let selected = checks
-                        .recipe()
-                        .map(|check| check.label())
-                        .unwrap_or_default();
-                    ComboBox::from_id_salt("recipe")
-                        .selected_text(selected)
-                        .width(Self::RECIPE_LIST_WIDTH)
-                        .show_ui(ui, |ui| {
-                            for (option, check) in checks.recipes().iter().enumerate() {
-                                ui.selectable_value(&mut index, option, check.label())
-                                    .on_hover_text(check.path.display().to_string());
-                            }
-                        });
-                    let directory = checks.opened.workspace.recipes_dir();
-                    let opened = FileChoice::OpenRecipe
-                        .button(texts().open_recipe)
-                        .hint(texts().open_recipe_hint)
-                        .show(ui, &directory);
-                    let created = FileChoice::SaveRecipe
-                        .button(texts().new_recipe_as)
-                        .hint(texts().new_recipe_as_hint)
-                        .show(ui, &directory);
-                    picked = opened.or(created);
-                });
-                ui.end_row();
-                if let Some(check) = checks.recipe() {
-                    ui.label("");
-                    ui.horizontal(|ui| {
-                        match &check.status {
-                            RecipeStatus::New => ui.label(texts().new_recipe),
-                            RecipeStatus::Existing(recipe) => ui.label(format!(
-                                "{} {}",
-                                texts().resumes_recipe,
-                                texts().steps.of(recipe.steps.len())
-                            )),
-                            RecipeStatus::Unreadable(problem) => ui.colored_label(
-                                ui.visuals().error_fg_color,
-                                texts().problems.describe(problem),
-                            ),
-                        };
-                        path_label(ui, &check.path);
-                    });
-                    ui.end_row();
-                    if matches!(check.status, RecipeStatus::New) {
-                        Self::key_column_row(ui, checks);
-                    }
-                }
-            });
-        checks.choose_recipe_option(index);
-        if let Some(path) = picked.and_then(|picked| self.status.report(picked)) {
-            checks.choose_recipe(path);
-        }
-    }
-
-    fn key_column_row(ui: &mut Ui, checks: &mut FileChecks) {
-        ui.label(texts().key_column)
-            .on_hover_text(texts().key_column_hint);
-        let selected = checks
-            .key_column
-            .clone()
-            .unwrap_or(texts().no_key_column.to_string());
-        let headers = checks.opened.source.headers().to_vec();
-        ComboBox::from_id_salt("key_column")
-            .selected_text(selected)
-            .width(Self::RECIPE_LIST_WIDTH)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut checks.key_column, None, texts().no_key_column);
-                for header in headers {
-                    ui.selectable_value(&mut checks.key_column, Some(header.clone()), header);
-                }
-            });
-        ui.end_row();
     }
 
     fn shortcut(&mut self, ui: &mut Ui) -> Option<Action> {

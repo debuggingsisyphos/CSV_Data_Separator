@@ -78,9 +78,13 @@ impl InputSettings {
         }
     }
 
-    /// Remembers how the file was read and what prepared the column's cells.
+    /// Remembers how the file was read and what prepared the column's cells; its key column is
+    /// a setting of the recipe itself.
     pub fn remember_reading(&mut self, reading: &ReadingSettings) {
-        let settings = reading.without_rules();
+        let settings = ReadingSettings {
+            key_column: None,
+            ..reading.without_rules()
+        };
         self.reading = (settings != ReadingSettings::default()).then_some(settings);
         self.prepared_with = reading.ops_for(&self.column).cloned().collect();
     }
@@ -154,6 +158,11 @@ impl Recipe {
             steps: BTreeMap::new(),
             declined: BTreeMap::new(),
         }
+    }
+
+    /// Whether nothing was decided in it yet.
+    pub fn is_untouched(&self) -> bool {
+        self.steps.is_empty() && self.declined.is_empty() && !self.has_named_residual()
     }
 
     pub fn has_named_residual(&self) -> bool {

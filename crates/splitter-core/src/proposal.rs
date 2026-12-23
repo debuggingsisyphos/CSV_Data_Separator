@@ -11,7 +11,6 @@ use crate::rule::{RuleDefinition, RuleMatch};
 use crate::shape::{Anchors, Shape, UnitSuffixes};
 use crate::split::{CompiledStep, FieldOutcome, FieldStatus};
 use crate::step::{CreationStats, ProposalKind, Step};
-use crate::suggestion::PreparedProposals;
 use crate::text::{Span, SpanRelations, TextSignature, Token, Tokenizer};
 use rayon::prelude::*;
 use serde::Serialize;
@@ -622,7 +621,7 @@ pub struct ProposalEngine {
     extracting_step: Option<StepId>,
     base_dir: PathBuf,
     cache: BTreeMap<ProposalId, Arc<MatchTable>>,
-    prepared: PreparedProposals,
+    preferred_part: Option<PartKind>,
 }
 
 impl ProposalEngine {
@@ -659,7 +658,7 @@ impl ProposalEngine {
             extracting_step: None,
             base_dir: base_dir.to_path_buf(),
             cache: BTreeMap::new(),
-            prepared: PreparedProposals::default(),
+            preferred_part: None,
         }
     }
 
@@ -682,8 +681,9 @@ impl ProposalEngine {
         }
     }
 
-    pub fn prepare(&mut self, prepared: PreparedProposals) {
-        self.prepared = prepared;
+    /// Proposals for this kind of part come before the others.
+    pub fn prefer(&mut self, part: Option<PartKind>) {
+        self.preferred_part = part;
     }
 
     pub fn propose(
@@ -694,18 +694,11 @@ impl ProposalEngine {
     ) -> Vec<Proposal> {
         let context = ProposalContext::new(sample, covered, &self.settings);
         let mut candidates: BTreeMap<ProposalId, Candidate> = BTreeMap::new();
-        let pinned: BTreeSet<ProposalId> = self
-            .prepared
-            .pinned()
-            .iter()
-            .map(|pinned| self.id_of(pinned))
-            .collect();
         let found = self
             .proposers
             .iter()
-            .flat_map(|proposer| proposer.propose(&context))
-            .map(|candidate| self.prepared.with_aliases(candidate));
-        for candidate in self.prepared.pinned().iter().cloned().chain(found) {
+            .flat_map(|proposer| proposer.propose(&context));
+        for candidate in found {
             let id = self.id_of(&candidate);
             if !is_excluded(&id) {
                 candidates.entry(id).or_insert(candidate);
@@ -729,10 +722,7 @@ impl ProposalEngine {
                     spans,
                 })
             })
-            .filter(|proposal| {
-                let is_wanted = pinned.contains(&proposal.id) && !proposal.spans.is_empty();
-                is_wanted || proposal.stats.new_text_share(sample.counted_rows()) >= min_coverage
-            })
+            .filter(|proposal| proposal.stats.new_text_share(sample.counted_rows()) >= min_coverage)
             .collect();
         proposals.sort_by(|first, second| {
             second
@@ -747,10 +737,11 @@ impl ProposalEngine {
                         .cmp(&second.candidate.rule.describe())
                 })
         });
-        proposals.sort_by_cached_key(|proposal| {
-            let is_preferred = self.prepared.prefers(proposal.part_kind(sample.cells()));
-            (!pinned.contains(&proposal.id), !is_preferred)
-        });
+        if self.preferred_part.is_some() {
+            proposals.sort_by_cached_key(|proposal| {
+                proposal.part_kind(sample.cells()) != self.preferred_part
+            });
+        }
         Self::merge_duplicates(proposals)
     }
 

@@ -5,13 +5,13 @@ use crate::draft::{
 };
 use crate::error::{Result, SplitterError};
 use crate::identity::{ContentHash, ProposalId, StepId};
+use crate::profile::PartKind;
 use crate::project::{ProjectConfig, ProposalSettings};
 use crate::proposal::{AnalyzedSample, PatternStats, Proposal, ProposalEngine};
 use crate::recipe::Recipe;
 use crate::rule::RuleDefinition;
 use crate::source_rows::ResidualSummary;
 use crate::step::{OnMultiple, Step, StepKind, ValueRange};
-use crate::suggestion::{PreparedProposals, PreparedStep};
 use crate::text::Tokenizer;
 use crate::whole_column::WholeColumn;
 use crate::working_sample::{
@@ -174,12 +174,11 @@ pub struct ReviewSession {
     draft: Option<RuleDraft>,
     log: DecisionLog,
     decisions: usize,
-    prepared: Vec<(ProposalId, PreparedStep)>,
     whole_column: Arc<[String]>,
 }
 
 impl ReviewSession {
-    /// Starts the review of a column's values; changes chosen in the column check come first.
+    /// Starts the review of a column's values; proposals for the preferred part come first.
     pub fn start(
         sample: &ColumnSample,
         input: SessionInput,
@@ -187,7 +186,7 @@ impl ReviewSession {
         config: &ProjectConfig,
         base_dir: &Path,
         mut log: DecisionLog,
-        prepared: &[PreparedStep],
+        preferred_part: Option<PartKind>,
     ) -> Result<Self> {
         recipe.validate_against(&input.headers)?;
         if sample.column() != recipe.input.column {
@@ -199,7 +198,7 @@ impl ReviewSession {
         }
         let mut engine =
             ProposalEngine::standard(config.proposals.clone(), &recipe.input.column, base_dir);
-        engine.prepare(PreparedProposals::of(prepared));
+        engine.prefer(preferred_part);
         let whole_column = Arc::clone(sample.whole_column());
         let sample = sample.read_with(&recipe.input);
         let analyzed = AnalyzedSample::analyze(&sample, &Tokenizer::default());
@@ -216,10 +215,6 @@ impl ReviewSession {
             log,
             decisions: 0,
             whole_column,
-            prepared: prepared
-                .iter()
-                .filter_map(|step| Some((step.candidate()?.id(), step.clone())))
-                .collect(),
         };
         session.refresh()?;
         Ok(session)
@@ -243,23 +238,6 @@ impl ReviewSession {
 
     pub fn log(&self) -> &DecisionLog {
         &self.log
-    }
-
-    /// The column-check change a proposal comes from, if it does.
-    pub fn prepared_step(&self, id: &ProposalId) -> Option<&PreparedStep> {
-        self.prepared
-            .iter()
-            .find(|(prepared, _)| prepared == id)
-            .map(|(_, step)| step)
-    }
-
-    /// Whether the open proposal comes from a column check that chose to remove its text, so
-    /// that Ignore is the decision offered first.
-    pub fn suggests_ignoring(&self) -> bool {
-        self.current()
-            .and_then(RuleDraft::proposal)
-            .and_then(|proposal| self.prepared_step(&proposal.id))
-            .is_some_and(PreparedStep::ignores)
     }
 
     pub fn current(&self) -> Option<&RuleDraft> {

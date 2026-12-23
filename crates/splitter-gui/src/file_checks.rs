@@ -4,10 +4,10 @@ use crate::opened_csv::{OpenedCsv, RecipeCheck, RecipeStatus, SessionReadings};
 use crate::widgets::VALUE_SEPARATOR;
 use anyhow::Context as _;
 use splitter_core::{
-    AcceptedFile, Checklist, ColumnCheck, ColumnFingerprints, ColumnProgress, ColumnToReview,
-    ColumnVerdict, DecisionLog, FileColumns, FilePlan, InputSettings, NormalizeOp, PreparationRule,
-    PreparedStep, RaggedRows, ReadingChange, ReadingSettings, Recipe, RecipeShelf, ReviewSession,
-    SessionInput,
+    AcceptedFile, Answer, Checklist, ColumnCheck, ColumnFingerprints, ColumnProgress,
+    ColumnToReview, ColumnVerdict, DecisionLog, FileColumns, FilePlan, InputSettings, NormalizeOp,
+    PartKind, PreparationRule, RaggedRows, ReadingChange, ReadingSettings, Recipe, RecipeShelf,
+    ReviewSession, SessionInput, SuggestedAction, SuggestedStep, Suggestion,
 };
 use std::path::{Path, PathBuf};
 
@@ -18,8 +18,8 @@ pub enum FileStage {
     Choosing,
     /// The selected column is still being read.
     Reading,
-    /// The selected column waits to be kept or split; `changes` answers would change it.
-    Deciding { changes: usize },
+    /// The selected column waits to be kept or split; `splits` when it is one to be split.
+    Deciding { splits: bool },
     /// The selected column is kept or split; others are still open.
     Settled,
     /// Every column is kept or split, so the file can be accepted.
@@ -73,10 +73,15 @@ impl FileColumn {
         self.sent_back
     }
 
-    fn has_suggestions(&self) -> bool {
+    fn needs_a_look(&self) -> bool {
         self.inspection
             .as_ref()
-            .is_none_or(|inspection| !inspection.suggestions().is_empty())
+            .is_none_or(ColumnInspection::needs_a_look)
+    }
+
+    /// The kind of part a column of several parts has in most rows.
+    pub fn packed_part(&self) -> Option<PartKind> {
+        self.inspection.as_ref()?.profile().packed_part()
     }
 
     pub fn state(&self) -> ColumnState {
@@ -86,7 +91,7 @@ impl FileColumn {
             (Some(ColumnVerdict::Split { done: false, .. }), _) => ColumnState::InProgress,
             (None, ColumnProgress::Finished) => ColumnState::Split,
             (None, ColumnProgress::Started) => ColumnState::InProgress,
-            (None, ColumnProgress::Open) if self.sent_back || self.has_suggestions() => {
+            (None, ColumnProgress::Open) if self.sent_back || self.needs_a_look() => {
                 ColumnState::ToCheck
             }
             (None, ColumnProgress::Open) => ColumnState::LooksFine,
@@ -143,7 +148,6 @@ impl TakeOver {
 pub struct FileChecks {
     pub opened: OpenedCsv,
     pub ragged: RaggedRows,
-    pub key_column: Option<String>,
     columns: Vec<FileColumn>,
     checks: Option<BackgroundChecks>,
     file_key: String,
@@ -188,7 +192,6 @@ impl FileChecks {
         Ok(Self {
             ragged,
             shelf: workspace.recipe_shelf(),
-            key_column: None,
             columns,
             checks: Some(checks),
             file_key,
@@ -202,16 +205,26 @@ impl FileChecks {
         })
     }
 
-    /// Reads the file again with these rules added to its reading, which is kept as the file's
-    /// (or its folder's, for the folder's first reading). Columns whose values stay as they were
-    /// keep their verdicts and profiles; the others are profiled again and to be looked at again:
-    /// a split column stays with its recipe, in progress. Returns what changed.
+    /// Reads the file again with these rules added to its reading.
     pub fn prepare_further(&mut self, rules: &[PreparationRule]) -> anyhow::Result<ReadingChange> {
-        let path = self.opened.path.clone();
         let reading = rules.iter().cloned().fold(
             self.opened.source.reading().clone(),
             ReadingSettings::with_rule,
         );
+        self.read_again(reading)
+    }
+
+    /// Reads the file again without this rule.
+    pub fn prepare_without(&mut self, rule: &PreparationRule) -> anyhow::Result<ReadingChange> {
+        self.read_again(self.opened.source.reading().clone().without_rule(rule))
+    }
+
+    /// Reads the file another way, which is kept as the file's reading (or its folder's, for
+    /// the folder's first). Columns whose values stay as they were
+    /// keep their verdicts and profiles; the others are profiled again and to be looked at again:
+    /// a split column stays with its recipe, in progress. Returns what changed.
+    fn read_again(&mut self, reading: ReadingSettings) -> anyhow::Result<ReadingChange> {
+        let path = self.opened.path.clone();
         let workspace = &self.opened.workspace;
         let source = workspace.open_csv(&path, &reading)?;
         let change = ReadingChange::between(
@@ -260,7 +273,6 @@ impl FileChecks {
                 column.verdict = before.verdict.clone();
             }
         }
-        checks.key_column = self.key_column.take();
         checks.selected = self.selected.take();
         checks.chosen_by_hand = self.chosen_by_hand;
         checks.recipes = std::mem::take(&mut self.recipes);
@@ -375,11 +387,9 @@ impl FileChecks {
         match self.selected() {
             None => FileStage::Choosing,
             Some(column) if column.state().is_settled() => FileStage::Settled,
-            Some(column) => match &column.inspection {
-                None => FileStage::Reading,
-                Some(inspection) => FileStage::Deciding {
-                    changes: inspection.changes(),
-                },
+            Some(column) if column.is_being_read() => FileStage::Reading,
+            Some(column) => FileStage::Deciding {
+                splits: column.packed_part().is_some() || column.state() == ColumnState::InProgress,
             },
         }
     }
@@ -411,8 +421,11 @@ impl FileChecks {
     }
 
     pub fn selected(&self) -> Option<&FileColumn> {
-        let selected = self.selected.as_deref()?;
-        self.columns.iter().find(|column| column.name == selected)
+        self.column(self.selected.as_deref()?)
+    }
+
+    fn column(&self, name: &str) -> Option<&FileColumn> {
+        self.columns.iter().find(|column| column.name == name)
     }
 
     pub fn selected_inspection_mut(&mut self) -> Option<&mut ColumnInspection> {
@@ -565,36 +578,90 @@ impl FileChecks {
             })
     }
 
-    /// Starts the review of the selected column with the changes chosen in its check.
-    pub fn start_session(
-        &mut self,
-        prepared: &[PreparedStep],
-    ) -> anyhow::Result<(ReviewSession, PathBuf)> {
+    /// Starts the review of the selected column.
+    pub fn start_review(&mut self) -> anyhow::Result<(ReviewSession, PathBuf)> {
+        let review = self.open_session()?;
+        let column = review.0.recipe().input.column.clone();
+        self.log_untaken(&column)?;
+        Ok(review)
+    }
+
+    fn open_session(&self) -> anyhow::Result<(ReviewSession, PathBuf)> {
         let column = self.selected.as_deref().context(texts().choose_column)?;
         let check = self.recipe().context(texts().choose_recipe)?;
         let recipe = match &check.status {
             RecipeStatus::Existing(recipe) => recipe.as_ref().clone(),
             RecipeStatus::New => {
                 self.opened.source.column_index(column)?;
-                let input = InputSettings::new(
-                    column,
-                    self.key_column.clone(),
-                    self.opened.source.dialect(),
-                );
+                let input =
+                    InputSettings::new(column, self.key_column(), self.opened.source.dialect());
                 Recipe::new(&check.name(), input)
             }
             RecipeStatus::Unreadable(problem) => {
                 anyhow::bail!("{}", texts().problems.describe(problem))
             }
         };
-        let session = self
-            .opened
+        Ok((self.session_with(recipe)?, check.path.clone()))
+    }
+
+    /// A review of the column a recipe reads, as the file is read now.
+    pub fn session_with(&self, recipe: Recipe) -> anyhow::Result<ReviewSession> {
+        let preferred_part = self
+            .column(&recipe.input.column)
+            .and_then(FileColumn::packed_part);
+        let opened = &self.opened;
+        Ok(opened
             .workspace
-            .start_review(&self.opened.source, recipe, prepared)?;
-        let recipe_path = check.path.clone();
-        let column = column.to_string();
-        self.log_answers(&column)?;
-        Ok((session, recipe_path))
+            .start_review(&opened.source, recipe, preferred_part)?)
+    }
+
+    /// The column that names the rows in reports, where this file has it.
+    fn key_column(&self) -> Option<String> {
+        let source = &self.opened.source;
+        let key = source.reading().key_column.clone()?;
+        source.headers().contains(&key).then_some(key)
+    }
+
+    /// Does what a suggestion for the selected column offers, at once and saved. Returns the
+    /// columns a changed reading sends back to be checked again.
+    pub fn take(&mut self, suggestion: &Suggestion) -> anyhow::Result<ReadingChange> {
+        let column = self.selected.clone().context(texts().choose_column)?;
+        let change = match texts().column_check.suggested_action(suggestion, &column) {
+            SuggestedAction::Prepare(rules) => self.prepare_further(&rules)?,
+            SuggestedAction::AddStep(step) => {
+                self.change_steps(|session| {
+                    session.add_manual(step.kind, &step.column, &step.pattern)?;
+                    Ok(())
+                })?;
+                ReadingChange::default()
+            }
+        };
+        self.choose(&column);
+        self.log_answer(&column, suggestion, Answer::Change)?;
+        Ok(change)
+    }
+
+    /// Takes a step a suggestion added out of the selected column's recipe again; a column whose
+    /// recipe is then empty is open as before.
+    pub fn take_back(&mut self, step: &SuggestedStep) -> anyhow::Result<()> {
+        self.change_steps(|session| match step.added_to(session.recipe()).cloned() {
+            Some(id) => session.remove_step(&id),
+            None => Ok(()),
+        })
+    }
+
+    fn change_steps(
+        &mut self,
+        change: impl FnOnce(&mut ReviewSession) -> splitter_core::Result<()>,
+    ) -> anyhow::Result<()> {
+        let (mut session, path) = self.open_session()?;
+        change(&mut session)?;
+        let recipe = session.recipe();
+        let column = recipe.input.column.clone();
+        recipe.save(&path)?;
+        self.reviewed(&column, &path, false)?;
+        self.choose(&column);
+        Ok(())
     }
 
     /// Keeps the column as it is, expecting its shapes in the next files where so chosen.
@@ -606,26 +673,32 @@ impl FileChecks {
             .and_then(|known| known.inspection.as_ref())
             .map_or_else(ColumnVerdict::keep, ColumnInspection::keep_verdict);
         self.decide(column, Some(verdict))?;
-        self.log_answers(column)
+        self.log_untaken(column)
     }
 
-    /// Logs how the column check's suggestions shown for the column were answered.
-    fn log_answers(&mut self, column: &str) -> anyhow::Result<()> {
-        let Some(inspection) = self
-            .columns
-            .iter()
-            .find(|known| known.name == column)
+    /// Logs that the suggestions still shown for a decided column were left.
+    fn log_untaken(&mut self, column: &str) -> anyhow::Result<()> {
+        let left = self
+            .column(column)
             .and_then(|known| known.inspection.as_ref())
-        else {
-            return Ok(());
-        };
-        let answered = inspection.suggestions().shown().to_vec();
-        let input = SessionInput::describe(&self.opened.source, self.opened.profile.rows);
-        let log = self.log()?;
-        for suggestion in &answered {
-            log.suggestion_answered(&input, column, suggestion)?;
+            .map(|inspection| inspection.suggestions().shown().to_vec())
+            .unwrap_or_default();
+        for suggestion in left {
+            self.log_answer(column, &suggestion, Answer::Leave)?;
         }
         Ok(())
+    }
+
+    fn log_answer(
+        &mut self,
+        column: &str,
+        suggestion: &Suggestion,
+        answer: Answer,
+    ) -> anyhow::Result<()> {
+        let input = SessionInput::describe(&self.opened.source, self.opened.profile.rows);
+        Ok(self
+            .log()?
+            .suggestion_answered(&input, column, suggestion, answer)?)
     }
 
     /// Keeps every column that looks fine; returns how many.
@@ -716,12 +789,22 @@ impl FileChecks {
     }
 
     /// Records a review of the column with this recipe, finished or to be continued; a column
-    /// that was done stays done.
-    pub fn reviewed(&mut self, column: &str, recipe_path: &Path, done: bool) -> anyhow::Result<()> {
+    /// that was done stays done. A review in which nothing was decided leaves the column open and
+    /// no recipe behind. Returns whether the recipe is kept.
+    pub fn reviewed(
+        &mut self,
+        column: &str,
+        recipe_path: &Path,
+        done: bool,
+    ) -> anyhow::Result<bool> {
         let was_done = self
-            .columns
-            .iter()
-            .any(|known| known.name == column && known.state() == ColumnState::Split);
+            .column(column)
+            .is_some_and(|known| known.state() == ColumnState::Split);
+        let done = done || was_done;
+        let is_kept = done || !Recipe::load(recipe_path).is_ok_and(|recipe| recipe.is_untouched());
+        if !is_kept {
+            std::fs::remove_file(recipe_path).with_context(|| recipe_path.display().to_string())?;
+        }
         let workspace = &self.opened.workspace;
         let recipe = workspace.project_path(recipe_path);
         let progress = workspace.column_progress(&self.opened.source, column);
@@ -729,8 +812,11 @@ impl FileChecks {
             reviewed.progress = progress;
         }
         self.shelf = workspace.recipe_shelf();
-        let done = done || was_done;
-        self.decide(column, Some(ColumnVerdict::Split { recipe, done }))
+        self.decide(
+            column,
+            is_kept.then_some(ColumnVerdict::Split { recipe, done }),
+        )?;
+        Ok(is_kept)
     }
 
     fn decide(&mut self, column: &str, verdict: Option<ColumnVerdict>) -> anyhow::Result<()> {
@@ -758,6 +844,8 @@ impl FileChecks {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use splitter_core::Rule;
+    use splitter_core::project::Project;
 
     const DEMO: &[u8] = include_bytes!("../../../examples/demo/notebooks_de.csv");
     const TEXT_COLUMN: &str = "Bezeichnung";
@@ -779,7 +867,7 @@ mod tests {
         checks.wait_for_checks();
         assert!(matches!(
             checks.stage(),
-            FileStage::Deciding { changes } if changes > 0
+            FileStage::Deciding { splits: true }
         ));
         checks.keep(TEXT_COLUMN).unwrap();
         assert_eq!(checks.stage(), FileStage::Settled);
@@ -789,5 +877,78 @@ mod tests {
         assert_eq!(checks.stage(), FileStage::Accepted);
         checks.reopen(KEY_COLUMN).unwrap();
         assert_eq!(checks.stage(), FileStage::Settled);
+    }
+
+    const PRICE: &str = "Preis";
+    const PRICES: usize = 400;
+
+    /// A project with a price list that has two placeholders and two prices of a rare shape.
+    fn price_checks(folder: &Path) -> FileChecks {
+        if !folder.join("preise.csv").exists() {
+            let mut text = String::from("Nr;Preis\n");
+            for row in 0..PRICES {
+                text.push_str(&format!("{row};{},50 €\n", 10 + row % 80));
+            }
+            text.push_str("901;k.A.\n902;k.A.\n903;ca. 12 €\n");
+            std::fs::write(folder.join("preise.csv"), text).unwrap();
+            Project::init(folder).unwrap();
+        }
+        let mut checks =
+            FileChecks::new(OpenedCsv::open(&folder.join("preise.csv")).unwrap()).unwrap();
+        checks.wait_for_checks();
+        checks.choose(PRICE);
+        checks
+    }
+
+    fn suggestion(checks: &FileChecks, rule: Rule) -> Option<Suggestion> {
+        let inspection = checks.selected()?.inspection.as_ref()?;
+        let mut all = inspection.suggestions().all().iter();
+        all.find(|suggestion| suggestion.rule == rule).cloned()
+    }
+
+    #[test]
+    fn a_taken_preparation_is_saved_and_can_be_taken_back_after_reopening() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut checks = price_checks(folder.path());
+        let placeholders = suggestion(&checks, Rule::Placeholders).expect("k.A. is found");
+        checks.take(&placeholders).unwrap();
+        checks.wait_for_checks();
+        assert_eq!(suggestion(&checks, Rule::Placeholders), None);
+        assert_eq!(checks.selected().unwrap().name, PRICE);
+
+        let mut reopened = price_checks(folder.path());
+        assert_eq!(suggestion(&reopened, Rule::Placeholders), None);
+        let reading = reopened.opened.source.reading().clone();
+        let rules: Vec<_> = reading.rules_only_for(PRICE).cloned().collect();
+        assert_eq!(rules.len(), 1);
+        reopened.prepare_without(&rules[0]).unwrap();
+        reopened.wait_for_checks();
+        assert_eq!(
+            suggestion(&reopened, Rule::Placeholders),
+            Some(placeholders)
+        );
+    }
+
+    #[test]
+    fn a_taken_step_starts_the_recipe_and_taking_it_back_leaves_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut checks = price_checks(folder.path());
+        let state = |checks: &FileChecks| checks.selected().unwrap().state();
+        let before = state(&checks);
+        let rare = suggestion(&checks, Rule::RareShapes).expect("a rare shape is found");
+        let SuggestedAction::AddStep(step) = texts().column_check.suggested_action(&rare, PRICE)
+        else {
+            panic!("a rare shape gets its own column");
+        };
+        checks.take(&rare).unwrap();
+        assert!(state(&checks) == ColumnState::InProgress);
+        assert!(
+            step.added_to(checks.recipe().unwrap().existing().unwrap())
+                .is_some()
+        );
+        checks.take_back(&step).unwrap();
+        assert!(state(&checks) == before);
+        assert!(checks.recipe().unwrap().existing().is_none());
+        assert!(!checks.recipe().unwrap().path.exists());
     }
 }
