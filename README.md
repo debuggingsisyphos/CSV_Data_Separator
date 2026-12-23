@@ -365,8 +365,8 @@ list.
 ## Recipes
 
 A recipe is a TOML file with one step per output column. Every step is a regex over the original cell, or
-over the value column named in its `source` (such a recipe has `format_version = 2`, which versions before
-this feature refuse),
+over the value column named in its `source` (such a recipe has `format_version = 2`, which versions before 0.7.0
+refuse),
 optionally with an `unless` exclusion, a `values` list, a `range`, `on_multiple`, `missing_value` and
 normalization operations (`trim`, `lowercase`, `uppercase`, `replace`, `regex_replace`, `map`). See
 [`examples/demo/recipes/notebooks.toml`](examples/demo/recipes/notebooks.toml) and

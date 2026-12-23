@@ -1565,7 +1565,7 @@ Status: rounds E1 and E2 built, released with 0.6.1. Two weak spots of layer 3, 
 
 ## 23. Plan: rules that read extracted columns, and cleaning the table (layer 4)
 
-Status: rounds F1 to F3 built, layer 4 planned; a release and real use come first. It comes from using splitter 0.6.1 on a column whose useful text sat between a fixed beginning and a fixed end, with noise around it and typos inside it.
+Status: rounds F1 to F3 built, released with 0.7.0; layer 4 planned, after a pause for real use. It comes from using splitter 0.6.1 on a column whose useful text sat between a fixed beginning and a fixed end, with noise around it and typos inside it.
 
 ### The idea
 
