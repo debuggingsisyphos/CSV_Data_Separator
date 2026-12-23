@@ -3,7 +3,8 @@ mod support;
 use splitter_core::{
     ApplyJob, ApplyOptions, ApplyReport, ColumnSample, CsvSource, DecisionLog, FieldStatus,
     FlagExtraction, InputSettings, PreviewRows, ProjectConfig, ReadingSettings, Recipe,
-    ReviewSession, RuleDefinition, SessionInput, Step, StepId, StepKind, ValueExtraction,
+    ReviewSession, RuleDefinition, SessionInput, SortDirection, Step, StepId, StepKind,
+    TableColumn, ValueExtraction,
 };
 use std::path::Path;
 use support::SEMICOLON;
@@ -151,6 +152,43 @@ fn accept_reading(session: &mut ReviewSession, reads: &str, name: &str, pattern:
     session.edit_pattern(pattern).unwrap();
     session.read_from(reads).unwrap();
     session.accept(name).unwrap()
+}
+
+#[test]
+fn the_table_sorts_by_what_each_of_its_columns_shows() {
+    let mut session = review(block_recipe());
+    session.start_manual_rule(StepKind::ExtractValue).unwrap();
+    session.edit_pattern(r"Tor (\d+)").unwrap();
+    session.read_from(COLUMN).unwrap();
+    let table = session.whole_column().unwrap();
+    let sorted = |column: TableColumn, direction| {
+        let order = table.sorted_by(&column, direction, || true).unwrap();
+        assert_eq!(order.rows().len(), ROWS);
+        order.rows().to_vec()
+    };
+
+    let weight = TableColumn::Value("Gewicht".to_string());
+    let filled = (0..ROWS).filter(|&row| has_block(row)).count();
+    for direction in [SortDirection::Ascending, SortDirection::Descending] {
+        let rows = sorted(weight.clone(), direction);
+        assert!(rows[..filled].iter().all(|&row| has_block(row)));
+        let steps: Vec<usize> = rows[..filled].iter().map(|row| row % 5).collect();
+        match direction {
+            SortDirection::Ascending => assert!(steps.is_sorted()),
+            SortDirection::Descending => assert!(steps.iter().rev().is_sorted()),
+        }
+    }
+    let by_gate = sorted(TableColumn::Rule, SortDirection::Descending);
+    assert!(
+        by_gate.iter().rev().copied().eq(0..ROWS),
+        "1000 follows 999"
+    );
+    assert!(!table.has(&TableColumn::Value("Gate".to_string())));
+    assert!(
+        table
+            .sorted_by(&weight, SortDirection::Ascending, || false)
+            .is_none()
+    );
 }
 
 #[test]

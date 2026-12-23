@@ -1,4 +1,5 @@
 use crate::language::{ReadingTexts, is_unseen, texts, visible};
+use crate::table_sort::{TableSort, heading};
 use crate::widgets::fixed_width;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
@@ -6,8 +7,9 @@ use eframe::egui::{
     Stroke, TextStyle, Ui, Vec2,
     scroll_area::{ScrollBarVisibility, ScrollSource},
 };
-use splitter_core::{ChangeIndex, Preparation, ReadingPreview, RowRole};
+use splitter_core::{ChangeIndex, Preparation, ReadingPreview, RowOrder, RowRole};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// A field of a row of the file, both counted from 0.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -57,26 +59,42 @@ impl ChangedCells {
     pub fn count(&self) -> usize {
         self.stops.len()
     }
+
+    fn stops_in(&self, order: &RowOrder) -> Vec<FileCell> {
+        let places = order.places();
+        let mut stops = self.stops.clone();
+        stops.sort_by_key(|cell| places[cell.row]);
+        stops
+    }
 }
 
-/// Which rows the grid shows: all, or only some, in the order of the file.
+/// Which rows the grid shows: all, or only some, in the order of the file or sorted.
 enum ShownRows<'a> {
     All(usize),
     Only(&'a [usize]),
+    Sorted(&'a [usize]),
 }
 
-impl ShownRows<'_> {
+impl<'a> ShownRows<'a> {
+    /// The rows if they are not simply all of them.
+    fn selection(&self) -> Option<&'a [usize]> {
+        match self {
+            Self::All(_) => None,
+            Self::Only(rows) | Self::Sorted(rows) => Some(rows),
+        }
+    }
+
     fn len(&self) -> usize {
         match self {
             Self::All(rows) => *rows,
-            Self::Only(rows) => rows.len(),
+            Self::Only(rows) | Self::Sorted(rows) => rows.len(),
         }
     }
 
     fn row(&self, position: usize) -> usize {
         match self {
             Self::All(_) => position,
-            Self::Only(rows) => rows[position],
+            Self::Only(rows) | Self::Sorted(rows) => rows[position],
         }
     }
 
@@ -84,6 +102,7 @@ impl ShownRows<'_> {
         match self {
             Self::All(rows) => (row < *rows).then_some(row),
             Self::Only(rows) => rows.binary_search(&row).ok(),
+            Self::Sorted(rows) => rows.iter().position(|&shown| shown == row),
         }
     }
 }
@@ -97,7 +116,7 @@ struct RowFilter {
 /// What the grid draws from: the file as read, where the rules change it, and the rule being
 /// written in the editor.
 pub struct PreviewSource<'a> {
-    pub preview: &'a ReadingPreview,
+    pub preview: &'a Arc<ReadingPreview>,
     pub changed: Option<&'a ChangedCells>,
     pub candidate: Option<&'a Preparation>,
 }
@@ -114,6 +133,8 @@ pub struct FilePreview {
     original: bool,
     jump_to: Option<FileCell>,
     horizontal_offset: f32,
+    /// Sorted by a column of the file, by name.
+    sort: TableSort<String>,
 }
 
 impl FilePreview {
@@ -139,11 +160,12 @@ impl FilePreview {
         self.filter = Some(RowFilter { label, rows });
     }
 
-    /// Forgets the place in the changes, which a new reading moves.
+    /// Forgets the place in the changes and the order of the rows, which a new reading moves.
     pub fn reset(&mut self) {
         self.change = None;
         self.selected = None;
         self.filter = None;
+        self.sort.rows_changed();
     }
 
     pub fn title(ui: &mut Ui, preview: &ReadingPreview, busy: bool) {
@@ -159,6 +181,7 @@ impl FilePreview {
     /// Shows the controls, the grid and the detail strip; returns a row chosen as the header.
     pub fn show(&mut self, ui: &mut Ui, source: &PreviewSource) -> Option<usize> {
         let says = &texts().reading;
+        self.follow_sort(ui, source.preview);
         self.keys(ui, source);
         ui.horizontal_wrapped(|ui| {
             self.view_switch(ui, says);
@@ -169,13 +192,42 @@ impl FilePreview {
         let grid_height = (ui.available_height() - detail_height).max(0.0);
         let chosen = ui
             .allocate_ui(Vec2::new(ui.available_width(), grid_height), |ui| {
-                self.header_line(ui, source.preview);
+                if let Some(clicked) = self.header_line(ui, source.preview) {
+                    self.sort.choose_next(clicked);
+                    self.change = None;
+                }
                 self.grid(ui, source)
             })
             .inner;
         ui.separator();
         self.detail_strip(ui, says, source);
         chosen
+    }
+
+    /// Sorts by the values as prepared, also while the original is shown, so that switching
+    /// between the two leaves every row in its place.
+    fn follow_sort(&mut self, ui: &Ui, preview: &Arc<ReadingPreview>) {
+        let position = self
+            .sort
+            .chosen()
+            .and_then(|sorted| Self::column_named(preview, &sorted.column));
+        let Some(position) = position else {
+            self.sort.clear();
+            return;
+        };
+        self.sort.follow(ui, |sorted| {
+            let preview = Arc::clone(preview);
+            move |wanted| {
+                preview
+                    .sorted_by(position, sorted.direction, || wanted.still())
+                    .ok()
+                    .flatten()
+            }
+        });
+    }
+
+    fn column_named(preview: &ReadingPreview, name: &str) -> Option<usize> {
+        preview.headers().iter().position(|header| header == name)
     }
 
     fn keys(&mut self, ui: &Ui, source: &PreviewSource) {
@@ -264,7 +316,10 @@ impl FilePreview {
             Some(change) if forward => (change + 1) % count,
             Some(change) => (change + count - 1) % count,
         };
-        let cell = changed.stops[change];
+        let cell = match self.sort.order() {
+            Some(order) => changed.stops_in(order)[change],
+            None => changed.stops[change],
+        };
         self.change = Some(change);
         self.selected = Some(cell);
         self.jump_to = Some(cell);
@@ -289,8 +344,9 @@ impl FilePreview {
         }
     }
 
-    /// The column names over the grid, scrolled sideways with it.
-    fn header_line(&self, ui: &mut Ui, preview: &ReadingPreview) {
+    /// The column names over the grid, scrolled sideways with it; returns the one clicked.
+    fn header_line(&self, ui: &mut Ui, preview: &ReadingPreview) -> Option<String> {
+        let mut clicked = None;
         ScrollArea::horizontal()
             .id_salt("preview_header")
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
@@ -298,18 +354,23 @@ impl FilePreview {
             .horizontal_scroll_offset(self.horizontal_offset)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.add_space(Self::ROW_NUMBER_WIDTH + ui.spacing().item_spacing.x);
+                    self.sort.row_number_heading(ui, Self::ROW_NUMBER_WIDTH);
                     for field in 0..preview.widest_row() {
                         let name = preview
                             .column_at(field)
-                            .and_then(|column| preview.headers().get(column))
-                            .map_or(RichText::new("").weak(), |name| {
-                                RichText::new(name).strong()
-                            });
-                        fixed_width(ui, Self::CELL_WIDTH, Label::new(name).truncate());
+                            .and_then(|column| preview.headers().get(column));
+                        let Some(name) = name else {
+                            fixed_width(ui, Self::CELL_WIDTH, Label::new(""));
+                            continue;
+                        };
+                        let marked = self.sort.marked(name, name);
+                        if heading(ui, Self::CELL_WIDTH, marked).clicked() {
+                            clicked = Some(name.clone());
+                        }
                     }
                 });
             });
+        clicked
     }
 
     fn grid(&mut self, ui: &mut Ui, source: &PreviewSource) -> Option<usize> {
@@ -317,6 +378,12 @@ impl FilePreview {
         let row_step = row_height + ui.spacing().item_spacing.y;
         let filter = self.filter.take();
         let shown = Self::shown_rows(filter.as_ref(), self.only_changed, source);
+        let back_to_top = self.sort.takes_back_to_top();
+        let mut sort = std::mem::take(&mut self.sort);
+        let shown = match sort.arranged(shown.selection()) {
+            Some(sorted) => ShownRows::Sorted(sorted),
+            None => shown,
+        };
         let shows_all = matches!(shown, ShownRows::All(_));
         let jump = self
             .jump_to
@@ -328,6 +395,8 @@ impl FilePreview {
             let top = position.saturating_sub(Self::CONTEXT_ROWS) as f32 * row_step;
             let left = field.saturating_sub(1) as f32 * Self::CELL_WIDTH;
             area = area.scroll_offset(Vec2::new(left, top));
+        } else if back_to_top {
+            area = area.vertical_scroll_offset(0.0);
         }
         let mut chosen = None;
         let output = area.show_rows(ui, row_height, shown.len(), |ui, positions| {
@@ -337,6 +406,7 @@ impl FilePreview {
             }
         });
         self.filter = filter;
+        self.sort = sort;
         self.jump_to = None;
         self.horizontal_offset = output.state.clamped_offset().x;
         if shows_all && let Some(changed) = source.changed {

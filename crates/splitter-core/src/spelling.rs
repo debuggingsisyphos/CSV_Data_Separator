@@ -47,6 +47,12 @@ pub(crate) struct SpelledWord {
     has_digits: bool,
 }
 
+impl std::fmt::Display for SpelledWord {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.folded.iter().collect::<String>())
+    }
+}
+
 impl SpelledWord {
     pub(crate) fn of(word: &str) -> Self {
         let mut folded = Vec::with_capacity(word.len());

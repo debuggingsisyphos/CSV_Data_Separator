@@ -1,16 +1,15 @@
+use crate::background::Background;
 use crate::language::texts;
 use crate::notices::InlineError;
+use crate::table_sort::{TableSort, heading};
 use crate::widgets::{fixed_width, highlighted};
 use eframe::egui::scroll_area::{ScrollBarVisibility, ScrollSource};
 use eframe::egui::{Button, Label, Panel, RichText, ScrollArea, Spinner, Ui};
 use splitter_core::{
     FieldOutcome, FieldStatus, PreviewRow, PreviewRows, Problem, ReviewSession, RuleOutcomes,
-    WholeColumn,
+    TableColumn, WholeColumn,
 };
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
 
 /// Which rows the table shows: those of a filter (every row for `All`), or those the open
 /// rule gives one value.
@@ -20,65 +19,15 @@ enum ShownRows {
     Value(String),
 }
 
-/// The rows of each filter and value, counted over the whole column on a thread of its own. A
-/// newer count, or dropping this one, stops it.
-struct OutcomeCount {
-    outcomes: Option<RuleOutcomes>,
-    arriving: Option<Receiver<RuleOutcomes>>,
-    wanted: Arc<AtomicBool>,
-}
-
-impl OutcomeCount {
-    const LOOK_AGAIN_AFTER: Duration = Duration::from_millis(100);
-
-    fn start(column: &Arc<WholeColumn>) -> Self {
-        let wanted = Arc::new(AtomicBool::new(true));
-        let (sender, receiver) = channel();
-        let counted = Arc::clone(column);
-        let still_wanted = Arc::clone(&wanted);
-        std::thread::spawn(move || {
-            if let Some(outcomes) = counted.outcomes(|| still_wanted.load(Ordering::Relaxed)) {
-                let _ = sender.send(outcomes);
-            }
-        });
-        Self {
-            outcomes: None,
-            arriving: column.has_rule().then_some(receiver),
-            wanted,
-        }
-    }
-
-    fn follow(&mut self, ui: &Ui) {
-        let Some(arriving) = &self.arriving else {
-            return;
-        };
-        match arriving.try_recv() {
-            Ok(outcomes) => {
-                self.outcomes = Some(outcomes);
-                self.arriving = None;
-            }
-            Err(_) => ui.ctx().request_repaint_after(Self::LOOK_AGAIN_AFTER),
-        }
-    }
-
-    fn is_running(&self) -> bool {
-        self.arriving.is_some()
-    }
-}
-
-impl Drop for OutcomeCount {
-    fn drop(&mut self) {
-        self.wanted.store(false, Ordering::Relaxed);
-    }
-}
-
 /// The review's view of the whole column: every row as the recipe and the open rule split it,
 /// the filters with their counts over all rows, and the values the rule writes. The proposals are
 /// found on a sample; this shows what they do to every row.
 pub struct ColumnBrowser {
     column: Result<Arc<WholeColumn>, Box<Problem>>,
-    count: Option<OutcomeCount>,
+    outcomes: Option<RuleOutcomes>,
+    counting: Option<Background<RuleOutcomes>>,
     shown: ShownRows,
+    sort: TableSort<TableColumn>,
     horizontal_offset: f32,
 }
 
@@ -92,7 +41,9 @@ impl ColumnBrowser {
     pub fn of(session: &ReviewSession) -> Self {
         let column = Self::whole_column(session);
         Self {
-            count: column.as_ref().ok().map(OutcomeCount::start),
+            outcomes: None,
+            counting: Self::counting(&column),
+            sort: TableSort::default(),
             column,
             shown: ShownRows::Filter(PreviewRows::All),
             horizontal_offset: 0.0,
@@ -110,9 +61,35 @@ impl ColumnBrowser {
     /// let go of, since the rule's values may have changed.
     pub fn follow(&mut self, session: &ReviewSession) {
         self.column = Self::whole_column(session);
-        self.count = self.column.as_ref().ok().map(OutcomeCount::start);
+        self.outcomes = None;
+        self.counting = Self::counting(&self.column);
+        self.follow_sort();
         if matches!(self.shown, ShownRows::Value(_)) || !self.has_rule() {
             self.shown = ShownRows::Filter(PreviewRows::All);
+        }
+    }
+
+    /// Counts the rows of each filter and value over the whole column, where a rule is open.
+    fn counting(
+        column: &Result<Arc<WholeColumn>, Box<Problem>>,
+    ) -> Option<Background<RuleOutcomes>> {
+        let column = column.as_ref().ok().filter(|column| column.has_rule())?;
+        let column = Arc::clone(column);
+        Some(Background::start(move |wanted| {
+            column.outcomes(|| wanted.still())
+        }))
+    }
+
+    /// The table stays sorted by the same column, unless that column is gone.
+    fn follow_sort(&mut self) {
+        let is_gone = match (self.sort.chosen(), &self.column) {
+            (Some(sorted), Ok(column)) => !column.has(&sorted.column),
+            _ => true,
+        };
+        if is_gone {
+            self.sort.clear();
+        } else {
+            self.sort.values_changed();
         }
     }
 
@@ -120,15 +97,15 @@ impl ColumnBrowser {
         self.column.as_ref().is_ok_and(|column| column.has_rule())
     }
 
-    fn outcomes(&self) -> Option<&RuleOutcomes> {
-        self.count.as_ref()?.outcomes.as_ref()
-    }
-
     /// Shows the filters, the table and the rule's values; true when a filter other than every
     /// row was chosen.
     pub fn show(&mut self, ui: &mut Ui, rule_column: Option<&str>) -> bool {
-        if let Some(count) = &mut self.count {
-            count.follow(ui);
+        let counted = self
+            .counting
+            .as_mut()
+            .and_then(|counting| counting.arrived(ui));
+        if counted.is_some() {
+            self.outcomes = counted;
         }
         let column = match &self.column {
             Ok(column) => Arc::clone(column),
@@ -137,6 +114,10 @@ impl ColumnBrowser {
                 return false;
             }
         };
+        self.sort.follow(ui, |sorted| {
+            let column = Arc::clone(&column);
+            move |wanted| column.sorted_by(&sorted.column, sorted.direction, || wanted.still())
+        });
         let filtered = self.filter_row(ui, &column);
         if column.has_rule() {
             Panel::right("rule_values")
@@ -169,7 +150,7 @@ impl ColumnBrowser {
                     chosen = Some(filter);
                 }
             }
-            if self.count.as_ref().is_some_and(OutcomeCount::is_running) {
+            if self.counting.as_ref().is_some_and(Background::is_running) {
                 ui.add(Spinner::new());
                 ui.weak(texts().counting_whole_column);
             }
@@ -186,13 +167,13 @@ impl ColumnBrowser {
         if filter == PreviewRows::All {
             return Some(column.rows());
         }
-        self.outcomes()?.rows_of(filter).map(<[usize]>::len)
+        self.outcomes.as_ref()?.rows_of(filter).map(<[usize]>::len)
     }
 
     fn value_list(&mut self, ui: &mut Ui) {
         ui.strong(texts().rule_values)
             .on_hover_text(texts().rule_values_hint);
-        let Some(outcomes) = self.outcomes() else {
+        let Some(outcomes) = &self.outcomes else {
             ui.add(Spinner::new());
             return;
         };
@@ -229,15 +210,18 @@ impl ColumnBrowser {
     }
 
     /// The column rows the table shows, in order; `None` for every row.
-    fn shown_rows(&self) -> Option<&[usize]> {
-        match &self.shown {
-            ShownRows::Filter(filter) => match self.outcomes() {
+    fn shown_rows<'a>(
+        shown: &ShownRows,
+        outcomes: Option<&'a RuleOutcomes>,
+    ) -> Option<&'a [usize]> {
+        match shown {
+            ShownRows::Filter(filter) => match outcomes {
                 Some(outcomes) => outcomes.rows_of(*filter),
                 None if *filter == PreviewRows::All => None,
                 None => Some(&[]),
             },
             ShownRows::Value(wanted) => Some(
-                self.outcomes()
+                outcomes
                     .and_then(|outcomes| {
                         outcomes
                             .values()
@@ -251,34 +235,43 @@ impl ColumnBrowser {
 
     fn table(&mut self, ui: &mut Ui, column: &WholeColumn, rule_column: Option<&str>) {
         let columns = column.columns();
-        self.header(ui, column, &columns, rule_column);
-        let shown = self.shown_rows();
+        if let Some(clicked) = self.header(ui, column, &columns, rule_column) {
+            self.sort.choose_next(clicked);
+        }
+        let back_to_top = self.sort.takes_back_to_top();
+        let filtered = Self::shown_rows(&self.shown, self.outcomes.as_ref());
+        let shown = self.sort.arranged(filtered).or(filtered);
         let count = shown.map_or(column.rows(), <[usize]>::len);
         if count == 0 {
             ui.weak(texts().no_rows_selected);
             return;
         }
         let row_height = ui.spacing().interact_size.y;
-        let output = ScrollArea::both()
+        let mut area = ScrollArea::both()
             .id_salt(("whole_column", format!("{:?}", self.shown)))
-            .auto_shrink(false)
-            .show_rows(ui, row_height, count, |ui, positions| {
-                for position in positions {
-                    let row = shown.map_or(position, |rows| rows[position]);
-                    Self::row(ui, row, &column.row(row), rule_column.is_some());
-                }
-            });
+            .auto_shrink(false);
+        if back_to_top {
+            area = area.vertical_scroll_offset(0.0);
+        }
+        let output = area.show_rows(ui, row_height, count, |ui, positions| {
+            for position in positions {
+                let row = shown.map_or(position, |rows| rows[position]);
+                Self::row(ui, row, &column.row(row), rule_column.is_some());
+            }
+        });
         self.horizontal_offset = output.state.clamped_offset().x;
     }
 
-    /// The column names over the table, scrolled sideways with it.
+    /// The column names over the table, scrolled sideways with it; returns the one clicked.
     fn header(
         &self,
         ui: &mut Ui,
         column: &WholeColumn,
         columns: &[String],
         rule_column: Option<&str>,
-    ) {
+    ) -> Option<TableColumn> {
+        let mut clicked = None;
+        let selection = ui.visuals().selection;
         let (read, residual) = match column.rule_reads() {
             Some(read) => (read, texts().links.left_in.fill(&[&read])),
             None => (texts().original, column.residual_column().to_string()),
@@ -290,31 +283,43 @@ impl ColumnBrowser {
             .horizontal_scroll_offset(self.horizontal_offset)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.add_space(Self::ROW_NUMBER_WIDTH + ui.spacing().item_spacing.x);
-                    let original = Label::new(RichText::new(read).strong());
-                    fixed_width(ui, Self::ORIGINAL_WIDTH, original)
-                        .inner
-                        .on_hover_text(texts().original_hint);
+                    self.sort.row_number_heading(ui, Self::ROW_NUMBER_WIDTH);
+                    let mut show = |width, name: RichText, column, hint: Option<&str>| {
+                        let shown = heading(ui, width, name);
+                        if shown.clicked() {
+                            clicked = Some(column);
+                        }
+                        if let Some(hint) = hint {
+                            shown.on_hover_text(hint);
+                        }
+                    };
+                    let marked = |name, column: &TableColumn| self.sort.marked(name, column);
+                    let column = TableColumn::Read;
+                    let hint = Some(texts().original_hint);
+                    show(Self::ORIGINAL_WIDTH, marked(read, &column), column, hint);
                     for name in columns {
-                        let name = Label::new(RichText::new(name).strong()).truncate();
-                        fixed_width(ui, Self::VALUE_WIDTH, name);
+                        let column = TableColumn::Value(name.clone());
+                        show(Self::VALUE_WIDTH, marked(name, &column), column, None);
                     }
                     if let Some(name) = rule_column {
-                        let selection = ui.visuals().selection;
-                        let name = RichText::new(name)
-                            .strong()
+                        let column = TableColumn::Rule;
+                        let name = marked(name, &column)
                             .color(selection.stroke.color)
                             .background_color(selection.bg_fill);
-                        fixed_width(ui, Self::VALUE_WIDTH, Label::new(name).truncate())
-                            .inner
-                            .on_hover_text(texts().proposed_column_hint);
+                        let hint = Some(texts().proposed_column_hint);
+                        show(Self::VALUE_WIDTH, name, column, hint);
                     }
-                    let residual = Label::new(RichText::new(residual).strong()).truncate();
-                    fixed_width(ui, Self::RESIDUAL_WIDTH, residual)
-                        .inner
-                        .on_hover_text(texts().residual_column_hint);
+                    let column = TableColumn::Residual;
+                    let hint = Some(texts().residual_column_hint);
+                    show(
+                        Self::RESIDUAL_WIDTH,
+                        marked(&residual, &column),
+                        column,
+                        hint,
+                    );
                 });
             });
+        clicked
     }
 
     fn row(ui: &mut Ui, row: usize, shown: &PreviewRow, has_rule: bool) {

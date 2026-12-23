@@ -258,6 +258,7 @@ Ein Projekt hält Rezepte, Goldstandard-Dateien, Entscheidungsprotokolle und Aus
     next_alternative: "Nächste Alternative zeigen",
     original: "Original",
     original_hint: "Hervorgehoben und unterstrichen: was der Vorschlag nimmt. Schattiert: was das Rezept schon nimmt.",
+    sort_hint: "Klicken sortiert: aufsteigend, absteigend, dann wieder in der Reihenfolge der Datei. Die Ausgabe behält immer die Reihenfolge der Datei.",
     proposed: "(vorgeschlagen)",
     proposed_column_hint: "Die Spalte, die der Vorschlag hinzufügen würde",
 

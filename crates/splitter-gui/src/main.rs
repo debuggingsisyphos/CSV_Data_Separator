@@ -2,6 +2,7 @@
 
 mod app;
 mod appearance;
+mod background;
 mod column_browser;
 mod column_inspection;
 mod column_page;
@@ -26,6 +27,7 @@ mod review;
 mod rule_editor;
 mod settings;
 mod start;
+mod table_sort;
 mod todo_list;
 mod tutorial;
 mod widgets;

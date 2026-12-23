@@ -1563,6 +1563,12 @@ Status: rounds E1 and E2 built, released with 0.6.1. Two weak spots of layer 3, 
 - Window: the decision bar starts with **Art: Wert · ja/nein · Rauschen**; the accept button is **Annehmen**, **Als Ja/Nein-Spalte annehmen** or **Als Rauschen entfernen** (the existing verb kept rather than *übernehmen*), the name field is hidden for noise, and the decline buttons give way to **Schließen** (Esc) for own and edited rules. The figures follow the type (uniqueness, values and problems only for a value). **Eigene Regel** opens a blank own rule with its refinements open, the regex first and focused; `ManualRuleDialog` is gone. **Bearbeiten** sits next to **Aus dem Rezept entfernen** on a done step; the headline says **Eigene Regel** or **Regel ändern**, and own rules are shown as proposed by *Eigene Regel*.
 - CLI: `t` chooses the type of the open rule; `a` on a noise rule removes it without asking for a name.
 
+### Sorting the tables (added after 0.7.0)
+
+- `RowOrder` (core, `row_order.rs`) sorts rows by the values of one column; `WholeColumn::sorted_by` and `ReadingPreview::sorted_by` give it theirs. It only orders the view: recipe, checklist and output never see it.
+- `TableSort` (GUI, `table_sort.rs`) is shared by both tables: the clicked column, the order and its background work. In the review the order so far stays until the new one arrives, so rows do not jump while a rule is edited; a new reading in step 1 drops it, since its rows may be others.
+- Step 1 sorts by the cells as prepared, also while the original is shown, so that switching between the two leaves every row in its place.
+
 ## 23. Plan: rules that read extracted columns, and cleaning the table (layer 4)
 
 Status: rounds F1 to F3 built, released with 0.7.0; layer 4 planned, after a pause for real use. It comes from using splitter 0.6.1 on a column whose useful text sat between a fixed beginning and a fixed end, with noise around it and typos inside it.

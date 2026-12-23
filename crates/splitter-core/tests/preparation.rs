@@ -432,6 +432,27 @@ fn the_preview_shows_every_row_with_its_role_also_when_the_header_does_not_read(
 }
 
 #[test]
+fn sorting_the_preview_moves_only_the_data_rows() {
+    use splitter_core::{ReadingPreview, SortDirection};
+    const TITLE_AND_HEADER: [usize; 2] = [0, 1];
+    const LEFT_OUT: usize = 3;
+    let reading = ReadingSettings::default().with_header_row("2".parse().unwrap());
+    let preview = ReadingPreview::from_bytes("export.csv", TITLED, SEMICOLON, &reading).unwrap();
+    let designation = 1;
+    for (direction, data_rows) in [
+        (SortDirection::Ascending, [4, 2]),
+        (SortDirection::Descending, [2, 4]),
+    ] {
+        let order = preview
+            .sorted_by(designation, direction, || true)
+            .unwrap()
+            .unwrap();
+        let expected = [&TITLE_AND_HEADER[..], &data_rows, &[LEFT_OUT]].concat();
+        assert_eq!(order.rows(), expected);
+    }
+}
+
+#[test]
 fn a_rule_being_written_counts_the_cells_it_would_change() {
     let source = read(PRODUCTS, &reading_with(&[PLACEHOLDER_IN_HERSTELLER]));
     let candidate = rule("op = \"replace\"\nfrom = \"n/a\"\nto = \"\"");

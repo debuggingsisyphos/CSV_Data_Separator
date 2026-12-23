@@ -19,6 +19,7 @@ pub mod reading_findings;
 pub mod reading_preview;
 pub mod recipe;
 pub mod replacing_file;
+mod row_order;
 mod row_reading;
 pub mod rule;
 pub mod session;
@@ -81,6 +82,7 @@ pub use reading_findings::{
 pub use reading_preview::{PreviewCell, ReadingPreview, RowRole};
 pub use recipe::{DeclinedProposal, InputSettings, OutputSettings, Placement, Recipe};
 pub use replacing_file::ReplacingFile;
+pub use row_order::{RowOrder, SortDirection};
 pub use rule::{RuleDefinition, RuleMatch};
 pub use session::{ReviewSession, SessionDecline, SessionInput, SourceFill, SplitProgress};
 pub use source_rows::ResidualSummary;
@@ -96,7 +98,7 @@ pub use suggestion::{
 };
 pub use text::{Span, TextSignature, Token, Tokenizer};
 pub use warning::Warning;
-pub use whole_column::{RuleOutcomes, ValueRows, WholeColumn};
+pub use whole_column::{RuleOutcomes, TableColumn, ValueRows, WholeColumn};
 pub use working_sample::{
     ColumnChange, ExtractedColumn, Preview, PreviewRow, PreviewRows, ResidualHint, WorkingSample,
 };

@@ -6,6 +6,14 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
 
 ## Unreleased
 
+### New
+
+- **Tables sort by a click on a column name**, in step 1 (**Datei**) and step 3 (**Werte**): ascending,
+  descending, then the order of the file again. Numbers sort as numbers in the column's notation, texts
+  without regard to upper case and umlauts, and empty cells come last. The filters keep working, rows keep
+  their row numbers, and in step 1 the header stays on top and **Änderung n von m** follows the order
+  shown. Sorting is only for looking: the output keeps the order of the file.
+
 ### Changes
 
 - In the regex fields, the pair of brackets at the cursor is underlined instead of filled with color. The

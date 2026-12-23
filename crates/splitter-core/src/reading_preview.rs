@@ -2,6 +2,8 @@ use crate::csv_source::{CsvDialect, CsvSource, DelimiterOrigin};
 use crate::error::{Result, SplitterError};
 use crate::problem::Problem;
 use crate::reading::ReadingSettings;
+use crate::row_order::{RowOrder, SortDirection};
+use rayon::prelude::*;
 use std::path::Path;
 
 /// What a row of the file is to the reading.
@@ -147,6 +149,38 @@ impl ReadingPreview {
     /// Where a column read sits among the fields of a row.
     pub fn field_of(&self, column: usize) -> usize {
         self.source.column_positions()[column]
+    }
+
+    /// Every row of the file with its data rows sorted by a column as prepared. The header and
+    /// the rows above it stay on top, rows the reading leaves out go to the end. `None` when
+    /// the order is no longer wanted.
+    pub fn sorted_by(
+        &self,
+        column: usize,
+        direction: SortDirection,
+        still_wanted: impl Fn() -> bool + Sync,
+    ) -> Result<Option<RowOrder>> {
+        let field = self.field_of(column);
+        let mut above = Vec::new();
+        let mut left_out = Vec::new();
+        let mut as_read = Vec::with_capacity(self.data_rows.len());
+        for (row, record) in self.source.all_records().enumerate() {
+            match self.roles[row] {
+                RowRole::AboveHeader | RowRole::Header => above.push(row),
+                RowRole::LeftOut | RowRole::Unread => left_out.push(row),
+                RowRole::Data(_) => {
+                    let cell = record?.get(field).unwrap_or_default().to_string();
+                    as_read.push((row, cell));
+                }
+            }
+        }
+        let prepared: Option<Vec<(usize, String)>> = as_read
+            .into_par_iter()
+            .map(|(row, cell)| {
+                still_wanted().then(|| (row, self.source.prepare_cell(column, cell)))
+            })
+            .collect();
+        Ok(prepared.map(|values| RowOrder::sorted(values, direction).between(above, left_out)))
     }
 
     /// The fields of a row as read and, in data rows, as prepared.

@@ -256,6 +256,7 @@ A project keeps recipes, gold files, decision logs and output together.",
     next_alternative: "Show next alternative",
     original: "Original",
     original_hint: "Highlighted and underlined: what the proposal takes. Shaded: what the recipe already takes.",
+    sort_hint: "Click to sort: ascending, descending, then the order of the file again. The output always keeps the order of the file.",
     proposed: "(proposed)",
     proposed_column_hint: "The column the proposal would add",
 

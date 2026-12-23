@@ -4,7 +4,8 @@ use splitter_core::{
     ApplyJob, ApplyOptions, CharacterInventory, ColumnFingerprints, ColumnSample, CsvSource,
     DecisionLog, FlagExtraction, GoldStandard, NormalizeOp, PreparationRule, Project,
     ProjectConfig, ReadingChange, ReadingFinding, ReadingPreview, ReadingSettings, Recipe,
-    ReviewSession, RuleDefinition, SessionInput, Step, TypoTolerance, ValueRange, Workspace,
+    ReviewSession, RuleDefinition, SessionInput, SortDirection, Step, TableColumn, TypoTolerance,
+    ValueRange, Workspace,
 };
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -148,6 +149,7 @@ fn a_hundred_thousand_rows_stay_within_the_time_budget() {
     const FIRST_PROPOSAL_LIMIT: Duration = Duration::from_secs(3);
     const RECOMPUTE_LIMIT: Duration = Duration::from_millis(500);
     const WHOLE_COLUMN_COUNT_LIMIT: Duration = Duration::from_secs(1);
+    const SORT_LIMIT: Duration = Duration::from_secs(2);
     const APPLY_LIMIT: Duration = Duration::from_secs(3);
     const EXTRA_FLAGS: [&str; 4] = ["RAM", "SSD", "Gen", "Plus"];
 
@@ -203,6 +205,12 @@ fn a_hundred_thousand_rows_stay_within_the_time_budget() {
         WHOLE_COLUMN_COUNT_LIMIT,
         "counting the open rule over the whole column",
     );
+
+    let started = Instant::now();
+    whole_column
+        .sorted_by(&TableColumn::Rule, SortDirection::Ascending, || true)
+        .expect("the order is wanted");
+    assert_faster(started.elapsed(), SORT_LIMIT, "sorting the review's table");
 
     let mut recipe = demo_recipe();
     for step in recipe.steps.values_mut() {
@@ -270,6 +278,7 @@ fn reading_two_hundred_thousand_rows_stays_within_the_time_budget() {
     const ROWS: usize = 200_000;
     const PREVIEW_LIMIT: Duration = Duration::from_secs(2);
     const WHOLE_FILE_LIMIT: Duration = Duration::from_secs(3);
+    const SORT_LIMIT: Duration = Duration::from_secs(2);
     const RULE_COUNT_LIMIT: Duration = Duration::from_secs(1);
 
     let bytes = GeneratedCatalog::csv_of(ROWS).into_bytes();
@@ -292,6 +301,13 @@ fn reading_two_hundred_thousand_rows_stays_within_the_time_budget() {
         "the rows of the reading with two rules",
     );
     let source = preview.source().unwrap();
+
+    let started = Instant::now();
+    let order = preview
+        .sorted_by(1, SortDirection::Ascending, || true)
+        .unwrap();
+    assert_eq!(order.unwrap().rows().len(), preview.rows());
+    assert_faster(started.elapsed(), SORT_LIMIT, "sorting the file's preview");
 
     let started = Instant::now();
     let changes = source.changes().unwrap();

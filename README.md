@@ -312,6 +312,9 @@ list.
   table, **Values of the rule** lists what the suggestion writes, most frequent first; a click shows
   those rows. Suggestions are found and measured on a sample of up to 20,000 rows; the counts of the
   filters and the values are over the whole column, counted in the background.
+- A click on a column name sorts the table, in this step and in step 1: ascending, descending, then the
+  order of the file again. Empty cells come last, and the order stays while you go through the suggestions.
+  The output always keeps the order of the file.
 - **Type** above the name says what the rule writes: **value**, **yes/no** or **noise**. A suggestion
   starts with the type it was found as, and any type can be chosen; the accept button says what happens
   (**Accept as yes/no column**, **Remove as noise**), and noise needs no name. Switching back to a value

@@ -335,6 +335,7 @@ pub struct Texts {
     pub next_alternative: &'static str,
     pub original: &'static str,
     pub original_hint: &'static str,
+    pub sort_hint: &'static str,
     pub proposed: &'static str,
     pub proposed_column_hint: &'static str,
 

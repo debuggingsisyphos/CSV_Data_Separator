@@ -1,9 +1,23 @@
 use crate::recipe::InputSettings;
+use crate::row_order::{RowOrder, SortDirection};
 use crate::row_reading::SourcedStep;
 use crate::split::{CompiledRecipe, FieldOutcome, FieldStatus, StepExtraction};
 use crate::working_sample::{PreviewRow, PreviewRows};
+use rayon::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
+
+/// A column of the review's table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TableColumn {
+    /// The text the open rule reads: the cell, or an extracted column.
+    Read,
+    /// An output column of the recipe, by name.
+    Value(String),
+    /// What the open rule writes.
+    Rule,
+    Residual,
+}
 
 /// Every row of the reviewed column as `apply` would split it with the recipe so far, and what
 /// the open rule would take from it. The review finds and ranks its proposals on a sample; this
@@ -70,6 +84,47 @@ impl WholeColumn {
     pub fn row(&self, row: usize) -> PreviewRow {
         let cell = self.input.read_cell(&self.values[row]);
         PreviewRow::of(&self.recipe.read(&cell), self.rule.as_ref())
+    }
+
+    pub fn has(&self, column: &TableColumn) -> bool {
+        match column {
+            TableColumn::Read | TableColumn::Residual => true,
+            TableColumn::Value(name) => self.position_of(name).is_some(),
+            TableColumn::Rule => self.has_rule(),
+        }
+    }
+
+    fn position_of(&self, name: &str) -> Option<usize> {
+        self.recipe
+            .output_columns()
+            .iter()
+            .position(|column| *column == name)
+    }
+
+    /// Every row, sorted by a column of the table; `None` when the order is no longer wanted.
+    pub fn sorted_by(
+        &self,
+        column: &TableColumn,
+        direction: SortDirection,
+        still_wanted: impl Fn() -> bool + Sync,
+    ) -> Option<RowOrder> {
+        let position = match column {
+            TableColumn::Value(name) => self.position_of(name),
+            _ => None,
+        };
+        let text_of = |shown: PreviewRow| match column {
+            TableColumn::Read => shown.extracted.unwrap_or(shown.original),
+            TableColumn::Residual => shown.residual,
+            TableColumn::Rule => shown.proposed.map_or_else(String::new, |field| field.value),
+            TableColumn::Value(_) => position
+                .and_then(|position| shown.values.into_iter().nth(position))
+                .map_or_else(String::new, |field| field.value),
+        };
+        let values: Option<Vec<(usize, String)>> = (0..self.rows())
+            .into_par_iter()
+            .map(|row| still_wanted().then(|| (row, text_of(self.row(row)))))
+            .collect();
+        Some(RowOrder::sorted(values?, direction))
     }
 
     /// The rows of each filter and of each value the open rule writes, over every row; `None`
