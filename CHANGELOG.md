@@ -21,6 +21,13 @@ that use a newer feature. A fix that corrects wrong output is a patch, and its e
 so not every version gets a tag or a release. Fixes wait under **Unreleased** for the next version, or for a patch
 release of their own.
 
+## 0.10.0
+
+### New
+
+- **A tick beside each open column** in the list of step 2 leaves the column as it is without opening it.
+  Columns that are done have an arrow in the same place that takes the decision back.
+
 ## 0.9.1
 
 ### Fixed

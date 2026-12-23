@@ -1,7 +1,7 @@
 use crate::language::texts;
 use eframe::egui::{
-    Align2, Color32, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextStyle, Ui,
-    Vec2, Widget,
+    Align2, Button, Color32, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
+    TextStyle, Ui, Vec2, Widget,
 };
 use std::f32::consts::TAU;
 
@@ -158,10 +158,12 @@ pub enum Mark {
     Done,
     Noise,
     Declined,
+    Undo,
 }
 
 impl Mark {
     const SIZE: f32 = 14.0;
+    const BUTTON_SIZE: Vec2 = Vec2::new(24.0, 20.0);
     const STROKE: f32 = 2.0;
     const CHECK: [Vec2; 3] = [
         Vec2::new(-1.0, 0.0),
@@ -172,6 +174,19 @@ impl Mark {
         [Vec2::new(-0.7, -0.7), Vec2::new(0.7, 0.7)],
         [Vec2::new(-0.7, 0.7), Vec2::new(0.7, -0.7)],
     ];
+    const ARROW_HEAD: [Vec2; 3] = [
+        Vec2::new(-0.4, -1.0),
+        Vec2::new(-1.0, -0.4),
+        Vec2::new(-0.4, 0.2),
+    ];
+    const ARROW_SHAFT: [Vec2; 6] = [
+        Vec2::new(-1.0, -0.4),
+        Vec2::new(0.4, -0.4),
+        Vec2::new(1.0, 0.0),
+        Vec2::new(1.0, 0.5),
+        Vec2::new(0.4, 0.9),
+        Vec2::new(-0.4, 0.9),
+    ];
     const DASH: [Vec2; 2] = [Vec2::new(-0.8, 0.0), Vec2::new(0.8, 0.0)];
 
     fn scaled(center: Pos2, radius: f32, points: &[Vec2]) -> Vec<Pos2> {
@@ -180,34 +195,59 @@ impl Mark {
             .map(|point| center + *point * radius)
             .collect()
     }
+
+    /// A small button showing the mark, grey until the mouse is on it: it offers something that
+    /// is not done yet.
+    pub fn button(self, ui: &mut Ui, enabled: bool) -> Response {
+        let button = Button::new("").min_size(Self::BUTTON_SIZE);
+        let response = ui.add_enabled(enabled, button);
+        let palette = Palette::of(ui);
+        let color = if response.hovered() {
+            palette.filled
+        } else {
+            palette.weak
+        };
+        self.paint(ui, response.rect.center(), color);
+        response
+    }
+
+    fn color(self, palette: &Palette) -> Color32 {
+        match self {
+            Self::Current | Self::Done => palette.filled,
+            Self::Open | Self::Noise | Self::Undo => palette.weak,
+            Self::Declined => palette.declined,
+        }
+    }
+
+    fn paint(self, ui: &Ui, center: Pos2, color: Color32) {
+        let painter = ui.painter();
+        let radius = Self::SIZE / 2.0 - Self::STROKE;
+        let stroke = Stroke::new(Self::STROKE, color);
+        let line = |points: &[Vec2]| {
+            painter.add(Shape::line(Self::scaled(center, radius, points), stroke));
+        };
+        match self {
+            Self::Open => {
+                painter.circle_stroke(center, radius, stroke);
+            }
+            Self::Current => {
+                painter.circle_filled(center, radius, color);
+            }
+            Self::Done => line(&Self::CHECK),
+            Self::Noise => line(&Self::DASH),
+            Self::Declined => Self::CROSS.iter().for_each(|stroke| line(stroke)),
+            Self::Undo => {
+                line(&Self::ARROW_HEAD);
+                line(&Self::ARROW_SHAFT);
+            }
+        }
+    }
 }
 
 impl Widget for Mark {
     fn ui(self, ui: &mut Ui) -> Response {
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(Self::SIZE), Sense::hover());
-        let palette = Palette::of(ui);
-        let painter = ui.painter();
-        let center = rect.center();
-        let radius = Self::SIZE / 2.0 - Self::STROKE;
-        let line = |points: &[Vec2], color: Color32| {
-            let points = Self::scaled(center, radius, points);
-            painter.add(Shape::line(points, Stroke::new(Self::STROKE, color)));
-        };
-        match self {
-            Self::Open => {
-                painter.circle_stroke(center, radius, Stroke::new(Self::STROKE, palette.weak));
-            }
-            Self::Current => {
-                painter.circle_filled(center, radius, palette.filled);
-            }
-            Self::Done => line(&Self::CHECK, palette.filled),
-            Self::Noise => line(&Self::DASH, palette.weak),
-            Self::Declined => {
-                for stroke in Self::CROSS {
-                    line(&stroke, palette.declined);
-                }
-            }
-        }
+        self.paint(ui, rect.center(), self.color(&Palette::of(ui)));
         response
     }
 }

@@ -152,6 +152,7 @@ Ein Projekt hält Rezepte, Goldstandard-Dateien, Entscheidungsprotokolle und Aus
     split_hint: "Vorschläge für diese Spalte mit dem gewählten Rezept prüfen (Enter)",
     review_again: "Erneut prüfen…",
     review_again_hint: "Die Prüfung dieser Spalte mit ihrem Rezept öffnen",
+    tick_hint: "So lassen: Die Spalte bleibt, wie sie ist, und gilt als geprüft",
     reopen: "Wieder öffnen",
     reopen_hint: "Die Entscheidung zurücknehmen; die Spalte kommt wieder auf die Liste",
     path_placeholder: "Pfad zu einer CSV-Datei oder einem Ordner",

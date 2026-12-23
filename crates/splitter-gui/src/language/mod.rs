@@ -235,6 +235,7 @@ pub struct Texts {
     pub split_hint: &'static str,
     pub review_again: &'static str,
     pub review_again_hint: &'static str,
+    pub tick_hint: &'static str,
     pub reopen: &'static str,
     pub reopen_hint: &'static str,
     pub path_placeholder: &'static str,

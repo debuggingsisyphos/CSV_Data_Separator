@@ -1044,6 +1044,10 @@ Two new modules in `splitter-core`, both free of any GUI type, so the CLI and te
   - `Suggestion::action(column, suffixes) -> SuggestedAction`: what a click adds (next section). `ColumnSuffixes` holds the words for new columns ("Hinweis", "Klammer" in German), passed in by the interface.
 - `ColumnVerdict::Keep` gets an optional `expected: Vec<String>`, the common shapes of the column when it was kept with "expect this in the next files" (`ShapeTally::common_shapes`, checked with `ShapeTally::meets`). It is read with a serde default, so existing `checks.toml` files stay valid. Taking over checks for the next file compares its shapes and sends the column back to "To check" when new shapes cover more than the rare-shape threshold.
 
+### Deciding from the column list (added with 0.10.0)
+
+Each row has one small button at a fixed place: a tick leaves an open column as it is, an arrow reopens a done one (`FileScreen::quick_decision`, `FileChecks::tick`). The open column stays open unless it is the one ticked. Dragging a column from open to done was considered and left out: "done" can mean kept or split, so a drop would need a question, and it is hard to discover and to use without a mouse.
+
 ### What a click on a suggestion does (rebuilt with 0.9.0)
 
 The first version pre-set an answer per suggestion and carried the changes to layer 3 as prepared steps, to be accepted there. Users could not tell when a choice took effect, and columns already checked showed no suggestions. Now:

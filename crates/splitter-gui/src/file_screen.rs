@@ -28,6 +28,8 @@ enum Action {
     Select(String),
     NextColumn,
     Keep(String),
+    /// Kept from the list, whichever column is open.
+    Tick(String),
     KeepAllFine,
     Reopen(String),
     Split,
@@ -351,6 +353,7 @@ impl FileScreen {
                     .info(format!("'{column}' {}", texts().kept_as_it_is));
                 self.checks.select_next();
             }),
+            Action::Tick(column) => self.checks.tick(&column),
             Action::KeepAllFine => self.checks.keep_all_fine().map(|kept| {
                 self.status.info(texts().columns_kept_as_they_are.of(kept));
             }),
@@ -619,13 +622,37 @@ impl FileScreen {
                 _ if is_selected => Mark::Current,
                 _ => Mark::Open,
             });
+            let decided = Self::quick_decision(ui, column);
             let clicked = ui
                 .selectable_label(is_selected, RichText::new(&column.name).strong())
                 .clicked();
             Self::column_note(ui, column, state);
-            (clicked && !is_selected).then(|| Action::Select(column.name.clone()))
+            decided
+                .or_else(|| (clicked && !is_selected).then(|| Action::Select(column.name.clone())))
         })
         .inner
+    }
+
+    /// Leaves an open column as it is, or takes the decision on a done one back, without
+    /// opening it. A row moves to the other list when decided and the next one takes its place,
+    /// so the second click of a double click does not count.
+    fn quick_decision(ui: &mut Ui, column: &FileColumn) -> Option<Action> {
+        let is_settled = column.state().is_settled();
+        let (mark, hint) = if is_settled {
+            (Mark::Undo, texts().reopen_hint)
+        } else {
+            (Mark::Done, texts().tick_hint)
+        };
+        let decided = mark
+            .button(ui, is_settled || !column.is_being_read())
+            .on_hover_text(hint)
+            .on_disabled_hover_text(texts().column_check.reading_hint);
+        let name = column.name.clone();
+        (decided.clicked() && !decided.double_clicked()).then_some(if is_settled {
+            Action::Reopen(name)
+        } else {
+            Action::Tick(name)
+        })
     }
 
     fn column_note(ui: &mut Ui, column: &FileColumn, state: ColumnState) {

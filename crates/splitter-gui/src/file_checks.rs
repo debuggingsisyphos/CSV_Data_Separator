@@ -680,6 +680,16 @@ impl FileChecks {
         self.log_untaken(column)
     }
 
+    /// Keeps a column from the list: the open one makes room for the next, any other leaves the
+    /// open one where it is.
+    pub fn tick(&mut self, column: &str) -> anyhow::Result<()> {
+        self.keep(column)?;
+        if self.selected.as_deref() == Some(column) {
+            self.select_next();
+        }
+        Ok(())
+    }
+
     /// Logs that the suggestions still shown for a decided column were left.
     fn log_untaken(&mut self, column: &str) -> anyhow::Result<()> {
         let left = self
@@ -999,5 +1009,24 @@ mod tests {
         assert!(reopened.selected().unwrap().state() == ColumnState::InProgress);
         let recipe = reopened.recipe().unwrap().existing().unwrap();
         assert_eq!(recipe.steps.len(), 1);
+    }
+
+    #[test]
+    fn a_tick_keeps_a_column_and_moves_on_only_from_the_open_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut checks = demo_checks(folder.path());
+        checks.wait_for_checks();
+        checks.choose(TEXT_COLUMN);
+        checks.tick(KEY_COLUMN).unwrap();
+        assert!(checks.column(KEY_COLUMN).unwrap().state() == ColumnState::Kept);
+        assert_eq!(checks.selected().unwrap().name, TEXT_COLUMN);
+
+        checks.reopen(KEY_COLUMN).unwrap();
+        assert!(!checks.column(KEY_COLUMN).unwrap().state().is_settled());
+        assert_eq!(checks.selected().unwrap().name, TEXT_COLUMN);
+
+        checks.tick(TEXT_COLUMN).unwrap();
+        let opened = checks.selected().map(|column| column.name.as_str());
+        assert_ne!(opened, Some(TEXT_COLUMN));
     }
 }
