@@ -30,6 +30,7 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
   it stays a word list, the same as ticking its words. If a change makes it more than a list of words, the
   review says **Korrigiert keine Tippfehler mehr** before you use it. Saved recipes give the same output.
 - The `^` in the message about an invalid regex points at the right character.
+- Releases hold binaries for Linux and Windows only. On macOS, build splitter from source.
 
 ## 0.6.1
 

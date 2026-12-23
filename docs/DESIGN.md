@@ -66,7 +66,7 @@ The original column is always kept. Any text that no accepted rule covers goes i
   - `assert_cmd` and `tempfile` for tests
 - **Do not use polars or arrow.** Rows are processed as strings; `apply` writes the output row by row from the decoded file held in memory (section 14, Performance).
 - **Do not use `fancy-regex`** or any other backtracking engine. User regexes must stay linear-time.
-- **Distribution goal:** one self-contained binary per platform (Linux, Windows, macOS), with no runtime dependencies.
+- **Distribution goal:** one self-contained binary per platform (Linux, Windows), with no runtime dependencies.
 
 ## 4. Architecture
 
@@ -630,7 +630,7 @@ Check this with an `#[ignore]` test or a small benchmark on a generated file.
 
 **Fixtures:** generate a **synthetic** CSV of German product names, around 300 processor and notebook names, `;`-delimited, with one copy in UTF-8 and one in Windows-1252, plus a matching gold file. The user's real example data goes into `examples/private/`, which is gitignored. Never commit real data unless the user explicitly says to.
 
-**CI** (GitHub Actions): fmt, clippy with `-D warnings`, and the tests, on ubuntu, windows and macos; the minimum Rust versions; the dependencies' licences.
+**CI** (GitHub Actions): fmt, clippy with `-D warnings`, and the tests, on ubuntu and windows; the minimum Rust versions; the dependencies' licences.
 
 ## 11. Milestones
 
@@ -642,7 +642,7 @@ Check this with an `#[ignore]` test or a small benchmark on a generated file.
 | **M3 Proposals** | Tokenizer, shapes, the shape/literal/category proposers, evaluation, filtering and deduplication, ranker; `ReviewSession` with all decisions and undo |
 | **M4 Review CLI** | `init`, project discovery and config, the interactive `review`, the decision log. |
 | **M5 Evaluation** | The `test` command; determinism and performance checks |
-| **M6 Release** (optional) | Binaries for Linux, Windows and macOS on each git tag (e.g. with `dist` / cargo-dist); installation instructions in the README |
+| **M6 Release** (optional) | Binaries for Linux and Windows on each git tag (e.g. with `dist` / cargo-dist); installation instructions in the README |
 
 ## 12. Definition of done
 
@@ -651,7 +651,7 @@ A change is done when these checks pass; each is a test or a CI job:
 - The demo recipe reproduces the demo gold file: 160 rows, 100 % row accuracy, every gold column produced (`the_demo_recipe_reproduces_the_demo_gold_file`).
 - The same input gives the same proposals (`proposals_are_deterministic`) and byte-identical output (`apply_output_is_deterministic`).
 - The time budget of section 10 holds on 100 000 generated rows (the `#[ignore]` performance check, run by hand in a release build).
-- fmt, clippy with `-D warnings` and the tests pass on Linux, Windows and macOS; core and CLI build with Rust 1.85, the GUI with 1.95; the licence check passes.
+- fmt, clippy with `-D warnings` and the tests pass on Linux and Windows; core and CLI build with Rust 1.85, the GUI with 1.95; the licence check passes.
 
 How many review decisions a person needs on real data is not measured by a test; it is judged on the analysts' own files.
 
@@ -796,7 +796,7 @@ Decisions made while implementing, where the code deviates from or refines the s
 **CI and release**
 
 - The repository uses SHA-256 object ids, which `actions/checkout` cannot fetch. The workflows check out with plain git in the object format of the triggering commit (64 hex characters → `sha256`).
-- Releases are built by a plain matrix workflow (`.github/workflows/release.yml`) instead of cargo-dist: Linux x86_64, Windows x86_64, macOS arm64 and x86_64, each archive with `splitter`, `splitter-gui`, README, LICENSE and THIRD_PARTY_LICENSES, plus `SHA256SUMS.txt`.
+- Releases are built by a plain matrix workflow (`.github/workflows/release.yml`) instead of cargo-dist: Linux x86_64 and Windows x86_64, each archive with `splitter`, `splitter-gui`, README, LICENSE and THIRD_PARTY_LICENSES, plus `SHA256SUMS.txt`. macOS is not built or tested: its runners were rarely available, and publishing waits for every build.
 - The release's first job stops when the tag without its `v` differs from `workspace.package.version`, and generates THIRD_PARTY_LICENSES once with cargo-about (`about.toml`, template `about.hbs`) for every archive.
 - Release notes: the first job also takes the section `## <version>` of `CHANGELOG.md` (up to the next `## `) as `RELEASE_NOTES.md` and stops when it is missing or empty, so a version bump renames **Unreleased**. The release is created with these notes followed by GitHub's generated ones; a release made on GitHub beforehand keeps its own notes and only gets the files. Only the archives (`splitter-*` artifacts) and `SHA256SUMS.txt` are attached.
 - CI checks the minimum Rust versions (`cargo +1.85 check` for core and CLI, `cargo +1.95 check` for the GUI, both `--locked`) and the dependencies' licences with `cargo deny check licenses`. `deny.toml` allows exactly the licences the dependency tree needs; the other cargo-deny checks (advisories, bans, sources) are left out, as security alerts come from GitHub's Dependabot.

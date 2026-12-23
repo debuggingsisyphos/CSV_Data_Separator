@@ -14,16 +14,14 @@ The tool is domain-agnostic: it has no built-in knowledge about products or any 
 ## Install
 
 Download the archive for your system from the
-[Releases page](https://github.com/debuggingsisyphos/CSV_Data_Separator/releases) (Linux x86_64, Windows
-x86_64, macOS Apple Silicon and Intel), unpack it and put `splitter` (`splitter.exe` on Windows) into a
+[Releases page](https://github.com/debuggingsisyphos/CSV_Data_Separator/releases) (Linux x86_64 or
+Windows x86_64), unpack it and put `splitter` (`splitter.exe` on Windows) into a
 folder on your `PATH`. The archive also contains `splitter-gui`, the graphical version of the review (see
 [The graphical interface](#the-graphical-interface)). `SHA256SUMS.txt` lists the checksums of the archives.
 
-- **macOS:** the binaries are not signed. If macOS refuses to open it, allow it once with
-  `xattr -d com.apple.quarantine splitter splitter-gui`.
 - **Windows:** SmartScreen may warn about an unknown publisher; choose "More info" and "Run anyway".
 
-Or build it from source with a current stable Rust toolchain (<https://rustup.rs>) and git 2.42 or newer.
+Or build it from source (the only way on macOS, where it is not tested) with a current stable Rust toolchain (<https://rustup.rs>) and git 2.42 or newer.
 The repository uses SHA-256 object ids, which `cargo install --git` cannot fetch, so clone it first and
 install from the clone:
 
