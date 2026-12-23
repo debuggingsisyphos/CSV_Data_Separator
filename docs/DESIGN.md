@@ -1618,6 +1618,10 @@ Every action has the same three parts: **the columns it decides by**, **the colu
 
 **Unify the spelling** compares whole values, not words. Naming several columns (Hersteller and Lieferant) gives them one common list, so that a firm is written the same in both.
 
+**Replace is the whole toolbox of layer 1, not a smaller copy.** The same rule editor (text or regex with `$1`, whole cells only, the columns it covers, cells it would change counted while typing), the same ready-made rules (trim, spaces, non-breaking, invisible and control characters), the same **Zeichen…** list, and the same switching off, editing, moving and removing. The core already allows it: `Preparation::for_columns` takes any list of columns, so `Replace` holds a `PreparationRule` and compiles through it. In the window the rule list moves out of `ReadingScreen` into a part both screens use, and the rule editor counts over a table handed to it instead of over an `OpenedCsv`. Two differences: a new rule covers the selected column instead of all columns, since layer 4 is for precise changes; and what concerns reading the file (encoding, delimiter, header row, rows left out) stays in layer 1.
+
+When to use which: layer 1 for what has to be clean *before* splitting, since every later rule sees it; layer 4 for what concerns only a finished column. The screen of layer 4 says so in one line.
+
 ### Actions over several columns: one value per key
 
 Example: key `ID`, column `Name`.
@@ -1685,12 +1689,12 @@ A key list with names of people is personal data in a file of its own. The windo
 1. **F1, word lists:** an edited word list stays a word list, or the loss of the typo tolerance is shown.
 2. **F2, "Liest aus":** `source` in core, status, coverage, claims, format version; the choice in the rule editor, the preview of the source column, removal with its readers.
 3. **F3, suggestions in an extracted column.** Released together with F2: accepting a block should lead to its suggestions, not to an empty list.
-4. **G1, layer 4 with one-column actions:** `TableCleanup`, Replace and Unify the spelling, the screen, report, checklist, CLI.
+4. **G1, layer 4 with one-column actions:** `TableCleanup`, Replace with the shared tools of layer 1, Unify the spelling, the screen, report, checklist, CLI.
 5. **G2, one value per key:** `KeyGroups`, the three classes, the key list file, fill empty cells, warnings in later files.
 
 Tests that decide whether it holds: a recipe without the new parts gives byte-identical output; the preview equals `apply` in both layers; the output of a row does not change when other rows are added or reordered; a circle, a missing column and a renamed source are refused or followed; nothing is changed that was not confirmed.
 
-### Open questions, with proposed answers
+### Decisions (proposed answers agreed)
 
 1. **Does layer 4 write into the original columns?** `ID` and `Name` usually are original columns. Proposed: yes, in the output, as the preparation of layer 1 does; the input file is never touched, and the report counts the changes.
 2. **A known key with a new spelling in a later file: report or correct?** Proposed: report. A setting per action ("Neue ähnliche Schreibweisen übernehmen") can follow if confirming them every month proves tedious.
