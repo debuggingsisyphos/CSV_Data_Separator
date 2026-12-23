@@ -39,6 +39,8 @@ release of their own.
 - Splitting is no longer offered as a suggestion. A column of several parts is marked **can be split**, and
   the button at the bottom leads on to step 3.
 - **Another recipe…** is in the header of step 3.
+- While only one file of a folder was worked on, changes to its reading also change the folder's, so that the
+  next files are read the same way; before, only the very first confirmation did.
 - Opening a column in step 3 and leaving without a decision no longer creates an empty recipe.
 - The decision log is at schema 6: `suggestion_answered` no longer has `pre_set`.
 

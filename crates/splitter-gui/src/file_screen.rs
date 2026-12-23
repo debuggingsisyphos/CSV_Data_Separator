@@ -398,7 +398,7 @@ impl FileScreen {
         let decided = self.decided_columns();
         let change = match chosen {
             SuggestionMove::Take(suggestion) => self.checks.take(&suggestion)?,
-            SuggestionMove::RemoveRule(rule) => self.checks.prepare_without(&rule)?,
+            SuggestionMove::RemoveRules(rules) => self.checks.prepare_without(&rules)?,
             SuggestionMove::RemoveStep(step) => {
                 self.checks.take_back(&step)?;
                 ReadingChange::default()

@@ -4,8 +4,8 @@ use crate::identity::StepId;
 use crate::normalize::NormalizeOp;
 use crate::preparation::PreparationRule;
 use crate::profile::{
-    AmountFilter, CharacterIssue, ColumnProfile, FrequentValues, PartKind, ProfileView, RowFilter,
-    is_filled,
+    Amount, AmountFilter, CharacterIssue, ColumnProfile, FrequentValues, PartKind, ProfileView,
+    RowFilter, is_filled,
 };
 use crate::proposal::RowTally;
 use crate::recipe::Recipe;
@@ -44,6 +44,7 @@ impl Rule {
     const MIN_AGREEMENT: f64 = 0.5;
     const MIN_SAME_SHARE: f64 = 0.05;
     const MAX_LISTED_VALUES: usize = 50;
+    const WORD_EDGE: &'static str = r"\b";
     const WHITESPACE_ISSUES: [CharacterIssue; 4] = [
         CharacterIssue::LeadingSpace,
         CharacterIssue::TrailingSpace,
@@ -60,6 +61,34 @@ impl Rule {
             Self::ExtraWhitespace => "extra_whitespace",
             Self::BracketedTail => "bracketed_tail",
             Self::Placeholders => "placeholders",
+        }
+    }
+
+    /// The rule whose suggestion adds this preparation, so that an added one is found again.
+    pub fn behind(op: &NormalizeOp) -> Option<Self> {
+        match op {
+            NormalizeOp::CollapseSpaces => Some(Self::ExtraWhitespace),
+            NormalizeOp::Replace {
+                from,
+                to,
+                whole_cell: true,
+            } if to.is_empty() => {
+                if FrequentValues::is_placeholder(from) {
+                    Some(Self::Placeholders)
+                } else if Amount::is_written_zero(from) {
+                    Some(Self::ZeroAmounts)
+                } else {
+                    None
+                }
+            }
+            NormalizeOp::RegexReplace {
+                pattern,
+                whole_cell: false,
+                ..
+            } if pattern.starts_with(Self::WORD_EDGE) && pattern.ends_with(Self::WORD_EDGE) => {
+                Some(Self::SpellingVariants)
+            }
+            _ => None,
         }
     }
 
@@ -386,7 +415,11 @@ impl Suggestion {
 
     fn respelled(written: &str, usual: &str) -> NormalizeOp {
         NormalizeOp::RegexReplace {
-            pattern: format!(r"\b{}\b", regex::escape(written)),
+            pattern: format!(
+                "{edge}{}{edge}",
+                regex::escape(written),
+                edge = Rule::WORD_EDGE
+            ),
             with: usual.replace('$', "$$"),
             whole_cell: false,
         }

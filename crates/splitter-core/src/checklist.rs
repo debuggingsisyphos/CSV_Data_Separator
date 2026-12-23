@@ -210,12 +210,13 @@ impl Checklist {
         own || self.folders.contains_key(Self::folder_of(file))
     }
 
-    /// Keeps a reading confirmed in layer 1: the first one confirmed in a folder becomes the
-    /// folder's, for its next files; after that a file keeps its own where it differs. Files of
-    /// the folder that were worked on before keep the reading they had.
+    /// Keeps a confirmed reading: the first one confirmed in a folder becomes the folder's, for
+    /// its next files, and follows that file's changes until another file is worked on; after
+    /// that a file keeps its own where it differs. Files of the folder that were worked on
+    /// before keep the reading they had.
     pub fn confirm_reading(&mut self, file: &str, reading: ReadingSettings) {
         let folder = Self::folder_of(file).to_string();
-        if self.folders.contains_key(&folder) {
+        if self.folders.contains_key(&folder) && self.has_others_beside(file) {
             self.set_reading(file, reading);
             return;
         }
@@ -242,6 +243,13 @@ impl Checklist {
             }
         }
         self.forget_if_empty(file);
+    }
+
+    fn has_others_beside(&self, file: &str) -> bool {
+        let folder = Self::folder_of(file);
+        self.files
+            .keys()
+            .any(|other| other != file && Self::folder_of(other) == folder)
     }
 
     fn folder_of(file: &str) -> &str {

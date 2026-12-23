@@ -1,7 +1,7 @@
 use crate::column_inspection::ColumnInspection;
 use crate::graphics::Mark;
 use crate::language::{ColumnCheckTexts, texts};
-use crate::widgets::shortened;
+use crate::widgets::{VALUE_SEPARATOR, shortened};
 use eframe::egui::{Align, Frame, Layout, RichText, ScrollArea, Ui};
 use splitter_core::{PreparationRule, Recipe, Rule, SuggestedAction, SuggestedStep, Suggestion};
 
@@ -9,7 +9,7 @@ use splitter_core::{PreparationRule, Recipe, Rule, SuggestedAction, SuggestedSte
 #[derive(Clone)]
 pub enum SuggestionMove {
     Take(Box<Suggestion>),
-    RemoveRule(PreparationRule),
+    RemoveRules(Vec<PreparationRule>),
     RemoveStep(SuggestedStep),
 }
 
@@ -39,17 +39,51 @@ impl SuggestionPanel<'_> {
         ScrollArea::vertical()
             .id_salt(("suggestions", self.column))
             .max_height(most)
-            .show(ui, |ui| {
-                for rule in &self.prepared_by {
-                    let done = texts().reading.operation(&rule.op);
-                    let done = Self::says().added_to_reading.fill(&[&done]);
-                    if Self::added(ui, &done) {
-                        chosen = Some(SuggestionMove::RemoveRule(rule.clone()));
-                    }
-                }
-                chosen = chosen.take().or(self.suggestions(ui));
-            });
+            .show(ui, |ui| chosen = self.cards(ui));
         chosen
+    }
+
+    /// One card per finding, in the fixed order of the rules: a card keeps its place when it is
+    /// added or undone, so that the button under the mouse stays the one of the same finding.
+    fn cards(&mut self, ui: &mut Ui) -> Option<SuggestionMove> {
+        let mut chosen = None;
+        for rule in Rule::ALL {
+            chosen = chosen
+                .or(self.prepared_card(ui, Some(rule)))
+                .or(self.suggestion_card(ui, rule));
+        }
+        chosen = chosen.or(self.prepared_card(ui, None));
+        let hidden = self
+            .inspection
+            .as_ref()
+            .map_or(0, |inspection| inspection.suggestions().hidden());
+        if hidden > 0 {
+            ui.weak(Self::says().weaker_suggestions.of(hidden));
+        }
+        chosen
+    }
+
+    /// What a suggestion of this rule added to step 1, or with no rule the preparations of the
+    /// column the analyst wrote.
+    fn prepared_card(&self, ui: &mut Ui, behind: Option<Rule>) -> Option<SuggestionMove> {
+        let rules: Vec<PreparationRule> = self
+            .prepared_by
+            .iter()
+            .filter(|prepared| Rule::behind(&prepared.op) == behind)
+            .cloned()
+            .collect();
+        if rules.is_empty() {
+            return None;
+        }
+        let changes: Vec<String> = rules
+            .iter()
+            .map(|prepared| texts().reading.operation(&prepared.op))
+            .collect();
+        let done = Self::says()
+            .added_to_reading
+            .fill(&[&changes.join(VALUE_SEPARATOR)]);
+        Self::added(ui, &done, Self::says().runs_before_splitting)
+            .then_some(SuggestionMove::RemoveRules(rules))
     }
 
     fn title(&self, ui: &mut Ui) {
@@ -75,47 +109,37 @@ impl SuggestionPanel<'_> {
         });
     }
 
-    fn suggestions(&mut self, ui: &mut Ui) -> Option<SuggestionMove> {
-        let suggestions = self.inspection.as_ref()?.suggestions();
-        let shown = suggestions.shown().to_vec();
-        let hidden = suggestions.hidden();
-        let mut chosen = None;
-        let mut looked_at = None;
-        for (index, suggestion) in shown.into_iter().enumerate() {
-            if let Some(step) = self.added_step(&suggestion) {
-                let done = Self::says().action(suggestion.rule, self.column);
-                let done = Self::says().added_to_values.fill(&[&done]);
-                if Self::added(ui, &done) {
-                    chosen = Some(SuggestionMove::RemoveStep(step));
-                }
-                continue;
-            }
-            Frame::group(ui.style()).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                Self::card_row(ui, |ui| {
-                    let takes = ui
-                        .button(Self::says().add)
-                        .on_hover_text(Self::says().add_hint)
-                        .clicked();
-                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                        if Self::evidence(ui, &suggestion) {
-                            looked_at = Some(index);
-                        }
-                        self.question(ui, &suggestion);
-                    });
-                    if takes {
-                        chosen = Some(SuggestionMove::Take(Box::new(suggestion)));
-                    }
+    fn suggestion_card(&mut self, ui: &mut Ui, rule: Rule) -> Option<SuggestionMove> {
+        let shown = self.inspection.as_ref()?.suggestions().shown();
+        let index = shown
+            .iter()
+            .position(|suggestion| suggestion.rule == rule)?;
+        let suggestion = shown[index].clone();
+        if let Some(step) = self.added_step(&suggestion) {
+            let done = Self::says().action(rule, self.column);
+            let done = Self::says().added_to_values.fill(&[&done]);
+            return Self::added(ui, &done, Self::says().runs_in_splitting)
+                .then_some(SuggestionMove::RemoveStep(step));
+        }
+        let mut takes = false;
+        let mut is_looked_at = false;
+        Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            Self::card_row(ui, |ui| {
+                takes = ui
+                    .button(Self::says().add)
+                    .on_hover_text(Self::says().add_hint)
+                    .clicked();
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    is_looked_at = Self::evidence(ui, &suggestion);
+                    self.question(ui, &suggestion);
                 });
             });
-        }
-        if hidden > 0 {
-            ui.weak(Self::says().weaker_suggestions.of(hidden));
-        }
-        if let (Some(index), Some(inspection)) = (looked_at, &mut self.inspection) {
+        });
+        if is_looked_at && let Some(inspection) = &mut self.inspection {
             inspection.show_suggestion(index);
         }
-        chosen
+        takes.then(|| SuggestionMove::Take(Box::new(suggestion)))
     }
 
     /// The step of the recipe the suggestion added, if it did.
@@ -128,7 +152,7 @@ impl SuggestionPanel<'_> {
     }
 
     /// Something added earlier, in the place its suggestion had; returns whether to undo it.
-    fn added(ui: &mut Ui, done: &str) -> bool {
+    fn added(ui: &mut Ui, done: &str, when: &str) -> bool {
         Frame::group(ui.style())
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -137,9 +161,12 @@ impl SuggestionPanel<'_> {
                         .button(texts().undo)
                         .on_hover_text(Self::says().undo_added_hint)
                         .clicked();
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(Mark::Done);
-                        ui.label(done);
+                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add(Mark::Done);
+                            ui.label(done);
+                        });
+                        ui.weak(when);
                     });
                     undo
                 })

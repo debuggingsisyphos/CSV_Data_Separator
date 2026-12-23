@@ -1050,6 +1050,8 @@ The first version pre-set an answer per suggestion and carried the changes to la
 
 - **Nothing is pre-set, a click applies.** Each suggestion asks one question that names the change and the step it goes to. **Add** applies and saves it at once; the same place then shows what was added, with **Undo**.
 - **The saved rules are the state.** What was added is read from the reading (`ReadingSettings::rules_only_for`) and the recipe (`SuggestedStep::added_to`), so it is there again after reopening, and there is no second record to disagree.
+- **A card keeps its place.** Cards stand in the fixed order of `Rule::ALL`; `Rule::behind` finds the rule a saved preparation came from. The button under the mouse therefore stays the one of the same finding, and everything one click added is one card with one undo.
+- **Undo reaches the folder.** While only one file of a folder was worked on, the folder's reading follows that file (`Checklist::confirm_reading`), so an undone rule does not come back with the next file.
 - **Always visible**, with its count, also for kept and split columns and when nothing was found.
 
 | Rule | Added to |

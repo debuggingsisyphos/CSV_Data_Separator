@@ -61,6 +61,9 @@ fn prepared(suggestion: &Suggestion, values: &[String]) -> Vec<String> {
     else {
         panic!("a preparation rule is expected");
     };
+    for rule in &rules {
+        assert_eq!(Rule::behind(&rule.op), Some(suggestion.rule));
+    }
     let columns = [COLUMN.to_string()];
     let preparation = Preparation::for_columns(&rules, &columns).unwrap();
     values

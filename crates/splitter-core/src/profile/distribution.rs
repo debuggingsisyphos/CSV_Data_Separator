@@ -123,6 +123,14 @@ impl Amount {
                     .all(|group| group.len() == DecimalMark::GROUP_DIGITS))
     }
 
+    /// Whether the text is a zero in either notation.
+    pub fn is_written_zero(text: &str) -> bool {
+        [DecimalMark::Comma, DecimalMark::Point]
+            .into_iter()
+            .filter_map(|mark| Self::read(text, mark))
+            .any(|amount| amount.is_zero())
+    }
+
     pub fn is_zero(&self) -> bool {
         self.value == 0.0
     }

@@ -143,6 +143,8 @@ pub struct ColumnCheckTexts {
     pub add_to_values: Template,
     pub added_to_reading: Template,
     pub added_to_values: Template,
+    pub runs_before_splitting: &'static str,
+    pub runs_in_splitting: &'static str,
     pub see: &'static str,
     pub see_hint: &'static str,
     pub rare_shapes_finding: Counted,

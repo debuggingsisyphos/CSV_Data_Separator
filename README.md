@@ -211,7 +211,8 @@ list.
   - **What looks off** lists the findings with **Show** (only those rows) and the setting or rule that
     repairs them, or advice. **Read like this, continue to 2** (Enter) keeps the reading; outside a
     project it is kept while the window is open.
-  - In a folder, the first confirmed reading becomes the folder's. A later file passes straight to its
+  - In a folder, the first confirmed reading becomes the folder's, and follows your changes until a second
+    file is worked on. A later file passes straight to its
     columns unless something breaks its reading (or its header does not read) or no accepted file has its
     columns. **1 File** in the rail opens the page again; when a new reading would change the values of
     decided columns, a dialog names them first.

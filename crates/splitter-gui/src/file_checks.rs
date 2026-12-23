@@ -214,9 +214,13 @@ impl FileChecks {
         self.read_again(reading)
     }
 
-    /// Reads the file again without this rule.
-    pub fn prepare_without(&mut self, rule: &PreparationRule) -> anyhow::Result<ReadingChange> {
-        self.read_again(self.opened.source.reading().clone().without_rule(rule))
+    /// Reads the file again without these rules.
+    pub fn prepare_without(&mut self, rules: &[PreparationRule]) -> anyhow::Result<ReadingChange> {
+        let reading = rules.iter().fold(
+            self.opened.source.reading().clone(),
+            ReadingSettings::without_rule,
+        );
+        self.read_again(reading)
     }
 
     /// Reads the file another way, which is kept as the file's reading (or its folder's, for
@@ -921,8 +925,12 @@ mod tests {
         let reading = reopened.opened.source.reading().clone();
         let rules: Vec<_> = reading.rules_only_for(PRICE).cloned().collect();
         assert_eq!(rules.len(), 1);
-        reopened.prepare_without(&rules[0]).unwrap();
+        reopened.prepare_without(&rules).unwrap();
         reopened.wait_for_checks();
+        let next_file = folder.path().join("naechste.csv");
+        std::fs::copy(folder.path().join("preise.csv"), &next_file).unwrap();
+        let next_reading = reopened.opened.workspace.reading_of(&next_file).unwrap();
+        assert!(next_reading.prepare.is_empty());
         assert_eq!(
             suggestion(&reopened, Rule::Placeholders),
             Some(placeholders)
