@@ -1562,3 +1562,137 @@ Status: rounds E1 and E2 built, released with 0.6.1. Two weak spots of layer 3, 
 - `ReviewSession`: `start_manual_rule(kind)`, `edit_step(id)`, `close_rule()` and `set_kind(kind)`. While a step is edited, the sample is applied with the recipe without it (`Recipe::without_step`), so its figures and the whole column show it beside the other steps, as `apply` runs them (steps do not take text from each other); its own column name stays allowed. `accept` writes the draft's type, replaces an edited step under its id (`Recipe::replace_step`, same place in `order`, same origin) and logs `accept`, `ignore`, `manual` or `edit_step` by origin. `ignore` is `set_kind(Ignore)` plus `accept`, and `add_manual` is opening, editing and accepting an own rule, both as one decision. Declining and skipping refuse a rule that is not a proposal. The log snapshots the proposal only for proposal drafts (`QueuedProposal`).
 - Window: the decision bar starts with **Art: Wert · ja/nein · Rauschen**; the accept button is **Annehmen**, **Als Ja/Nein-Spalte annehmen** or **Als Rauschen entfernen** (the existing verb kept rather than *übernehmen*), the name field is hidden for noise, and the decline buttons give way to **Schließen** (Esc) for own and edited rules. The figures follow the type (uniqueness, values and problems only for a value). **Eigene Regel** opens a blank own rule with its refinements open, the regex first and focused; `ManualRuleDialog` is gone. **Bearbeiten** sits next to **Aus dem Rezept entfernen** on a done step; the headline says **Eigene Regel** or **Regel ändern**, and own rules are shown as proposed by *Eigene Regel*.
 - CLI: `t` chooses the type of the open rule; `a` on a noise rule removes it without asking for a name.
+
+## 23. Plan: rules that read extracted columns, and cleaning the table (layer 4)
+
+Status: planned, nothing built. It comes from using splitter 0.6.1 on a column whose useful text sat between a fixed beginning and a fixed end, with noise around it and typos inside it.
+
+### The idea
+
+Two general tools instead of a feature per case:
+
+- **Layer 3 takes text apart.** A rule can read the original column or a column another rule extracted. The block between the fixed beginning and end is then an ordinary value rule, and category and weight are read from that block.
+- **Layer 4 cleans the finished table.** It changes values once they are sorted into their columns, where a comparison is between a few whole values instead of all words of a messy cell. It also covers what no earlier layer can: actions that read several columns.
+
+| Layer | Works on | Job |
+|---|---|---|
+| 1 File | cells as read | read the file, prepare its cells |
+| 2 Column | one column | judge it: keep or split |
+| 3 Values | one cell | take text apart into columns |
+| 4 Table | one finished row, compared with the others while deciding | clean the values |
+
+Rejected on the way: sections with a start and an end field (a wrong end gives a plausible wrong value unnoticed), a list of headings (the columns at hand have none), one block per column (a special case that the first tool covers).
+
+### Principles
+
+- **The link sets the order in layer 3, not the list.** A rule names what it reads. Its place in the list decides only where its column stands. This refines "rules stay independent of each other" (section 21): a rule depends on the one column it names and on nothing else.
+- **Layer 4 runs from top to bottom**, like the preparation in layer 1, and nothing of it flows back into layer 3.
+- **Nothing is unified on its own.** splitter proposes, a person confirms, the recipe keeps the confirmed values. What is new in a later file is reported, not changed.
+- **Decisions are saved, not repeated.** `apply` looks a value up; it never computes "the most frequent spelling" again. The same row gives the same output whatever other rows the file has, and `apply` still writes row by row.
+- **General cases are features.** Plugins are out of scope here. If they come, they are for complex, specialised behaviour, never for a general case splitter should cover itself.
+
+### Layer 3: "Liest aus"
+
+- `source` of a step is the recipe's input column, as today, or the output column of an `extract_value` step of the same recipe. Chains may have any length; a circle is refused when the recipe is loaded and never offered in the window. Renaming a column renames it in the steps that read it.
+- A step reads the **value as written** in the source column, so what the person sees there is what the rule gets. `^` and `$` are the ends of that value.
+- An empty source gives the step's missing value and the status `source_empty`, never a second try on the original cell. It is not a warning of its own: the source column already reports why it is empty.
+- Coverage of such a step counts the rows whose source is filled, and shows both numbers ("100 % of the rows with Block, 148 of 160"). The drift check uses the same base.
+- Two steps can claim the same text only when they read the same source. The leftover column stays the leftover of the original cell; the text of a source column that no reading rule takes is listed in the window ("Übrig in Block"), so an unread part is not overlooked.
+- The preview shows the source column instead of the original for a rule that reads one, with the match marked in it.
+- Removing a step others read asks once: "Block und 2 Regeln entfernen", undone in one step. Editing it shows how many values of the reading rules change before it is accepted.
+- Recipes that use it are written with `format_version = 2`, so an older splitter refuses them with a clear error. All others stay at 1 and give the same output.
+
+**Suggestions.** Every text is searched once. The engine runs on the original column without the text that steps took, as today, and once more on each column the person chose to go on with ("Darin weitersuchen" on an extracted column). The list groups suggestions by what they read and does not rank the groups against each other. The minimum support is measured on the filled rows of the source. Proposal IDs include the source only when it is not the input column, so earlier declines keep working.
+
+**Typo tolerance stays in layer 3**, because sorting needs it: a word with a typo has to reach its column before layer 4 can treat it. A word list writes the correct spelling, as today. A free regex writes the text as found; that is where layer 4 takes over. Editing the regex of a word list no longer loses the tolerance unnoticed: if the edited regex is still only a list of words (some deleted, some added), the step stays a word list and keeps its corrections; if not, the window says that typos are no longer recognised before the regex is used.
+
+### Layer 4: actions
+
+Every action has the same three parts: **the columns it decides by**, **the columns it writes**, and **a list of confirmed values**. It may use any column of the finished table: original ones, extracted ones and the leftover. It never adds, removes or reorders rows.
+
+| Action | Decides by | Writes | Confirmed list |
+|---|---|---|---|
+| Replace | the cell itself | one or more columns | none: the operations of layer 1 |
+| Unify the spelling | the cell itself | one or more columns | found spelling → spelling to write |
+| One value per key | one or more **other** columns | one column | key and found spelling → value to write |
+
+**Unify the spelling** compares whole values, not words. Naming several columns (Hersteller and Lieferant) gives them one common list, so that a firm is written the same in both.
+
+### Actions over several columns: one value per key
+
+Example: key `ID`, column `Name`.
+
+| Row | ID | Name | after |
+|---|---|---|---|
+| 1 | 4711 | Müller GmbH | Müller GmbH |
+| 2 | 4711 | Mueller GmbH | **Müller GmbH** |
+| 3 | 4711 | *(empty)* | *(empty)*, or Müller GmbH with **Fill empty cells** |
+| 4 | 4711 | Schmidt AG | Schmidt AG, reported |
+| 5 | *(empty)* | Mueller GmbH | Mueller GmbH |
+
+**Deciding (once, in the window).** splitter groups the rows by key and collects the different values of the target column with their rows. Keys with one value need no decision. The others fall into three classes:
+
+1. *Same, written differently*: equal after ignoring case, umlaut spelling, spaces and punctuation. Ticked, the most frequent spelling preset.
+2. *Similar*: within the edit limits of the typo tolerance, digits equal. Listed for a decision, not ticked.
+3. *Different*: everything else, such as `Müller GmbH` and `Schmidt AG`, or two values whose digits differ (`IP54`, `IP55`). Probably a wrong key. Shown as a conflict, with the rows a click away; never proposed for unifying, but a person may still choose a value.
+
+With equally frequent spellings none is preset. The value to write can also be typed.
+
+**Applying (every time).** For each row: read the key; if it is empty, leave the row alone. Look up key and found value in the confirmed list; if it is there, write the confirmed value. Otherwise leave the cell as it is and count it:
+
+- a key the list does not know, with one value: nothing to do;
+- a key the list does not know, with several values in this file: reported as open;
+- a known key with a spelling not confirmed yet: reported as open, with the value the list would suggest.
+
+For the last two, `apply` keeps a tally per key while it writes the rows and adds the warnings at the end. The output itself does not depend on the tally.
+
+**Several key columns** form one key together (Kunde and Standort); all of them must be filled. **Several target columns** (Name and Ort for one ID) are several actions, since each has its own list and its own conflicts. The key may be any column whose value determines another, so "wherever Kategorie is X, Norm is Y" is the same action with Kategorie as the key.
+
+**Keys are compared exactly**: `0815` and `815` are different keys. A key that needs cleaning is cleaned by an action above. An action cannot write its own key column.
+
+Not among the actions, because they calculate rather than need a decision, and R does them well: combining columns, arithmetic, conditions over several columns, removing duplicates, sorting, summing up.
+
+### Screen of layer 4
+
+The rail gets a fourth step, **Tabelle**, which can be skipped. Once every column is settled, **Datei annehmen** stays the recommended move and **Tabelle bereinigen** stands beside it.
+
+```
+Bereinigen, von oben nach unten             Schlüssel [ ID ▾ ] +    Spalte [ Name ▾ ]
+ 1 Schreibweise  Kategorie      9 Zellen    ☐ Leere Zellen füllen
+ 2 Ein Wert je Schlüssel
+   ID → Name                   31 Zellen    Nur anders geschrieben 12 · Ähnlich 4 · Konflikte 3
+ + Aktion                                   ☑ 4711   Müller GmbH (41) ← Mueller GmbH (3)
+                                            ☑ 4720   Bosch AG (18)    ← BOSCH AG (2)
+ Vorschau: Alle · Geändert 40 · Offen 7     ⚠ 4733   Müller GmbH (12) | Schmidt AG (1)   Zeilen
+```
+
+The preview is the finished table; changed cells are marked and show their former value on hover. Actions are switched off, edited, moved and removed as the rules of layer 1.
+
+### Domain (core)
+
+- `TableCleanup`: the ordered `CleanupAction`s of a file, saved as `<name>.cleanup.toml` beside the recipes. Not in a recipe, because a recipe belongs to one column and an action may read columns of several recipes.
+- `CleanupAction`: `Replace`, `UnifySpelling` or `OneValuePerKey`. Each compiles to something with one task, `clean(&self, row: &mut TableRow)`, and says which columns it reads and writes; `TableCleanup::validate_against(headers)` checks that they exist. A new kind of action is a new variant, and plugins could one day be one.
+- `ConfirmedValues`: the list, kept in the cleanup file while short and in a CSV file beside it for a key list, which can have thousands of entries; its fingerprint goes into the report, as with map files.
+- `KeyGroups`: the values per key with their rows and class; used by the window to decide and by `apply` to report. It is held in memory per key, not per row.
+- `ApplyJob` hands each composed row to the cleanup before writing it. The report lists per action the cells changed and what is open, with examples; `open_spellings` and `key_conflicts` are new warnings.
+- The checklist names the file's cleanup and gets a higher format version, since an older splitter would skip the cleaning without a word. A later file of the folder with the same columns takes the cleanup over; open spellings or conflicts keep it from being accepted unseen. A changed cleanup reopens an accepted file.
+- CLI: `apply` uses the cleanup of the project's file, or the one given with `--cleanup`; `splitter test` compares after cleaning.
+
+A key list with names of people is personal data in a file of its own. The window says where it is saved, so that it is not committed or passed on by accident.
+
+### Rounds (each one shippable)
+
+1. **F1, word lists:** an edited word list stays a word list, or the loss of the typo tolerance is shown.
+2. **F2, "Liest aus":** `source` in core, status, coverage, claims, format version; the choice in the rule editor, the preview of the source column, removal with its readers.
+3. **F3, suggestions in an extracted column.** Released together with F2: accepting a block should lead to its suggestions, not to an empty list.
+4. **G1, layer 4 with one-column actions:** `TableCleanup`, Replace and Unify the spelling, the screen, report, checklist, CLI.
+5. **G2, one value per key:** `KeyGroups`, the three classes, the key list file, fill empty cells, warnings in later files.
+
+Tests that decide whether it holds: a recipe without the new parts gives byte-identical output; the preview equals `apply` in both layers; the output of a row does not change when other rows are added or reordered; a circle, a missing column and a renamed source are refused or followed; nothing is changed that was not confirmed.
+
+### Open questions, with proposed answers
+
+1. **Does layer 4 write into the original columns?** `ID` and `Name` usually are original columns. Proposed: yes, in the output, as the preparation of layer 1 does; the input file is never touched, and the report counts the changes.
+2. **A known key with a new spelling in a later file: report or correct?** Proposed: report. A setting per action ("Neue ähnliche Schreibweisen übernehmen") can follow if confirming them every month proves tedious.
+3. **Hide helper columns such as Block in the output?** Proposed: not at first; dropping one in R is a single line.
+4. **Conflicts: does a file with key conflicts count as done?** Proposed: yes, with a warning. The conflict is in the data, and splitter cannot know which side is right.
