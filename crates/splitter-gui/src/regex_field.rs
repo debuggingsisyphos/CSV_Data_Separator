@@ -8,7 +8,7 @@ use eframe::egui::{
     Ui, Vec2, Visuals,
 };
 
-/// A text field for a regex: it colours the components, lights up the pair of brackets at the
+/// A text field for a regex: it colours the components, underlines the pair of brackets at the
 /// cursor, marks brackets without a partner and explains the component under the pointer.
 pub struct RegexField<'a> {
     pattern: &'a mut String,
@@ -162,7 +162,7 @@ struct RegexColors {
 }
 
 impl RegexColors {
-    const WRONG_UNDERLINE_WIDTH: f32 = 2.0;
+    const UNDERLINE_WIDTH: f32 = 2.0;
     const DARK: Self = Self {
         characters: Color32::from_rgb(110, 190, 255),
         position: Color32::from_rgb(200, 165, 255),
@@ -197,19 +197,20 @@ impl RegexColors {
             let error = visuals.error_fg_color;
             return TextFormat {
                 color: error,
-                underline: Stroke::new(Self::WRONG_UNDERLINE_WIDTH, error),
+                underline: Stroke::new(Self::UNDERLINE_WIDTH, error),
                 ..Default::default()
             };
         }
-        if is_in_pair {
-            return TextFormat {
-                color: visuals.selection.stroke.color,
-                background: visuals.selection.bg_fill,
-                ..Default::default()
-            };
-        }
+        let color = self.color(visuals, &part.kind);
+        // A line below the bracket and no box around it, which would hide the text cursor.
+        let underline = if is_in_pair {
+            Stroke::new(Self::UNDERLINE_WIDTH, color)
+        } else {
+            Stroke::NONE
+        };
         TextFormat {
-            color: self.color(visuals, &part.kind),
+            color,
+            underline,
             ..Default::default()
         }
     }

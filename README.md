@@ -343,7 +343,7 @@ list.
   is under **Regex (advanced)**; a changed regex shows its statistics before you use it.
   Deleting words of a category there, or adding some with `|`, keeps it a word list that corrects typos;
   any other change makes it a plain regex, and the review says so first.
-- Every regex field colors its components: brackets by depth, the pair at the cursor lit up, a bracket
+- Every regex field colors its components: brackets by depth, the pair at the cursor underlined, a bracket
   without a partner in red. Rest the pointer on a component to read what it does.
 - **Own rule** at the top right opens an empty rule in the same place, with the cursor in its regex: the
   same type, refinements, whole-column preview and value list as a suggestion; **Close** (Esc) leaves it.

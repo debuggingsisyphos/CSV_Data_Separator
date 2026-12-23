@@ -4,6 +4,13 @@ Changes that users of `splitter` and `splitter-gui` notice. A release's notes ar
 here, so the version bump renames **Unreleased** to the new version (`## 0.5.0`). Earlier versions are
 described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_Separator/releases).
 
+## Unreleased
+
+### Changes
+
+- In the regex fields, the pair of brackets at the cursor is underlined instead of filled with color. The
+  fill hid the cursor beside a bracket, so that it looked as if the bracket itself would be deleted.
+
 ## 0.7.0
 
 ### New
