@@ -1,7 +1,7 @@
 # Changelog
 
 Changes that users of `splitter` and `splitter-gui` notice. A release's notes are taken from its section
-here, so the version bump renames **Unreleased** to the new version (`## 0.5.0`). Earlier versions are
+here and from those of the versions since the release before it. Earlier versions are
 described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_Separator/releases).
 
 **Version numbers** follow [Semantic Versioning](https://semver.org): `major.minor.patch`. The largest change
@@ -16,7 +16,12 @@ in a release decides, and the numbers after it go back to 0.
 Not breaking: other suggestions for the same column, a changed window, and older versions refusing recipes
 that use a newer feature. A fix that corrects wrong output is a patch, and its entry here says so.
 
-## Unreleased
+**When it moves:** the commit that completes a feature or makes a breaking change also raises the version (in
+`Cargo.toml` and `Cargo.lock`) and renames **Unreleased** here to it. Several features make several versions,
+so not every version gets a tag or a release. Fixes wait under **Unreleased** for the next version, or for a patch
+release of their own.
+
+## 0.8.0
 
 ### New
 

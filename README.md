@@ -475,7 +475,7 @@ cargo test --workspace
 
 Pushing a tag `vX.Y.Z` builds the binaries and publishes them as a GitHub release; the release stops
 early when the tag does not match the version in `Cargo.toml` or when [CHANGELOG.md](CHANGELOG.md) has no
-section for that version, whose text becomes the release notes. Each archive carries `THIRD_PARTY_LICENSES`
+section for that version. The notes are that section and those of the versions since the last tag. Each archive carries `THIRD_PARTY_LICENSES`
 next to `LICENSE`. CI also builds core and CLI with Rust 1.85 and the GUI with 1.95, and checks the
 dependencies' licences against `deny.toml` (`cargo deny check licenses`).
 

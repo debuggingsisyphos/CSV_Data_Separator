@@ -35,11 +35,20 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match workspace.package.version $version"
             exit 1
           fi
+      # The section of this version and of those bumped since the last tag, which had no release.
       - name: Release notes from CHANGELOG.md
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          awk -v heading="## $version" '$0 == heading { found = 1; next } found && /^## / { exit } found' CHANGELOG.md > RELEASE_NOTES.md
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --paginate --jq '.[].ref | ltrimstr("refs/tags/v")' | tr '\n' ' ')
+          awk -v version="$version" -v tagged="$tagged" '
+            BEGIN { count = split(tagged, versions, " "); for (i = 1; i <= count; i++) released[versions[i]] = 1 }
+            $0 == "## " version { found = 1; next }
+            found && /^## / && ($2 in released) { exit }
+            found
+          ' CHANGELOG.md > RELEASE_NOTES.md
           if ! grep -q '[^[:space:]]' RELEASE_NOTES.md; then
             echo "::error::CHANGELOG.md has no section '## $version'; rename Unreleased when bumping the version"
             exit 1
