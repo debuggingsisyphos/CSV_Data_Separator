@@ -3,10 +3,10 @@ use crate::language::texts;
 use crate::notices::InlineError;
 use crate::review::Command;
 use crate::widgets::{entered, shortened, value_counts, value_lines};
-use eframe::egui::{Button, CollapsingHeader, Label, RichText, ScrollArea, TextEdit, Ui};
+use eframe::egui::{Button, CollapsingHeader, Label, Response, RichText, ScrollArea, TextEdit, Ui};
 use splitter_core::{
-    Proposal, ProposalId, ResidualHint, ResidualSummary, ReviewSession, RuleDraft, SessionDecline,
-    SplitProgress, Step, StepId, StepKind,
+    ExtractedColumn, Proposal, ProposalId, ResidualHint, ResidualSummary, ReviewSession, RuleDraft,
+    SessionDecline, SplitProgress, Step, StepId, StepKind,
 };
 use std::collections::BTreeSet;
 
@@ -16,6 +16,8 @@ pub struct TodoList {
     selected_step: Option<StepId>,
     progress: SplitProgress,
     residual: ResidualSummary,
+    searched_residuals: Vec<(ExtractedColumn, ResidualSummary)>,
+    worth_searching: BTreeSet<StepId>,
     hint: Option<ResidualHint>,
     residual_name: String,
     focus_residual_name: bool,
@@ -35,6 +37,8 @@ impl TodoList {
             selected_step: None,
             progress: session.split_progress(),
             residual: session.residual_summary(),
+            searched_residuals: session.searched_residuals(),
+            worth_searching: Self::worth_searching(session),
             hint: session.residual_hint(),
             residual_name: session.recipe().output.residual_column.clone(),
             focus_residual_name: false,
@@ -44,6 +48,7 @@ impl TodoList {
     pub fn refresh(&mut self, session: &ReviewSession, decided: bool) {
         self.progress = session.split_progress();
         self.residual = session.residual_summary();
+        self.searched_residuals = session.searched_residuals();
         self.hint = session.residual_hint();
         if !decided {
             return;
@@ -51,6 +56,7 @@ impl TodoList {
         let open = Self::open_ids(session);
         self.fresh = open.difference(&self.known).cloned().collect();
         self.known.extend(open);
+        self.worth_searching = Self::worth_searching(session);
         self.residual_name = session.recipe().output.residual_column.clone();
         let steps = &session.recipe().steps;
         self.selected_step
@@ -59,6 +65,14 @@ impl TodoList {
 
     pub fn shows_step(&self) -> bool {
         self.selected_step.is_some()
+    }
+
+    fn worth_searching(session: &ReviewSession) -> BTreeSet<StepId> {
+        let steps = session.recipe().steps.keys();
+        steps
+            .filter(|id| session.is_worth_searching(id))
+            .cloned()
+            .collect()
     }
 
     fn open_ids(session: &ReviewSession) -> BTreeSet<ProposalId> {
@@ -108,24 +122,24 @@ impl TodoList {
             .and_then(RuleDraft::proposal)
             .map(|proposal| &proposal.id);
         ui.heading(format!("{} ({})", texts().to_do, open.len()));
-        let (strong, weaker) = open.split_at(open.len().min(Self::STRONG_SHOWN));
-        let mut command = strong
-            .iter()
-            .filter_map(|proposal| self.open_item(ui, proposal, current))
-            .last();
-        if !weaker.is_empty() {
-            let chosen = CollapsingHeader::new(texts().weaker_suggestions.of(weaker.len()))
-                .id_salt("weaker_suggestions")
-                .default_open(false)
-                .show(ui, |ui| {
-                    weaker
-                        .iter()
-                        .filter_map(|proposal| self.open_item(ui, proposal, current))
-                        .last()
-                })
-                .body_returned
-                .flatten();
-            command = command.or(chosen);
+        let readable = session.recipe().readable_columns();
+        let by_source: Vec<(&str, Vec<&Proposal>)> = readable
+            .into_iter()
+            .map(|column| {
+                let of_column = open.iter().filter(|proposal| proposal.source == column);
+                (column, of_column.copied().collect())
+            })
+            .filter(|(_, proposals): &(_, Vec<_>)| !proposals.is_empty())
+            .collect();
+        let input = &session.recipe().input.column;
+        let several_sources = by_source.iter().any(|(column, _)| column != input);
+        let mut command = None;
+        for (column, proposals) in &by_source {
+            if several_sources {
+                let count = texts().number(proposals.len());
+                ui.strong(texts().links.suggestions_in.fill(&[column, &count]));
+            }
+            command = command.or(self.open_items(ui, column, proposals, current));
         }
         if let Some(hint) = &self.hint {
             let details = format!(
@@ -149,6 +163,36 @@ impl TodoList {
             ui.weak(texts().no_more_proposals_hint);
         }
         command
+    }
+
+    /// The suggestions for one column, the strongest shown and the others folded away.
+    fn open_items(
+        &self,
+        ui: &mut Ui,
+        column: &str,
+        proposals: &[&Proposal],
+        current: Option<&ProposalId>,
+    ) -> Option<Command> {
+        let (strong, weaker) = proposals.split_at(proposals.len().min(Self::STRONG_SHOWN));
+        let command = strong
+            .iter()
+            .filter_map(|proposal| self.open_item(ui, proposal, current))
+            .last();
+        if weaker.is_empty() {
+            return command;
+        }
+        let chosen = CollapsingHeader::new(texts().weaker_suggestions.of(weaker.len()))
+            .id_salt(("weaker_suggestions", column))
+            .default_open(false)
+            .show(ui, |ui| {
+                weaker
+                    .iter()
+                    .filter_map(|proposal| self.open_item(ui, proposal, current))
+                    .last()
+            })
+            .body_returned
+            .flatten();
+        command.or(chosen)
     }
 
     fn open_item(
@@ -199,7 +243,7 @@ impl TodoList {
         }
         let mut command = None;
         for (id, step) in recipe.ordered_steps() {
-            command = command.or(self.step_item(ui, id, step));
+            command = command.or(self.step_item(ui, session, id, step));
         }
         for decline in declined {
             Self::declined_item(ui, decline);
@@ -207,14 +251,20 @@ impl TodoList {
         command
     }
 
-    fn step_item(&mut self, ui: &mut Ui, id: &StepId, step: &Step) -> Option<Command> {
+    fn step_item(
+        &mut self,
+        ui: &mut Ui,
+        session: &ReviewSession,
+        id: &StepId,
+        step: &Step,
+    ) -> Option<Command> {
         let selected = self.selected_step.as_ref() == Some(id);
         let mark = if step.kind() == StepKind::Ignore {
             Mark::Noise
         } else {
             Mark::Done
         };
-        let clicked = ui
+        let (clicked, searches) = ui
             .horizontal(|ui| {
                 ui.add(mark);
                 let name = step.output_column().unwrap_or(texts().noise);
@@ -226,11 +276,22 @@ impl TodoList {
                 if let Some(stats) = &step.provenance().stats {
                     ui.weak(texts().percent(stats.coverage));
                 }
-                clicked
+                if !session.recipe().reads_input(step) {
+                    ui.weak(texts().links.extracted_from.fill(&[&step.source()]));
+                }
+                let searches = self.worth_searching.contains(id)
+                    && ui
+                        .small_button(texts().links.search_within)
+                        .on_hover_text(texts().links.search_within_hint)
+                        .clicked();
+                (clicked, searches)
             })
             .inner;
         if clicked {
             self.selected_step = (!selected).then(|| id.clone());
+        }
+        if searches {
+            return Some(Command::SearchIn(id.clone()));
         }
         if !selected {
             return None;
@@ -241,22 +302,69 @@ impl TodoList {
             if let Some(origin) = origin {
                 ui.weak(texts().proposed_by_whom(&origin.proposer));
             }
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let edit = ui
                     .button(texts().edit_step)
                     .on_hover_text(texts().edit_step_hint)
                     .clicked()
                     .then(|| Command::EditStep(id.clone()));
-                let remove = ui
-                    .button(texts().remove_step)
-                    .on_hover_text(texts().remove_step_hint)
-                    .clicked()
-                    .then(|| Command::RemoveStep(id.clone()));
-                edit.or(remove)
+                let search = Self::search_button(ui, session, id, step);
+                edit.or(search)
+                    .or(Self::remove_button(ui, session, id, step))
             })
             .inner
         })
         .inner
+    }
+
+    /// Starts or ends the search for rules in the column a step extracts.
+    fn search_button(
+        ui: &mut Ui,
+        session: &ReviewSession,
+        id: &StepId,
+        step: &Step,
+    ) -> Option<Command> {
+        step.extracted_column()?;
+        let says = &texts().links;
+        let (label, hint, command) = if session.searches_in(id) {
+            let stop = Command::StopSearchingIn(id.clone());
+            (says.stop_searching, says.stop_searching_hint, stop)
+        } else {
+            let search = Command::SearchIn(id.clone());
+            (says.search_within, says.search_within_hint, search)
+        };
+        let clicked = ui.button(label).on_hover_text(hint).clicked();
+        clicked.then_some(command)
+    }
+
+    /// Removes a step. One that others read is removed with them, and only after a second click
+    /// on a button that names what goes.
+    fn remove_button(
+        ui: &mut Ui,
+        session: &ReviewSession,
+        id: &StepId,
+        step: &Step,
+    ) -> Option<Command> {
+        let readers = session.recipe().readers_of(id).len();
+        let removes = if readers == 0 {
+            ui.button(texts().remove_step)
+                .on_hover_text(texts().remove_step_hint)
+                .clicked()
+        } else {
+            let says = &texts().links;
+            let column = step.output_column().unwrap_or_default();
+            let read = session.columns_read_from(id).join(", ");
+            let confirmed = ui.menu_button(texts().remove_step, |ui| {
+                ui.label(says.remove_with_readers_hint.fill(&[&read]));
+                ui.button(
+                    says.remove_with_readers
+                        .fill(&[&column, &says.rules.of(readers)]),
+                )
+                .clicked()
+            });
+            confirmed.inner.unwrap_or(false)
+        };
+        removes.then(|| Command::RemoveStep(id.clone()))
     }
 
     fn declined_item(ui: &mut Ui, decline: &SessionDecline) {
@@ -272,17 +380,19 @@ impl TodoList {
         });
     }
 
+    fn leftovers(ui: &mut Ui, label: &str, residual: &ResidualSummary) -> Response {
+        let shown = value_counts(&residual.top_tokens, Self::LEFTOVERS_SHOWN);
+        ui.label(format!("{label}: {shown}"))
+            .on_hover_text(value_lines(&residual.top_tokens, Self::LEFTOVERS_ON_HOVER))
+    }
+
     fn leftover_section(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {
         ui.heading(texts().residual);
-        ui.label(format!(
-            "{}: {}",
-            texts().leftovers,
-            value_counts(&self.residual.top_tokens, Self::LEFTOVERS_SHOWN)
-        ))
-        .on_hover_text(value_lines(
-            &self.residual.top_tokens,
-            Self::LEFTOVERS_ON_HOVER,
-        ));
+        Self::leftovers(ui, texts().leftovers, &self.residual);
+        for (column, residual) in &self.searched_residuals {
+            let label = texts().links.left_in.fill(&[&column.name]);
+            Self::leftovers(ui, &label, residual).on_hover_text(texts().links.left_in_hint);
+        }
         ui.label(texts().residual_column)
             .on_hover_text(texts().residual_column_hint);
         let current = &session.recipe().output.residual_column;

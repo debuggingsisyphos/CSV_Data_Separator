@@ -1,7 +1,9 @@
-use crate::error::Result;
+use crate::error::{Result, SplitterError};
+use crate::identity::StepId;
 use crate::normalize::{FileFingerprint, NormalizationChain, NormalizedValue};
 use crate::proposal::RowTally;
 use crate::recipe::{InputSettings, Recipe};
+use crate::row_reading::{ReadRow, SourcedStep, StepSource};
 use crate::rule::{CompiledRule, RuleMatch};
 use crate::step::{FlagExtraction, OnMultiple, Step, ValueExtraction, ValueRange};
 use crate::text::{Span, SpanRelations, TextSignature, Tokenizer};
@@ -20,6 +22,8 @@ pub enum FieldStatus {
     Unmapped,
     /// Found as a misspelling of a vocabulary value.
     Corrected,
+    /// The column the step reads holds no text in the row, so there was nothing to look in.
+    SourceEmpty,
 }
 
 impl FieldStatus {
@@ -32,6 +36,7 @@ impl FieldStatus {
             Self::Unrecognized => "unrecognized?",
             Self::Unmapped => "unmapped",
             Self::Corrected => "corrected",
+            Self::SourceEmpty => "source_empty",
         }
     }
 
@@ -40,7 +45,10 @@ impl FieldStatus {
     }
 
     pub fn needs_attention(self) -> bool {
-        !matches!(self, Self::Matched | Self::NotMentioned | Self::Corrected)
+        matches!(
+            self,
+            Self::Ambiguous | Self::OutOfRange | Self::Unrecognized | Self::Unmapped
+        )
     }
 
     /// Statuses a person may want to look at: the status column and the report's examples name
@@ -126,6 +134,14 @@ impl StepExtraction {
         }
     }
 
+    /// The value the step writes, as other steps read it.
+    pub(crate) fn written_text(&self) -> Option<&str> {
+        self.field
+            .as_ref()
+            .filter(|field| field.status.has_value() && !field.value.trim().is_empty())
+            .map(|field| field.value.as_str())
+    }
+
     /// The text the step takes from the cell: none when it writes no value for what it found,
     /// so that the text stays in the residual.
     pub fn covered(&self) -> impl Iterator<Item = Span> + '_ {
@@ -143,7 +159,11 @@ impl StepExtraction {
 #[derive(Debug, Clone)]
 pub struct CompiledRecipe {
     input: InputSettings,
-    steps: Vec<CompiledStep>,
+    steps: Vec<SourcedStep>,
+    /// The places of the steps, each after the step whose column it reads.
+    reading_order: Vec<usize>,
+    /// The texts the steps read, each once, the input column first.
+    sources: Vec<StepSource>,
     tokenizer: Tokenizer,
     map_files: Vec<FileFingerprint>,
 }
@@ -176,28 +196,108 @@ pub struct CompiledFlagExtraction {
 }
 
 impl CompiledRecipe {
+    /// The place of the input column among the sources.
+    pub(crate) const INPUT_SOURCE: usize = 0;
+
     pub fn new(recipe: &Recipe, base_dir: &Path) -> Result<Self> {
-        let steps = recipe
-            .ordered_steps()
-            .map(|(_, step)| CompiledStep::new(step, base_dir))
-            .collect::<Result<Vec<_>>>()?;
-        let map_files = steps
-            .iter()
-            .flat_map(CompiledStep::map_files)
-            .cloned()
+        let place_of = |id: &StepId| recipe.order.iter().position(|ordered| ordered == id);
+        let reading_order = recipe
+            .steps_in_reading_order()?
+            .into_iter()
+            .filter_map(place_of)
             .collect();
-        Ok(Self {
+        let mut compiled = Self {
             input: recipe.input.clone(),
-            steps,
+            steps: Vec::with_capacity(recipe.steps.len()),
+            reading_order,
+            sources: vec![StepSource::Input],
             tokenizer: Tokenizer::default(),
-            map_files,
+            map_files: Vec::new(),
+        };
+        for (_, step) in recipe.ordered_steps() {
+            let source = recipe
+                .extracting_step(step.source())
+                .filter(|_| !recipe.reads_input(step))
+                .and_then(place_of)
+                .map_or(StepSource::Input, StepSource::Extracted);
+            if !compiled.sources.contains(&source) {
+                compiled.sources.push(source);
+            }
+            let step = CompiledStep::new(step, base_dir)?;
+            compiled.map_files.extend_from_slice(step.map_files());
+            compiled.steps.push(SourcedStep { step, source });
+        }
+        Ok(compiled)
+    }
+
+    /// A step beside the recipe, reading the column it names.
+    pub(crate) fn sourced(&self, step: &Step, base_dir: &Path) -> Result<SourcedStep> {
+        Ok(SourcedStep {
+            source: self.source_named(step.source())?,
+            step: CompiledStep::new(step, base_dir)?,
         })
+    }
+
+    pub(crate) fn source_named(&self, column: &str) -> Result<StepSource> {
+        if column == self.input.column {
+            return Ok(StepSource::Input);
+        }
+        self.extracted_columns()
+            .find(|(name, _)| *name == column)
+            .map(|(_, source)| source)
+            .ok_or_else(|| {
+                SplitterError::decision(format!("no rule before this one writes '{column}'"))
+            })
+    }
+
+    /// The columns of text the steps write, which other steps can read.
+    pub(crate) fn extracted_columns(&self) -> impl Iterator<Item = (&str, StepSource)> {
+        self.steps
+            .iter()
+            .enumerate()
+            .filter_map(|(place, step)| match &step.step {
+                CompiledStep::Value(value) => {
+                    Some((value.name.as_str(), StepSource::Extracted(place)))
+                }
+                CompiledStep::Flag(_) | CompiledStep::Noise(_) => None,
+            })
+    }
+
+    pub(crate) fn steps(&self) -> &[SourcedStep] {
+        &self.steps
+    }
+
+    pub(crate) fn reading_order(&self) -> &[usize] {
+        &self.reading_order
+    }
+
+    pub(crate) fn sources(&self) -> &[StepSource] {
+        &self.sources
+    }
+
+    /// The places of the output columns whose steps read this source.
+    pub(crate) fn columns_reading(&self, source: StepSource) -> impl Iterator<Item = usize> + '_ {
+        self.steps
+            .iter()
+            .filter(|step| step.step.output_column().is_some())
+            .enumerate()
+            .filter(move |(_, step)| step.source == source)
+            .map(|(column, _)| column)
+    }
+
+    /// The place among the output columns of the column a step writes, if it writes one.
+    pub(crate) fn column_place(&self, step: usize) -> Option<usize> {
+        self.steps[step].step.output_column()?;
+        let columns_before = self.steps[..step]
+            .iter()
+            .filter(|before| before.step.output_column().is_some());
+        Some(columns_before.count())
     }
 
     pub fn output_columns(&self) -> Vec<&str> {
         self.steps
             .iter()
-            .filter_map(CompiledStep::output_column)
+            .filter_map(|step| step.step.output_column())
             .collect()
     }
 
@@ -209,65 +309,18 @@ impl CompiledRecipe {
         &self.tokenizer
     }
 
+    /// The text of a cell, already read with the recipe's input settings, that steps take.
     pub fn covered_spans(&self, cell: &str) -> Vec<Span> {
-        self.steps
-            .iter()
-            .flat_map(|step| step.extract(cell).covered().collect::<Vec<_>>())
-            .collect()
+        self.read(cell).covered(StepSource::Input)
     }
 
-    /// The text each output column's step takes from a cell already read with the recipe's
-    /// input settings, in the order of the output columns.
-    pub fn claims(&self, cell: &str) -> Vec<Vec<Span>> {
-        self.steps
-            .iter()
-            .filter(|step| step.output_column().is_some())
-            .map(|step| step.extract(cell).covered().collect())
-            .collect()
+    /// Every step's work on a cell already read with the recipe's input settings.
+    pub(crate) fn read<'a>(&'a self, cell: &'a str) -> ReadRow<'a> {
+        ReadRow::of(cell, self)
     }
 
     pub fn split(&self, cell: &str) -> SplitRow {
-        let cell = &*self.input.read_cell(cell);
-        let extractions: Vec<StepExtraction> =
-            self.steps.iter().map(|step| step.extract(cell)).collect();
-        let covered: Vec<Span> = extractions
-            .iter()
-            .flat_map(StepExtraction::covered)
-            .collect();
-        let residual = Residual::of(cell, &covered, &self.tokenizer);
-        let residual_signature = TextSignature::of(residual.text());
-        let claims: Vec<Vec<Span>> = self
-            .steps
-            .iter()
-            .zip(&extractions)
-            .filter(|(step, _)| step.output_column().is_some())
-            .map(|(_, extraction)| extraction.covered().collect())
-            .collect();
-        let fields = self
-            .steps
-            .iter()
-            .zip(extractions)
-            .filter_map(|(step, extraction)| {
-                let field = extraction.field?;
-                let rejected_text_is_claimed = extraction
-                    .rejected_by_range
-                    .iter()
-                    .all(|span| span.lies_within_any(&covered));
-                let field = match field.status {
-                    FieldStatus::OutOfRange if rejected_text_is_claimed => FieldOutcome {
-                        status: FieldStatus::NotMentioned,
-                        ..field
-                    },
-                    _ => field,
-                };
-                Some(step.refine_with_residual(field, &residual_signature))
-            })
-            .collect();
-        SplitRow {
-            fields,
-            residual,
-            shared_claims: SharedClaims::among(&claims),
-        }
+        self.read(&self.input.read_cell(cell)).split()
     }
 }
 
@@ -276,16 +329,15 @@ impl CompiledRecipe {
 pub struct SharedClaims(pub Vec<(usize, usize)>);
 
 impl SharedClaims {
-    fn among(claims: &[Vec<Span>]) -> Self {
-        let mut pairs = Vec::new();
-        for (first, first_spans) in claims.iter().enumerate() {
-            for (second, second_spans) in claims.iter().enumerate().skip(first + 1) {
+    /// Adds the pairs among columns whose steps read the same text.
+    pub(crate) fn add_among(&mut self, claims: &[(usize, Vec<Span>)]) {
+        for (position, (first, first_spans)) in claims.iter().enumerate() {
+            for (second, second_spans) in &claims[position + 1..] {
                 if Self::overlap(first_spans, second_spans) {
-                    pairs.push((first, second));
+                    self.0.push((*first, *second));
                 }
             }
         }
-        Self(pairs)
     }
 
     pub fn overlap(first: &[Span], second: &[Span]) -> bool {
@@ -312,7 +364,42 @@ impl CompiledStep {
         }
     }
 
-    fn output_column(&self) -> Option<&str> {
+    /// The outcome where the column the step reads holds no text: whether something is
+    /// mentioned is unknown there, so a yes/no column says neither.
+    pub(crate) fn extract_nothing(&self) -> StepExtraction {
+        let missing_value = match self {
+            Self::Value(step) => Some(step.missing_value.as_str()),
+            Self::Flag(_) => Some(""),
+            Self::Noise(_) => None,
+        };
+        let field =
+            missing_value.map(|value| FieldOutcome::missing(value, FieldStatus::SourceEmpty));
+        StepExtraction::of_matches(field, Vec::new())
+    }
+
+    /// The step's field once it is known what all steps reading the same text took from it.
+    pub(crate) fn settled_field(
+        &self,
+        extraction: &StepExtraction,
+        covered: &[Span],
+        residual: &TextSignature,
+    ) -> Option<FieldOutcome> {
+        let field = extraction.field.clone()?;
+        let rejected_text_is_claimed = extraction
+            .rejected_by_range
+            .iter()
+            .all(|span| span.lies_within_any(covered));
+        let field = match field.status {
+            FieldStatus::OutOfRange if rejected_text_is_claimed => FieldOutcome {
+                status: FieldStatus::NotMentioned,
+                ..field
+            },
+            _ => field,
+        };
+        Some(self.refine_with_residual(field, residual))
+    }
+
+    pub(crate) fn output_column(&self) -> Option<&str> {
         match self {
             Self::Value(step) => Some(&step.name),
             Self::Flag(step) => Some(&step.name),

@@ -8,6 +8,7 @@ use crate::reading::RowNumber;
 use crate::recipe::{ENGINE_VERSION, Placement, Recipe};
 use crate::replacing_file::ReplacingFile;
 use crate::split::{CompiledRecipe, FieldStatus, SplitRow};
+use crate::step::Step;
 use crate::warning::Warning;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -357,6 +358,9 @@ pub struct RuleReport {
 #[derive(Debug, Clone, Serialize)]
 pub struct StepReport {
     pub column: String,
+    /// The extracted column the step reads; its figures count only the rows that is filled in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reads: Option<String>,
     pub coverage: f64,
     pub coverage_at_creation: Option<f64>,
     pub drift: Option<f64>,
@@ -392,6 +396,12 @@ impl ApplyReport {
 }
 
 impl StepReport {
+    /// The rows in which the step had text to read.
+    pub fn rows_read(&self) -> usize {
+        let all: usize = self.statuses.values().map(|tally| tally.rows).sum();
+        all - self.rows_with(FieldStatus::SourceEmpty)
+    }
+
     pub fn rows_with(&self, status: FieldStatus) -> usize {
         self.statuses.get(&status).map_or(0, |tally| tally.rows)
     }
@@ -400,6 +410,7 @@ impl StepReport {
 struct ApplyStatistics {
     rows: usize,
     columns: Vec<String>,
+    reads: Vec<Option<String>>,
     creation_coverage: Vec<Option<f64>>,
     statuses: Vec<BTreeMap<FieldStatus, StatusTally>>,
     residual_rows: usize,
@@ -417,15 +428,24 @@ impl ApplyStatistics {
             .iter()
             .map(|name| name.to_string())
             .collect();
-        let creation_coverage = recipe
+        let column_steps: Vec<&Step> = recipe
             .ordered_steps()
-            .filter(|(_, step)| step.output_column().is_some())
-            .map(|(_, step)| step.provenance().stats.as_ref().map(|stats| stats.coverage))
+            .map(|(_, step)| step)
+            .filter(|step| step.output_column().is_some())
+            .collect();
+        let creation_coverage = column_steps
+            .iter()
+            .map(|step| step.provenance().stats.as_ref().map(|stats| stats.coverage))
+            .collect();
+        let reads = column_steps
+            .iter()
+            .map(|step| (!recipe.reads_input(step)).then(|| step.source().to_string()))
             .collect();
         Self {
             rows: 0,
             statuses: vec![BTreeMap::new(); columns.len()],
             columns,
+            reads,
             creation_coverage,
             residual_rows: 0,
             residual_tokens: RowTally::default(),
@@ -473,16 +493,24 @@ impl ApplyStatistics {
         let steps: Vec<StepReport> = self
             .columns
             .iter()
+            .zip(self.reads)
             .zip(self.statuses)
             .zip(&self.creation_coverage)
-            .map(|((column, statuses), creation)| {
+            .map(|(((column, reads), statuses), creation)| {
                 let matched: usize = statuses
                     .iter()
                     .filter(|(status, _)| status.has_value())
                     .map(|(_, tally)| tally.rows)
                     .sum();
-                let coverage = crate::share(matched, self.rows);
-                let drift = creation.map(|creation| coverage - creation);
+                let without_source = statuses
+                    .get(&FieldStatus::SourceEmpty)
+                    .map_or(0, |tally| tally.rows);
+                let read_rows = self.rows - without_source;
+                let coverage = crate::share(matched, read_rows);
+                let has_rows_to_compare = read_rows > 0 || without_source == 0;
+                let drift = creation
+                    .filter(|_| has_rows_to_compare)
+                    .map(|creation| coverage - creation);
                 if drift.is_some_and(|drift| drift < -options.drift_tolerance) {
                     warnings.push(Warning::Drift {
                         column: column.clone(),
@@ -502,6 +530,7 @@ impl ApplyStatistics {
                 }
                 StepReport {
                     column: column.clone(),
+                    reads,
                     coverage,
                     coverage_at_creation: *creation,
                     drift,

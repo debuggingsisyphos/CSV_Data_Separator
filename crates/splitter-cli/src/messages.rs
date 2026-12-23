@@ -83,6 +83,8 @@ pub const ACTION_SOFT_DECLINE: &str = "soft decline";
 pub const ACTION_SKIP: &str = "skip";
 pub const ACTION_EDIT_PATTERN: &str = "edit regex";
 pub const ACTION_KIND: &str = "type";
+pub const ACTION_READ_FROM: &str = "reads from";
+pub const ACTION_SEARCH_IN: &str = "search within a column";
 pub const ACTION_MANUAL: &str = "manual";
 pub const ACTION_NEXT_ALTERNATIVE: &str = "next alternative";
 pub const ACTION_UNLESS: &str = "unless-pattern";
@@ -100,6 +102,10 @@ pub const PROMPT_MISSING_VALUE: &str = "Value when nothing is found (empty = unk
 pub const PROMPT_PATTERN: &str = "Regex (empty cancels):";
 pub const PROMPT_USE_PATTERN: &str = "Use this pattern? [y/n]";
 pub const PROMPT_STEP_KIND: &str = "Step type (number, empty cancels):";
+pub const PROMPT_READ_FROM: &str = "Column the rule reads (number, empty cancels):";
+pub const PROMPT_SEARCH_IN: &str =
+    "Column to search for rules of its own, or to stop searching (number, empty cancels):";
+pub const SEARCHED: &str = "searched";
 pub const PROMPT_UNLESS: &str = "Unless-pattern (empty removes it):";
 pub const PROMPT_RANGE: &str = "Range as 'min max', empty takes the suggestion, '-' removes it";
 pub const PROMPT_ON_MULTIPLE: &str = "When a cell has several values (number):";
@@ -127,6 +133,10 @@ pub const NOTE_TYPOS_NOT_CORRECTED: &str =
     "Typos are no longer corrected: that needs a plain list of words";
 pub const LABEL_PATTERN: &str = "Pattern";
 pub const LABEL_REGEX: &str = "Regex";
+pub const LABEL_READS: &str = "Reads";
+pub const LEFT_IN: &str = "Left in";
+pub const READ_FROM: &str = "read from";
+pub const FILLED_IN: &str = "filled in";
 pub const LABEL_UNLESS: &str = "Unless";
 pub const LABEL_SETTINGS: &str = "Settings";
 pub const LABEL_RANGE: &str = "range";

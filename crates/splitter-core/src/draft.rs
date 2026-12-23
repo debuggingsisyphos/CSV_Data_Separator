@@ -192,6 +192,7 @@ impl RuleDraft {
             }
         };
         *changed.rule_mut() = self.step.rule().clone();
+        changed.read_from(self.step.source());
         *changed.provenance_mut() = self.step.provenance().clone();
         let (stats, spans) = Self::measure(sample, &changed)?;
         let previous = std::mem::replace(&mut self.step, changed);
@@ -199,6 +200,14 @@ impl RuleDraft {
         self.stats = stats;
         self.spans = spans;
         Ok(())
+    }
+
+    /// Makes the rule read another column.
+    pub(crate) fn read_from(&mut self, sample: &WorkingSample, column: &str) -> Result<()> {
+        self.revise(sample, |step| {
+            step.read_from(column);
+            Ok(())
+        })
     }
 
     pub(crate) fn edit_pattern(&mut self, sample: &WorkingSample, pattern: &str) -> Result<()> {
@@ -506,11 +515,11 @@ impl QueuedProposal {
         self.rank
     }
 
-    pub(crate) fn draft(&self, source: &str, missing_value: &str) -> RuleDraft {
+    pub(crate) fn draft(&self, missing_value: &str) -> RuleDraft {
         let step = self
             .proposal
             .candidate
-            .provisional_step(source, missing_value);
+            .provisional_step(&self.proposal.source, missing_value);
         RuleDraft::new(DraftOrigin::Proposal(Box::new(self.clone())), step)
     }
 }
@@ -521,17 +530,26 @@ pub(crate) struct ProposalQueue {
 }
 
 impl ProposalQueue {
-    pub(crate) fn arranged(ranked: Vec<Proposal>, skipped: &[ProposalId]) -> Self {
+    /// The proposals of every searched column, each column's in their ranking; those for the
+    /// column the person works on come first, skipped ones last.
+    pub(crate) fn arranged(
+        ranked_by_source: Vec<Vec<Proposal>>,
+        skipped: &[ProposalId],
+        worked_on: &str,
+    ) -> Self {
         let skip_position = |proposal: &Proposal| skipped.iter().position(|id| *id == proposal.id);
-        let mut entries: Vec<QueuedProposal> = ranked
+        let mut entries: Vec<QueuedProposal> = ranked_by_source
             .into_iter()
-            .enumerate()
+            .flat_map(|ranked| ranked.into_iter().enumerate())
             .map(|(index, proposal)| QueuedProposal {
                 rank: index + 1,
                 proposal,
             })
             .collect();
-        entries.sort_by_key(|entry| skip_position(&entry.proposal));
+        entries.sort_by_key(|entry| {
+            let proposal = &entry.proposal;
+            (skip_position(proposal), proposal.source != worked_on)
+        });
         Self { entries }
     }
 

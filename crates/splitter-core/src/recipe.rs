@@ -13,7 +13,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use toml_edit::{DocumentMut, Item, Value};
 
-pub const RECIPE_FORMAT_VERSION: u32 = 1;
+/// The newest recipe format, needed when a step reads a column another step extracts.
+pub const RECIPE_FORMAT_VERSION: u32 = 2;
+/// The format of recipes whose steps all read the input column, as older versions know it.
+const UNLINKED_FORMAT_VERSION: u32 = 1;
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const RESIDUAL_SUFFIX: &str = "_Rest";
 
@@ -137,7 +140,7 @@ impl Recipe {
     pub fn new(name: &str, input: InputSettings) -> Self {
         let residual_column = format!("{}{RESIDUAL_SUFFIX}", input.column);
         Self {
-            format_version: RECIPE_FORMAT_VERSION,
+            format_version: UNLINKED_FORMAT_VERSION,
             engine_version: ENGINE_VERSION.to_string(),
             id: RecipeId::generate(),
             name: name.to_string(),
@@ -168,9 +171,10 @@ impl Recipe {
         })?;
         let document = RecipeMigration::upgrade(document)?;
         RecipeMigration::check_step_keys(&document)?;
-        let recipe: Self = toml_edit::de::from_document(document)
+        let mut recipe: Self = toml_edit::de::from_document(document)
             .map_err(|error| SplitterError::syntax(origin, text, error.span(), error.message()))?;
         recipe.validate_structure()?;
+        recipe.update_format_version();
         recipe.check_patterns(origin, text)?;
         Ok(recipe)
     }
@@ -216,6 +220,15 @@ impl Recipe {
         CompactLayout::apply(&plain)
     }
 
+    /// Keeps the oldest format the recipe fits in, so that versions that know it can read it.
+    fn update_format_version(&mut self) {
+        self.format_version = if self.has_linked_steps() {
+            RECIPE_FORMAT_VERSION
+        } else {
+            UNLINKED_FORMAT_VERSION
+        };
+    }
+
     pub fn ordered_steps(&self) -> impl Iterator<Item = (&StepId, &Step)> {
         self.order
             .iter()
@@ -226,33 +239,32 @@ impl Recipe {
         let id = StepId::generate();
         self.steps.insert(id.clone(), step);
         self.order.push(id.clone());
+        self.update_format_version();
         id
     }
 
-    pub fn remove_step(&mut self, id: &StepId) -> Result<Step> {
-        let step = self
-            .steps
-            .remove(id)
-            .ok_or_else(|| SplitterError::decision(format!("the recipe has no step '{id}'")))?;
-        self.order.retain(|ordered| ordered != id);
-        Ok(step)
+    pub fn step(&self, id: &StepId) -> Result<&Step> {
+        self.steps
+            .get(id)
+            .ok_or_else(|| SplitterError::decision(format!("the recipe has no step '{id}'")))
     }
 
-    /// Puts a changed step in the place of the step it changes, keeping its id and position.
-    pub fn replace_step(&mut self, id: &StepId, step: Step) -> Result<Step> {
-        let stored = self
-            .steps
-            .get_mut(id)
-            .ok_or_else(|| SplitterError::decision(format!("the recipe has no step '{id}'")))?;
-        Ok(std::mem::replace(stored, step))
+    /// Removes a step and those that read its column.
+    pub fn remove_step(&mut self, id: &StepId) -> Result<()> {
+        self.step(id)?;
+        *self = self.without_step(id);
+        self.update_format_version();
+        Ok(())
     }
 
-    /// The recipe as it would be without one of its steps.
-    pub fn without_step(&self, id: &StepId) -> Self {
-        let mut without = self.clone();
-        without.steps.remove(id);
-        without.order.retain(|ordered| ordered != id);
-        without
+    /// Puts a changed step in the place of the step it changes, keeping its id and position;
+    /// the steps that read its column follow it to its new name.
+    pub fn replace_step(&mut self, id: &StepId, step: Step) -> Result<()> {
+        let former = self.step(id)?.clone();
+        self.relink_readers(&former, &step)?;
+        self.steps.insert(id.clone(), step);
+        self.update_format_version();
+        Ok(())
     }
 
     pub fn output_columns(&self) -> Vec<&str> {
@@ -287,13 +299,6 @@ impl Recipe {
         }
         let mut names = BTreeSet::new();
         for (id, step) in self.ordered_steps() {
-            if step.source() != self.input.column {
-                return Err(invalid(&format!(
-                    "step {id} reads column '{}', but the recipe's input column is '{}'",
-                    step.source(),
-                    self.input.column
-                )));
-            }
             if matches!(step, Step::ExtractFlag(_)) && step.rule().values.is_some() {
                 return Err(invalid(&format!(
                     "step {id}: `values` is only allowed on extract_value and ignore steps"
@@ -313,7 +318,7 @@ impl Recipe {
         if self.output.residual_column.trim().is_empty() {
             return Err(invalid("the residual column needs a name"));
         }
-        Ok(())
+        self.steps_in_reading_order().map(drop)
     }
 
     pub fn validate_against(&self, headers: &[String]) -> Result<()> {

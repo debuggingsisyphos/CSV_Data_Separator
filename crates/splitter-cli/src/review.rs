@@ -4,7 +4,7 @@ use crate::review_screen::{PreviewTable, ReviewScreen, StatsLine, VocabularyList
 use crate::terminal::Terminal;
 use console::style;
 use splitter_core::{
-    OnMultiple, PatternEdit, PreviewRows, ReviewSession, RuleDraft, StepKind, ValueRange,
+    OnMultiple, PatternEdit, PreviewRows, ReviewSession, RuleDraft, StepId, StepKind, ValueRange,
 };
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -18,6 +18,8 @@ pub enum Action {
     Skip,
     EditPattern,
     Kind,
+    ReadFrom,
+    SearchIn,
     Manual,
     NextAlternative,
     Unless,
@@ -34,7 +36,7 @@ pub enum Action {
 type KeyBinding = (Action, char, &'static str);
 
 impl Action {
-    const KEY_BINDINGS: [KeyBinding; 18] = [
+    const KEY_BINDINGS: [KeyBinding; 20] = [
         (Self::Accept, 'a', messages::ACTION_ACCEPT),
         (Self::Ignore, 'i', messages::ACTION_IGNORE),
         (Self::HardDecline, 'x', messages::ACTION_HARD_DECLINE),
@@ -42,6 +44,8 @@ impl Action {
         (Self::Skip, 's', messages::ACTION_SKIP),
         (Self::EditPattern, 'e', messages::ACTION_EDIT_PATTERN),
         (Self::Kind, 't', messages::ACTION_KIND),
+        (Self::ReadFrom, 'l', messages::ACTION_READ_FROM),
+        (Self::SearchIn, 'c', messages::ACTION_SEARCH_IN),
         (Self::Manual, 'm', messages::ACTION_MANUAL),
         (
             Self::NextAlternative,
@@ -78,6 +82,8 @@ impl Action {
                 draft.is_some_and(|draft| draft.proposal().is_some())
             }
             Self::NextAlternative => !session.alternatives().is_empty(),
+            Self::ReadFrom => draft.is_some() && session.recipe().has_extracted_columns(),
+            Self::SearchIn => session.recipe().has_extracted_columns(),
             Self::Vocabulary => draft.is_some_and(RuleDraft::has_vocabulary),
             Self::Range | Self::OnMultiple => draft.is_some_and(RuleDraft::extracts_values),
             Self::DiscardEdits => draft.is_some_and(RuleDraft::is_edited),
@@ -161,6 +167,8 @@ impl ReviewLoop {
             Action::Skip => self.session.skip()?,
             Action::EditPattern => self.edit_pattern()?,
             Action::Kind => self.set_kind()?,
+            Action::ReadFrom => self.read_from()?,
+            Action::SearchIn => self.search_in()?,
             Action::Manual => self.add_manual()?,
             Action::NextAlternative => self.session.next_alternative()?,
             Action::Unless => self.set_unless()?,
@@ -217,6 +225,46 @@ impl ReviewLoop {
     fn set_kind(&mut self) -> anyhow::Result<()> {
         if let Some(kind) = self.chosen_kind()? {
             self.session.set_kind(kind)?;
+        }
+        Ok(())
+    }
+
+    fn read_from(&mut self) -> anyhow::Result<()> {
+        let columns = self.session.readable_columns();
+        let options: Vec<(usize, &str)> = columns.iter().map(String::as_str).enumerate().collect();
+        if let Some(chosen) = self.choose(messages::PROMPT_READ_FROM, &options)? {
+            self.session.read_from(&columns[chosen])?;
+        }
+        Ok(())
+    }
+
+    /// Starts searching an extracted column for rules, or stops it where it is searched.
+    fn search_in(&mut self) -> anyhow::Result<()> {
+        let columns: Vec<(StepId, String)> = self
+            .session
+            .recipe()
+            .ordered_steps()
+            .filter_map(|(id, step)| {
+                let mut label = step.extracted_column()?.to_string();
+                if self.session.searches_in(id) {
+                    label = format!("{label} ({})", messages::SEARCHED);
+                }
+                Some((id.clone(), label))
+            })
+            .collect();
+        let options: Vec<(usize, &str)> = columns
+            .iter()
+            .enumerate()
+            .map(|(place, (_, label))| (place, label.as_str()))
+            .collect();
+        let Some(chosen) = self.choose(messages::PROMPT_SEARCH_IN, &options)? else {
+            return Ok(());
+        };
+        let id = &columns[chosen].0;
+        if self.session.searches_in(id) {
+            self.session.stop_searching_in(id)?;
+        } else {
+            self.session.search_in(id)?;
         }
         Ok(())
     }

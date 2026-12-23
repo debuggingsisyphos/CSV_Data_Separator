@@ -1,10 +1,12 @@
 mod column_check;
 mod english;
 mod german;
+mod links;
 mod reading;
 mod regex;
 
 pub use column_check::{ColumnCheckTexts, Layer, Template};
+pub use links::LinkTexts;
 pub use reading::{ReadingTexts, columns_listed, is_unseen, visible};
 pub use regex::RegexTexts;
 
@@ -143,6 +145,7 @@ pub struct Texts {
     pub status_unrecognized: &'static str,
     pub status_unmapped: &'static str,
     pub status_corrected: &'static str,
+    pub status_source_empty: &'static str,
     pub corrected_hint: &'static str,
     pub corrections: &'static str,
     pub corrections_hint: &'static str,
@@ -499,6 +502,7 @@ pub struct Texts {
     pub back_to_start: &'static str,
     pub problems: ProblemTexts,
     pub regex: RegexTexts,
+    pub links: LinkTexts,
     pub reading: ReadingTexts,
     pub column_check: ColumnCheckTexts,
 }
@@ -728,6 +732,7 @@ impl Texts {
             FieldStatus::Unrecognized => self.status_unrecognized,
             FieldStatus::Unmapped => self.status_unmapped,
             FieldStatus::Corrected => self.status_corrected,
+            FieldStatus::SourceEmpty => self.status_source_empty,
         }
     }
 

@@ -2,7 +2,7 @@ use crate::language::texts;
 use crate::notices::InlineError;
 use crate::review::Command;
 use crate::widgets::{entered, key_hint, primary_button};
-use eframe::egui::{Button, Context, Id, Key, Modal, Modifiers, RichText, TextEdit, Ui};
+use eframe::egui::{Button, ComboBox, Context, Id, Key, Modal, Modifiers, RichText, TextEdit, Ui};
 use splitter_core::{
     DraftOrigin, ProposalId, ReviewSession, RuleDraft, SplitterError, StepId, StepKind,
 };
@@ -31,11 +31,14 @@ impl Decision {
 
     /// Whether the decision can be taken on the rule: only proposals are skipped or
     /// declined, and only other rules are closed.
-    fn applies_to(self, draft: &RuleDraft) -> bool {
+    fn applies_to(self, session: &ReviewSession, draft: &RuleDraft) -> bool {
         let is_proposal = draft.proposal().is_some();
+        let is_read = draft
+            .edited_step()
+            .is_some_and(|id| !session.recipe().readers_of(id).is_empty());
         match self {
             Self::Accept => true,
-            Self::Ignore => draft.kind() != StepKind::Ignore,
+            Self::Ignore => draft.kind() != StepKind::Ignore && !is_read,
             Self::Skip | Self::SoftDecline | Self::HardDecline => is_proposal,
             Self::Close => !is_proposal,
         }
@@ -162,11 +165,11 @@ impl DecisionBar {
             .column_name()
             .filter(|_| names_column)
             .and_then(|_| self.accepted_name(session).err());
-        let mut command = Self::type_row(ui, kind);
+        let mut command = Self::type_row(ui, session, draft);
         let chosen = ui
             .horizontal_wrapped(|ui| {
                 let mut chosen = None;
-                let offered = |decision: Decision| decision.applies_to(draft);
+                let offered = |decision: Decision| decision.applies_to(session, draft);
                 if self.suggested == Decision::Ignore && offered(Decision::Ignore) {
                     if self.offer(ui, Decision::Ignore, kind) {
                         chosen = Some(Decision::Ignore);
@@ -226,28 +229,77 @@ impl DecisionBar {
     }
 
     /// The type of the open rule; switching it keeps what was set for the other types.
-    fn type_row(ui: &mut Ui, current: StepKind) -> Option<Command> {
-        ui.horizontal(|ui| {
+    fn type_row(ui: &mut Ui, session: &ReviewSession, draft: &RuleDraft) -> Option<Command> {
+        let current = draft.kind();
+        let readers = draft
+            .edited_step()
+            .map(|id| session.columns_read_from(id).join(", "))
+            .filter(|readers| !readers.is_empty());
+        ui.horizontal_wrapped(|ui| {
             ui.label(texts().step_kind)
                 .on_hover_text(texts().rule_type_hint);
-            StepKind::ALL
+            let chosen = StepKind::ALL
                 .into_iter()
-                .find(|&kind| {
+                .filter(|&kind| {
                     let label = RichText::new(texts().step_kind(kind)).strong();
-                    ui.selectable_label(kind == current, label)
-                        .on_hover_text(texts().rule_type_hint)
-                        .clicked()
-                        && kind != current
+                    let possible = kind == current || readers.is_none();
+                    let button = ui
+                        .add_enabled(possible, Button::selectable(kind == current, label))
+                        .on_hover_text(texts().rule_type_hint);
+                    let clicked = button.clicked();
+                    if let Some(readers) = &readers {
+                        button
+                            .on_disabled_hover_text(texts().links.read_by_others.fill(&[readers]));
+                    }
+                    clicked && kind != current
                 })
-                .map(Command::SetKind)
+                .last()
+                .map(Command::SetKind);
+            chosen.or(Self::source_choice(ui, session, draft))
         })
         .inner
+    }
+
+    /// The column the rule reads, offered once there is more than the whole cell to read.
+    fn source_choice(ui: &mut Ui, session: &ReviewSession, draft: &RuleDraft) -> Option<Command> {
+        let columns = session.readable_columns();
+        if columns.len() == 1 {
+            return None;
+        }
+        let says = &texts().links;
+        let input = &session.recipe().input.column;
+        let label = |column: &str| {
+            if column == input {
+                says.whole_cell.fill(&[&column])
+            } else {
+                column.to_string()
+            }
+        };
+        let current = draft.step().source();
+        ui.separator();
+        ui.label(says.reads_from)
+            .on_hover_text(says.reads_from_hint);
+        ComboBox::from_id_salt("reads_from")
+            .selected_text(label(current))
+            .show_ui(ui, |ui| {
+                columns
+                    .iter()
+                    .filter(|column| {
+                        ui.selectable_label(*column == current, label(column))
+                            .clicked()
+                            && *column != current
+                    })
+                    .last()
+                    .map(|column| Command::ReadFrom(column.clone()))
+            })
+            .inner
+            .flatten()
     }
 
     pub fn shortcut(&mut self, ui: &mut Ui, session: &ReviewSession) -> Option<Command> {
         let draft = session.current()?;
         let pressed = Decision::ALL.into_iter().find(|decision| {
-            decision.applies_to(draft)
+            decision.applies_to(session, draft)
                 && ui.input_mut(|input| input.consume_key(Modifiers::NONE, decision.key()))
         });
         pressed.and_then(|decision| self.decide(decision, session))

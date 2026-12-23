@@ -1,4 +1,6 @@
-use super::{ColumnCheckTexts, Counted, ProblemTexts, ReadingTexts, RegexTexts, Template, Texts};
+use super::{
+    ColumnCheckTexts, Counted, LinkTexts, ProblemTexts, ReadingTexts, RegexTexts, Template, Texts,
+};
 
 pub const GERMAN: Texts = Texts {
     thousands_separator: '.',
@@ -23,6 +25,7 @@ oder installieren Sie xdg-desktop-portal oder zenity (Linux).",
     status_unrecognized: "nicht erkannt?",
     status_unmapped: "nicht zugeordnet",
     status_corrected: "korrigiert",
+    status_source_empty: "ohne Quelltext",
     corrected_hint: "Zeilen, in denen ein falsch geschriebenes Wort als Wert genommen wurde; Bericht und Statusspalte nennen sie",
     corrections: "Korrigierte Tippfehler",
     corrections_hint: "Wörter, die als Wert genommen wurden, obwohl sie anders geschrieben sind. \
@@ -499,6 +502,35 @@ Ihre Dateien werden nicht angefasst",
         read_from_header_row: Template(
             "Lesen Sie die Spaltennamen aus Zeile {}, wie splitter vorschlägt, oder entfernen Sie den Titel im Programm, aus dem die Datei kommt",
         ),
+    },
+    links: LinkTexts {
+        reads_from: "Liest aus",
+        reads_from_hint: "Worin die Regel sucht: in der ganzen Zelle oder nur in dem Text, den eine andere Regel in ihre Spalte schreibt",
+        whole_cell: Template("{} (ganze Zelle)"),
+        filled_rows: Template("Liest aus {}, gefüllt in {} von {}"),
+        filled_rows_hint: "Die Abdeckung zählt nur Zeilen, in denen diese Spalte Text enthält. In den anderen bleibt das Feld leer.",
+        extracted_from: Template("aus {}"),
+        reads_rows: Template("aus {}, {}"),
+        search_within: "Darin weitersuchen",
+        search_within_hint: "Schlägt zusätzlich Regeln vor, die nur den Text dieser Spalte lesen",
+        stop_searching: "Nicht mehr darin suchen",
+        stop_searching_hint: "Keine Vorschläge mehr für diese Spalte; Regeln, die aus ihr lesen, bleiben",
+        searching_in: Template("Vorschläge jetzt auch in '{}'"),
+        no_longer_searching_in: Template("Keine Vorschläge mehr in '{}'"),
+        suggestions_in: Template("In {} ({})"),
+        left_in: Template("Übrig in {}"),
+        left_in_hint: "Text dieser Spalte, den noch keine Regel liest. Er bleibt in der Spalte selbst stehen.",
+        rules: Counted {
+            one: "Regel",
+            many: "Regeln",
+        },
+        remove_with_readers: Template("'{}' und {} entfernen"),
+        remove_with_readers_hint: Template(
+            "Diese Spalten lesen daraus und werden mit entfernt: {} (zusammen rückgängig mit U)",
+        ),
+        read_by_others: Template("Geht nicht, solange andere Regeln daraus lesen: {}"),
+        also_changes: Template("Ändert auch {} in {}"),
+        also_changes_hint: "Die Spalte liest aus dieser Regel. Gezählt in der Stichprobe.",
     },
     regex: RegexTexts {
         literal: "Genau dieser Text",

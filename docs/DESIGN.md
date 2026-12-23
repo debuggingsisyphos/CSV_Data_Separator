@@ -103,9 +103,9 @@ Rules:
 
 ### One rule representation (the central simplification)
 
-Every accepted proposal becomes a **regex over the original cell**.
+Every accepted proposal becomes a **regex over the original cell** (or over one extracted column).
 
-- Extraction always reads the original text, never the output of another step. Rules may overlap.
+- Extraction reads the original text, or the value as written in the column of another `extract_value` step that the step names as its `source` (section 23). Rules may overlap.
 - Proposers only *generate* regexes, and `apply` only *executes* them.
 - As a result, `apply` stays simple, power users can read and edit every rule, and future ML or LLM proposers only have to output regexes.
 
@@ -183,7 +183,7 @@ Input is incomplete in arbitrary combinations: any field can be missing from any
 
 For each row:
 
-1. Remove from the original text every span matched (whole match, group 0, after `unless` filtering) by any step of the recipe.
+1. Remove from the original text every span matched (whole match, group 0, after `unless` filtering) by any step of the recipe that reads it.
 2. Collapse each remaining run that consists only of separators and whitespace into a single space, then trim.
 
 An empty residual means the row is fully explained.
@@ -1438,7 +1438,7 @@ Status: rounds A to D built, released with 0.6.0. The findings, with their IDs, 
 
 ### Principles confirmed
 
-- **Rules stay independent of each other.** A step finds its field by content over the whole cell, never by what earlier steps took; overlaps are shown, not prevented.
+- **Rules stay independent of each other.** A step finds its field by content over the whole cell, never by what earlier steps took; overlaps are shown, not prevented. (Section 23 refines this: a step may name one extracted column to read, and depends on nothing else.)
 - **No guessing.** Where the right repair is unknown (which split fields belong together, which line has which encoding), splitter names the problem and offers an honest option, such as leaving rows out and listing them, instead of a repair.
 - **The review promises what `apply` does.** On the file a recipe was built on, the review's statistics and preview equal `apply`'s output.
 
@@ -1565,7 +1565,7 @@ Status: rounds E1 and E2 built, released with 0.6.1. Two weak spots of layer 3, 
 
 ## 23. Plan: rules that read extracted columns, and cleaning the table (layer 4)
 
-Status: round F1 built, the rest planned. It comes from using splitter 0.6.1 on a column whose useful text sat between a fixed beginning and a fixed end, with noise around it and typos inside it.
+Status: rounds F1 to F3 built, layer 4 planned; a release and real use come first. It comes from using splitter 0.6.1 on a column whose useful text sat between a fixed beginning and a fixed end, with noise around it and typos inside it.
 
 ### The idea
 
@@ -1605,6 +1605,15 @@ Rejected on the way: sections with a start and an end field (a wrong end gives a
 **Suggestions.** Every text is searched once. The engine runs on the original column without the text that steps took, as today, and once more on each column the person chose to go on with ("Darin weitersuchen" on an extracted column). The list groups suggestions by what they read and does not rank the groups against each other. The minimum support is measured on the filled rows of the source. Proposal IDs include the source only when it is not the input column, so earlier declines keep working.
 
 **Typo tolerance stays in layer 3**, because sorting needs it: a word with a typo has to reach its column before layer 4 can treat it. A word list writes the correct spelling, as today. A free regex writes the text as found; that is where layer 4 takes over. Editing the regex of a word list no longer loses the tolerance unnoticed: if the edited regex is still only a list of words (some deleted, some added), the step stays a word list and keeps its corrections; if not, the window says that typos are no longer recognised before the regex is used.
+
+**As built.** `step_links.rs` holds what a recipe knows about its links (readers, reading order, following renames, refusing circles), `row_reading.rs` reads one row in that order, and `source_rows.rs` holds the texts of one source column for the suggestions. A few choices the plan left open:
+
+- An own rule first reads the column of the rule that was open when it was started.
+- Proposal IDs contain the ID of the extracting step, not its column name, so declines survive a rename.
+- A flag whose source is empty stays empty instead of writing "no", since nothing was read.
+- **Darin weitersuchen** stands beside a done step only while its column typically holds three words or more and is not searched; the details of every value step offer it. Starting and stopping are decisions, so Undo covers them; a reopened recipe searches the columns its rules read.
+- A step others read cannot become yes/no or noise; the buttons are disabled and say why.
+- The number of changed values in reading rules is counted on the sample, like the other figures of an open rule.
 
 ### Layer 4: actions
 

@@ -1,6 +1,6 @@
 use crate::csv_source::ColumnSample;
 use crate::error::Result;
-use crate::identity::{ProposalId, now_timestamp};
+use crate::identity::{ProposalId, StepId, now_timestamp};
 use crate::profile::PartKind;
 use crate::project::ProposalSettings;
 use crate::proposers::{
@@ -49,7 +49,7 @@ impl AnalyzedToken {
 }
 
 pub struct AnalyzedSample {
-    cells: Vec<String>,
+    cells: Arc<[String]>,
     counted_rows: usize,
     tokens: Vec<Vec<AnalyzedToken>>,
     anchors: Anchors,
@@ -64,8 +64,14 @@ impl AnalyzedSample {
     const MIN_SUPPORT_FLOOR: usize = 2;
 
     pub fn analyze(sample: &ColumnSample, tokenizer: &Tokenizer) -> Self {
-        let cells = sample.cells().to_vec();
-        let counted_rows = sample.counted_rows();
+        Self::of_cells(sample.cells().into(), sample.counted_rows(), tokenizer)
+    }
+
+    pub(crate) fn of_cells(
+        cells: Arc<[String]>,
+        counted_rows: usize,
+        tokenizer: &Tokenizer,
+    ) -> Self {
         let min_support = Self::min_support_for(counted_rows);
         let raw_tokens: Vec<Vec<Token>> = cells
             .par_iter()
@@ -106,6 +112,10 @@ impl AnalyzedSample {
     }
 
     pub fn cells(&self) -> &[String] {
+        &self.cells
+    }
+
+    pub(crate) fn shared_cells(&self) -> &Arc<[String]> {
         &self.cells
     }
 
@@ -162,12 +172,19 @@ pub struct Candidate {
 }
 
 impl Candidate {
+    /// The identity of the rule on the input column.
     pub fn id(&self) -> ProposalId {
-        ProposalId::from_content(&format!(
-            "{}\n{}",
-            self.kind.label(),
-            self.rule.content_key()
-        ))
+        ProposalId::from_content(&self.content())
+    }
+
+    /// The identity of the rule on the column a step extracts, which lasts when the column is
+    /// renamed.
+    fn id_reading(&self, extracting_step: &StepId) -> ProposalId {
+        ProposalId::from_content(&format!("source:{extracting_step}\n{}", self.content()))
+    }
+
+    fn content(&self) -> String {
+        format!("{}\n{}", self.kind.label(), self.rule.content_key())
     }
 
     pub fn provisional_step(&self, source: &str, missing_value: &str) -> Step {
@@ -522,6 +539,8 @@ impl MatchTable {
 #[derive(Debug, Clone)]
 pub struct Proposal {
     pub id: ProposalId,
+    /// The column its rule reads.
+    pub source: String,
     pub candidate: Candidate,
     pub stats: PatternStats,
     pub score: f64,
@@ -599,6 +618,8 @@ pub struct ProposalEngine {
     ranker: Box<dyn Ranker>,
     settings: ProposalSettings,
     source_column: String,
+    /// The step that extracts the column, unless it is the input column.
+    extracting_step: Option<StepId>,
     base_dir: PathBuf,
     cache: BTreeMap<ProposalId, Arc<MatchTable>>,
     prepared: PreparedProposals,
@@ -635,9 +656,29 @@ impl ProposalEngine {
             ranker,
             settings,
             source_column: source_column.to_string(),
+            extracting_step: None,
             base_dir: base_dir.to_path_buf(),
             cache: BTreeMap::new(),
             prepared: PreparedProposals::default(),
+        }
+    }
+
+    /// The standard engine for a column a step extracts, with the settings of this one.
+    pub(crate) fn for_extracted(&self, column: &str, extracting_step: &StepId) -> Self {
+        Self {
+            extracting_step: Some(extracting_step.clone()),
+            ..Self::standard(self.settings.clone(), column, &self.base_dir)
+        }
+    }
+
+    pub(crate) fn source_column(&self) -> &str {
+        &self.source_column
+    }
+
+    fn id_of(&self, candidate: &Candidate) -> ProposalId {
+        match &self.extracting_step {
+            Some(step) => candidate.id_reading(step),
+            None => candidate.id(),
         }
     }
 
@@ -653,15 +694,19 @@ impl ProposalEngine {
     ) -> Vec<Proposal> {
         let context = ProposalContext::new(sample, covered, &self.settings);
         let mut candidates: BTreeMap<ProposalId, Candidate> = BTreeMap::new();
-        let pinned: BTreeSet<ProposalId> =
-            self.prepared.pinned().iter().map(Candidate::id).collect();
+        let pinned: BTreeSet<ProposalId> = self
+            .prepared
+            .pinned()
+            .iter()
+            .map(|pinned| self.id_of(pinned))
+            .collect();
         let found = self
             .proposers
             .iter()
             .flat_map(|proposer| proposer.propose(&context))
             .map(|candidate| self.prepared.with_aliases(candidate));
         for candidate in self.prepared.pinned().iter().cloned().chain(found) {
-            let id = candidate.id();
+            let id = self.id_of(&candidate);
             if !is_excluded(&id) {
                 candidates.entry(id).or_insert(candidate);
             }
@@ -676,6 +721,7 @@ impl ProposalEngine {
                 let score = self.ranker.score(candidate.kind, &stats);
                 Some(Proposal {
                     id,
+                    source: self.source_column.clone(),
                     candidate,
                     stats,
                     score,

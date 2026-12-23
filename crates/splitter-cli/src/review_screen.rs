@@ -139,6 +139,18 @@ impl<'a> ReviewScreen<'a> {
             write!(formatter, " {}", style(messages::LABEL_EDITED).yellow())?;
         }
         writeln!(formatter)?;
+        if let Some(fill) = self.session.rows_with_source() {
+            let reads = format!(
+                "{} ({} {} {} {} {})",
+                fill.column,
+                messages::FILLED_IN,
+                fill.filled,
+                messages::OF,
+                fill.rows,
+                messages::ROWS
+            );
+            formatter.writeln_labeled(messages::LABEL_READS, reads)?;
+        }
         let rule = draft.step().rule();
         if let Ok(pattern) = rule.effective_pattern() {
             formatter.writeln_labeled(messages::LABEL_REGEX, style(pattern).dim())?;
@@ -308,15 +320,19 @@ impl PreviewTable<'_> {
 impl fmt::Display for PreviewTable<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let preview = self.0;
-        let mut header: Vec<String> = vec![messages::LABEL_ORIGINAL.to_string()];
+        let read_column = preview.rule_reads.as_deref();
+        let mut header = vec![read_column.unwrap_or(messages::LABEL_ORIGINAL).to_string()];
         header.extend(preview.columns.iter().cloned());
         header.push(messages::LABEL_PROPOSED.to_string());
-        header.push(preview.residual_column.clone());
+        header.push(match read_column {
+            Some(column) => format!("{} {column}", messages::LEFT_IN),
+            None => preview.residual_column.clone(),
+        });
         let rows: Vec<Vec<String>> = preview
             .rows
             .iter()
             .map(|row| {
-                let mut cells = vec![row.original.clone()];
+                let mut cells = vec![row.read_text().to_string()];
                 cells.extend(row.values.iter().map(shown_field));
                 cells.push(row.proposed.as_ref().map(shown_field).unwrap_or_default());
                 cells.push(row.residual.clone());

@@ -7,7 +7,7 @@ use eframe::egui::{
     Align, Button, CollapsingHeader, ComboBox, Grid, Layout, RichText, ScrollArea, TextEdit, Ui,
 };
 use splitter_core::{
-    CorrectionEntry, DraftOrigin, FieldStatus, OnMultiple, PatternEdit, PatternStats,
+    ColumnChange, CorrectionEntry, DraftOrigin, FieldStatus, OnMultiple, PatternEdit, PatternStats,
     ReviewSession, RuleDraft, Step, StepKind, ValueExtraction, ValueRange, VocabularyEntry,
 };
 
@@ -57,6 +57,7 @@ impl PatternCheck {
 pub struct ProposalSummary<'a> {
     pub session: &'a ReviewSession,
     pub draft: &'a RuleDraft,
+    pub changed_readers: &'a [ColumnChange],
 }
 
 impl ProposalSummary<'_> {
@@ -66,6 +67,26 @@ impl ProposalSummary<'_> {
     pub fn show(&self, ui: &mut Ui) {
         self.headline(ui);
         self.figures(ui);
+        self.links(ui);
+    }
+
+    /// The extracted column the rule reads, and what changes in the columns that read from it.
+    fn links(&self, ui: &mut Ui) {
+        let says = &texts().links;
+        if let Some(fill) = self.session.rows_with_source() {
+            let filled = texts().number(fill.filled);
+            let note = says
+                .filled_rows
+                .fill(&[&fill.column, &filled, &texts().rows.of(fill.rows)]);
+            ui.weak(note).on_hover_text(says.filled_rows_hint);
+        }
+        for change in self.changed_readers {
+            let note = says
+                .also_changes
+                .fill(&[&change.column, &texts().rows.of(change.rows)]);
+            ui.colored_label(ui.visuals().warn_fg_color, note)
+                .on_hover_text(says.also_changes_hint);
+        }
     }
 
     /// Where the rule comes from and its name, wrapping in the room the place in the queue on

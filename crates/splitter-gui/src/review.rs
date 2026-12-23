@@ -4,7 +4,7 @@ use crate::decision_bar::DecisionBar;
 use crate::file_checks::FileChecks;
 use crate::file_dialog::FileChoice;
 use crate::file_screen::FileScreen;
-use crate::language::{Layer, texts};
+use crate::language::{Layer, Template, texts};
 use crate::notices::{Offer, Remedy, StatusLine, Toast};
 use crate::pages::{ApplyPage, TestPage};
 use crate::proposal_view::{ProposalEditor, ProposalSummary};
@@ -16,7 +16,8 @@ use eframe::egui::{
     Align, Button, CentralPanel, Context, Key, Layout, Modifiers, Panel, RichText, TextWrapMode, Ui,
 };
 use splitter_core::{
-    Fix, OnMultiple, ProposalId, ReviewSession, RuleDraft, StepId, StepKind, ValueRange,
+    ColumnChange, Fix, OnMultiple, ProposalId, ReviewSession, RuleDraft, StepId, StepKind,
+    ValueRange,
 };
 use std::path::{Path, PathBuf};
 
@@ -32,6 +33,7 @@ pub enum Command {
     EditStep(StepId),
     CloseRule,
     SetKind(StepKind),
+    ReadFrom(String),
     EditPattern(String),
     SetUnless(String),
     SetRange(Option<ValueRange>),
@@ -43,6 +45,8 @@ pub enum Command {
     NextAlternative,
     Focus(ProposalId),
     RemoveStep(StepId),
+    SearchIn(StepId),
+    StopSearchingIn(StepId),
 }
 
 impl Command {
@@ -59,6 +63,7 @@ impl Command {
             Self::EditStep(id) => session.edit_step(&id),
             Self::CloseRule => session.close_rule(),
             Self::SetKind(kind) => session.set_kind(kind),
+            Self::ReadFrom(column) => session.read_from(&column),
             Self::EditPattern(pattern) => session.edit_pattern(&pattern),
             Self::SetUnless(unless) => session.set_unless(Some(&unless)),
             Self::SetRange(range) => session.set_range(range),
@@ -70,6 +75,8 @@ impl Command {
             Self::NextAlternative => session.next_alternative(),
             Self::Focus(id) => session.focus(&id),
             Self::RemoveStep(id) => session.remove_step(&id),
+            Self::SearchIn(id) => session.search_in(&id),
+            Self::StopSearchingIn(id) => session.stop_searching_in(&id),
         }
     }
 
@@ -104,9 +111,18 @@ impl Command {
                 let name = step.output_column().unwrap_or(texts().noise);
                 format!("{} '{name}'", texts().removed_step)
             }),
+            Self::SearchIn(id) => Self::column_named_in(&texts().links.searching_in, session, id),
+            Self::StopSearchingIn(id) => {
+                Self::column_named_in(&texts().links.no_longer_searching_in, session, id)
+            }
             Self::Undo => Some(texts().undone.to_string()),
             _ => None,
         }
+    }
+
+    fn column_named_in(says: &Template, session: &ReviewSession, id: &StepId) -> Option<String> {
+        let column = session.recipe().steps.get(id)?.output_column()?;
+        Some(says.fill(&[&column]))
     }
 }
 
@@ -139,12 +155,15 @@ impl Tab {
 
 struct SessionView {
     editor: Option<ProposalEditor>,
+    /// The columns that read from the changed rule and would get other values.
+    changed_readers: Vec<ColumnChange>,
 }
 
 impl SessionView {
     fn of(session: &ReviewSession) -> Self {
         Self {
             editor: ProposalEditor::for_current(session),
+            changed_readers: session.changed_readers().unwrap_or_default(),
         }
     }
 }
@@ -559,6 +578,7 @@ impl ReviewScreen {
         ProposalSummary {
             session: &self.session,
             draft,
+            changed_readers: &self.view.changed_readers,
         }
         .show(ui);
         ui.add_space(Self::SECTION_SPACING);

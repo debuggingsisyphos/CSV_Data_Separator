@@ -6,6 +6,19 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
 
 ## Unreleased
 
+### New
+
+- **Rules can read a column another rule extracted.** Where the useful text sits between a fixed beginning
+  and a fixed end, extract that block first, then choose it under **Liest aus** for the other rules: they
+  no longer see the noise around it. Coverage counts only rows in which the block is filled, and the
+  preview shows the block. In the terminal: `l`.
+- **Darin weitersuchen** on an extracted column suggests rules for its text, in a group of their own, and
+  **Übrig in …** names what no rule reads yet. In the terminal: `c`.
+- Editing a column others read shows how many of their values change; removing it asks first, names the
+  rules that go with it, and is undone in one step.
+- Recipes that use this have `format_version = 2`, which older versions refuse. All other recipes stay as
+  they are and give the same output.
+
 ### Changes
 
 - **Regexes are easier to edit.** The regex fields (a rule's regex, **Außer** and the replacement rule with

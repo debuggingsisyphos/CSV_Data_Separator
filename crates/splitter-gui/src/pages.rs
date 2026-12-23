@@ -210,7 +210,7 @@ impl ApplyPage {
                 ui.strong(texts().needs_attention);
                 ui.end_row();
                 for step in &report.steps {
-                    ui.label(&step.column);
+                    Self::column_cell(ui, step);
                     share_cell(ui, step.coverage);
                     ui.label(texts().number(step.rows_with(FieldStatus::NotMentioned)));
                     ui.label(texts().number(step.rows_with(FieldStatus::Corrected)));
@@ -226,6 +226,19 @@ impl ApplyPage {
         for warning in &report.warnings {
             ui.colored_label(ui.visuals().warn_fg_color, texts().warning(warning));
         }
+    }
+
+    /// The column's name; one read from an extracted column says so, since its coverage counts
+    /// only the rows that column is filled in.
+    fn column_cell(ui: &mut Ui, step: &StepReport) {
+        ui.horizontal(|ui| {
+            ui.label(&step.column);
+            if let Some(source) = &step.reads {
+                let rows = texts().rows.of(step.rows_read());
+                ui.weak(texts().links.reads_rows.fill(&[source, &rows]))
+                    .on_hover_text(texts().links.filled_rows_hint);
+            }
+        });
     }
 
     /// The rows that need attention, counted by status, with Show rows listing examples of them.

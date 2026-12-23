@@ -1,4 +1,6 @@
-use super::{ColumnCheckTexts, Counted, ProblemTexts, ReadingTexts, RegexTexts, Template, Texts};
+use super::{
+    ColumnCheckTexts, Counted, LinkTexts, ProblemTexts, ReadingTexts, RegexTexts, Template, Texts,
+};
 
 pub const ENGLISH: Texts = Texts {
     thousands_separator: ',',
@@ -23,6 +25,7 @@ or install xdg-desktop-portal or zenity (Linux).",
     status_unrecognized: "unrecognized?",
     status_unmapped: "unmapped",
     status_corrected: "corrected",
+    status_source_empty: "no source text",
     corrected_hint: "Rows in which a misspelled word was taken for a value; the report and the status column list them",
     corrections: "Corrected typos",
     corrections_hint: "Words taken for a value although they are spelled differently. \
@@ -495,6 +498,35 @@ none of your files are touched",
         read_from_header_row: Template(
             "Read the column names from row {}, as splitter proposes, or remove the title in the program the file comes from",
         ),
+    },
+    links: LinkTexts {
+        reads_from: "Reads from",
+        reads_from_hint: "Where the rule looks: in the whole cell, or only in the text another rule writes into its column",
+        whole_cell: Template("{} (whole cell)"),
+        filled_rows: Template("Reads from {}, filled in {} of {}"),
+        filled_rows_hint: "Coverage counts only rows in which that column holds text. In the others the field stays empty.",
+        extracted_from: Template("from {}"),
+        reads_rows: Template("from {}, {}"),
+        search_within: "Search within",
+        search_within_hint: "Also suggests rules that read only the text of this column",
+        stop_searching: "Stop searching within",
+        stop_searching_hint: "No more suggestions for this column; rules that read it stay",
+        searching_in: Template("Now also suggesting in '{}'"),
+        no_longer_searching_in: Template("No more suggestions in '{}'"),
+        suggestions_in: Template("In {} ({})"),
+        left_in: Template("Left in {}"),
+        left_in_hint: "Text of this column that no rule reads yet. It stays in the column itself.",
+        rules: Counted {
+            one: "rule",
+            many: "rules",
+        },
+        remove_with_readers: Template("Remove '{}' and {}"),
+        remove_with_readers_hint: Template(
+            "These columns read from it and are removed as well: {} (undo together with U)",
+        ),
+        read_by_others: Template("Not possible while other rules read from it: {}"),
+        also_changes: Template("Also changes {} in {}"),
+        also_changes_hint: "The column reads from this rule. Counted in the sample.",
     },
     regex: RegexTexts {
         literal: "Exactly this text",

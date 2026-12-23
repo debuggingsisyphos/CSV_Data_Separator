@@ -130,6 +130,24 @@ impl Step {
         }
     }
 
+    /// The column of text the step writes, which other steps can read.
+    pub fn extracted_column(&self) -> Option<&str> {
+        match self {
+            Self::ExtractValue(step) => Some(&step.name),
+            Self::ExtractFlag(_) | Self::Ignore(_) => None,
+        }
+    }
+
+    /// Makes the step read another column.
+    pub fn read_from(&mut self, column: &str) {
+        let source = match self {
+            Self::ExtractValue(step) => &mut step.source,
+            Self::ExtractFlag(step) => &mut step.source,
+            Self::Ignore(step) => &mut step.source,
+        };
+        *source = column.to_string();
+    }
+
     pub fn source(&self) -> &str {
         match self {
             Self::ExtractValue(step) => &step.source,

@@ -1,5 +1,6 @@
 use crate::recipe::InputSettings;
-use crate::split::{CompiledRecipe, CompiledStep, FieldOutcome, FieldStatus, StepExtraction};
+use crate::row_reading::SourcedStep;
+use crate::split::{CompiledRecipe, FieldOutcome, FieldStatus, StepExtraction};
 use crate::working_sample::{PreviewRow, PreviewRows};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,7 +12,7 @@ pub struct WholeColumn {
     values: Arc<[String]>,
     input: InputSettings,
     recipe: CompiledRecipe,
-    rule: Option<CompiledStep>,
+    rule: Option<SourcedStep>,
     residual_column: String,
 }
 
@@ -22,7 +23,7 @@ impl WholeColumn {
         values: Arc<[String]>,
         input: InputSettings,
         recipe: CompiledRecipe,
-        rule: Option<CompiledStep>,
+        rule: Option<SourcedStep>,
         residual_column: String,
     ) -> Self {
         Self {
@@ -51,6 +52,15 @@ impl WholeColumn {
             .collect()
     }
 
+    /// The extracted column the open rule reads, if it does not read the whole cell.
+    pub fn rule_reads(&self) -> Option<&str> {
+        let source = self.rule.as_ref()?.source;
+        self.recipe
+            .extracted_columns()
+            .find(|(_, extracted)| *extracted == source)
+            .map(|(column, _)| column)
+    }
+
     pub fn residual_column(&self) -> &str {
         &self.residual_column
     }
@@ -59,18 +69,13 @@ impl WholeColumn {
     /// recipe, and what the open rule would take.
     pub fn row(&self, row: usize) -> PreviewRow {
         let cell = self.input.read_cell(&self.values[row]);
-        let recipe_spans = self.recipe.covered_spans(&cell);
-        PreviewRow::of(&cell, &self.recipe, recipe_spans, self.extract(&cell))
-    }
-
-    fn extract(&self, cell: &str) -> Option<StepExtraction> {
-        self.rule.as_ref().map(|rule| rule.extract(cell))
+        PreviewRow::of(&self.recipe.read(&cell), self.rule.as_ref())
     }
 
     /// The rows of each filter and of each value the open rule writes, over every row; `None`
     /// when there is no open rule or when the count is no longer wanted.
     pub fn outcomes(&self, still_wanted: impl Fn() -> bool) -> Option<RuleOutcomes> {
-        self.rule.as_ref()?;
+        let rule = self.rule.as_ref()?;
         let mut outcomes = RuleOutcomes::default();
         let mut rows_of_value: HashMap<String, Vec<usize>> = HashMap::new();
         for (row, value) in self.values.iter().enumerate() {
@@ -81,11 +86,11 @@ impl WholeColumn {
             if cell.trim().is_empty() {
                 continue;
             }
-            let extraction = self.extract(&cell);
-            outcomes.count(row, extraction.as_ref());
-            let written = extraction
-                .and_then(|extraction| extraction.field)
-                .and_then(ValueRows::written_value);
+            let Some(extraction) = rule.extract_from_cell(&cell, &self.recipe) else {
+                continue;
+            };
+            outcomes.count(row, &extraction);
+            let written = extraction.field.and_then(ValueRows::written_value);
             if let Some(value) = written {
                 rows_of_value.entry(value).or_default().push(row);
             }
@@ -130,7 +135,7 @@ pub struct RuleOutcomes {
 }
 
 impl RuleOutcomes {
-    fn count(&mut self, row: usize, extraction: Option<&StepExtraction>) {
+    fn count(&mut self, row: usize, extraction: &StepExtraction) {
         for (filter, rows) in [
             (PreviewRows::WithoutMatch, &mut self.without_match),
             (PreviewRows::NeedingAttention, &mut self.needing_attention),

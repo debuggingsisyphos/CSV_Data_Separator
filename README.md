@@ -152,6 +152,8 @@ The matched text is highlighted in each example. Single keys decide:
 | `s` | skip: no decision, move it to the end of the queue |
 | `e` | edit the regex (with live statistics before you confirm) |
 | `t` | change the type: value, yes/no or noise; the value settings come back when you switch back |
+| `l` | choose what the rule reads: the whole cell or a column another rule extracted |
+| `c` | search an extracted column for rules of its own, or stop searching it |
 | `m` | add a step with your own regex |
 | `n` | switch to an alternative pattern for the same text |
 | `w` | set an *unless* pattern: matches overlapping it are dropped (`ohne Kühler`) |
@@ -316,6 +318,16 @@ list.
   starts with the type it was found as, and any type can be chosen; the accept button says what happens
   (**Accept as yes/no column**, **Remove as noise**), and noise needs no name. Switching back to a value
   brings back its range and other settings.
+- **Reads from** beside the type appears once the recipe has a value column. A rule can read the whole
+  cell, or only the text another rule writes into its column. This helps where the useful text sits
+  between a fixed beginning and a fixed end: extract that block first (`description: (.*?) end`), then
+  read weight, material and so on from the block, where the noise around it cannot match. Coverage then
+  counts only the rows in which the block is filled, and the preview shows the block in place of the
+  original. While you edit a rule that others read, the review says how many of their values change.
+- **Search within** beside a column of several words in **Done** (or in its details for any value column)
+  suggests rules for that column's text, listed under its name. **Left in …** below names the text of
+  the column no rule reads yet. Removing a column others read asks first and removes them with it; one
+  Undo brings all of them back.
 - The column name is pre-filled where the suggestion gives one (a unit such as `GB`, a neighbouring word
   such as `RAM_GB`, or the word of a yes/no column); names already in use are flagged next to the field.
   Press Enter (or **Accept**), or choose **Ignore as noise**, **Skip**, **Not now** (soft decline) or
@@ -352,14 +364,17 @@ list.
 
 ## Recipes
 
-A recipe is a TOML file with one step per output column. Every step is a regex over the original cell,
+A recipe is a TOML file with one step per output column. Every step is a regex over the original cell, or
+over the value column named in its `source` (such a recipe has `format_version = 2`, which versions before
+this feature refuse),
 optionally with an `unless` exclusion, a `values` list, a `range`, `on_multiple`, `missing_value` and
 normalization operations (`trim`, `lowercase`, `uppercase`, `replace`, `regex_replace`, `map`). See
 [`examples/demo/recipes/notebooks.toml`](examples/demo/recipes/notebooks.toml) and
 [docs/DESIGN.md](docs/DESIGN.md#recipe).
 
 Each field gets a status: `matched`, `not_mentioned`, `ambiguous`, `out_of_range`, `unrecognized?`
-(the field is empty but text of its shape remains in the residual), `unmapped` or `corrected`. `apply`
+(the field is empty but text of its shape remains in the residual), `unmapped`, `corrected` or `source_empty`
+(the column the rule reads is empty in that row). `apply`
 counts them in the report, and `--status-column` adds a column listing the problems and corrections per
 row, so you can filter the rows that need attention in a spreadsheet. A field is `ambiguous` only when the
 text names several *different* values; the same value twice (`16GB / 16GB`) is simply that value.

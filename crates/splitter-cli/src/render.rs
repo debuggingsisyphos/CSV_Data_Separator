@@ -331,6 +331,15 @@ impl ApplySummary<'_> {
                 step.rows_with(FieldStatus::NotMentioned),
                 FieldStatus::NotMentioned.label(),
             )?;
+            if let Some(source) = &step.reads {
+                write!(
+                    formatter,
+                    "  {} {source}, {} {}",
+                    messages::READ_FROM,
+                    step.rows_read(),
+                    messages::ROWS
+                )?;
+            }
             let corrected = step.rows_with(FieldStatus::Corrected);
             if corrected > 0 {
                 write!(

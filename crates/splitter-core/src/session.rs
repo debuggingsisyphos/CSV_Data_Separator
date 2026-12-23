@@ -9,13 +9,15 @@ use crate::project::{ProjectConfig, ProposalSettings};
 use crate::proposal::{AnalyzedSample, PatternStats, Proposal, ProposalEngine};
 use crate::recipe::Recipe;
 use crate::rule::RuleDefinition;
+use crate::source_rows::ResidualSummary;
 use crate::step::{OnMultiple, Step, StepKind, ValueRange};
 use crate::suggestion::{PreparedProposals, PreparedStep};
 use crate::text::Tokenizer;
 use crate::whole_column::WholeColumn;
 use crate::working_sample::{
-    AppliedRecipe, Preview, PreviewRows, ResidualHint, ResidualSummary, WorkingSample,
+    AppliedRecipe, ColumnChange, ExtractedColumn, Preview, PreviewRows, ResidualHint, WorkingSample,
 };
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -51,14 +53,67 @@ pub struct SplitProgress {
     pub if_accepted: Option<f64>,
 }
 
+/// In how many rows an extracted column holds text for a rule to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceFill {
+    pub column: String,
+    pub filled: usize,
+    pub rows: usize,
+}
+
 #[derive(Debug, Clone)]
 struct SessionState {
     recipe: Recipe,
     declined: Vec<SessionDecline>,
     skipped: Vec<ProposalId>,
+    /// The steps whose extracted columns are searched for rules of their own.
+    searched: BTreeSet<StepId>,
+    /// The step whose column the person works on; none for the input column.
+    worked_on: Option<StepId>,
 }
 
 impl SessionState {
+    /// The state a review starts in: columns that rules read already are searched further.
+    fn of(recipe: Recipe) -> Self {
+        let searched = recipe
+            .steps
+            .values()
+            .filter_map(|step| recipe.extracting_step(step.source()))
+            .cloned()
+            .collect();
+        Self {
+            recipe,
+            declined: Vec::new(),
+            skipped: Vec::new(),
+            searched,
+            worked_on: None,
+        }
+    }
+
+    fn searched_columns(&self) -> Vec<ExtractedColumn> {
+        self.recipe
+            .ordered_steps()
+            .filter(|(id, _)| self.searched.contains(id))
+            .filter_map(|(id, step)| {
+                Some(ExtractedColumn {
+                    step: id.clone(),
+                    name: step.extracted_column()?.to_string(),
+                })
+            })
+            .collect()
+    }
+
+    fn work_on(&mut self, column: &str) {
+        self.worked_on = self.recipe.extracting_step(column).cloned();
+    }
+
+    fn column_worked_on(&self) -> &str {
+        self.worked_on
+            .as_ref()
+            .and_then(|id| self.recipe.steps.get(id)?.extracted_column())
+            .unwrap_or(&self.recipe.input.column)
+    }
+
     fn excludes(&self, id: &ProposalId) -> bool {
         self.recipe.is_declined(id) || self.declined.iter().any(|declined| declined.id == *id)
     }
@@ -81,7 +136,7 @@ impl SessionState {
 struct Checkpoint {
     state: SessionState,
     history: Vec<SessionState>,
-    applied: AppliedRecipe,
+    applied: Arc<AppliedRecipe>,
     queue: ProposalQueue,
     draft: Option<RuleDraft>,
     decisions: usize,
@@ -154,11 +209,7 @@ impl ReviewSession {
             input,
             settings: config.proposals.clone(),
             sample: working,
-            state: SessionState {
-                recipe,
-                declined: Vec::new(),
-                skipped: Vec::new(),
-            },
+            state: SessionState::of(recipe),
             history: Vec::new(),
             queue: ProposalQueue::default(),
             draft: None,
@@ -225,20 +276,151 @@ impl ReviewSession {
 
     /// Opens a new rule of the person's own, with no pattern yet.
     pub fn start_manual_rule(&mut self, kind: StepKind) -> Result<()> {
-        let source = &self.state.recipe.input.column;
-        let draft = RuleDraft::manual(kind, source, &self.settings.missing_value);
+        let draft = RuleDraft::manual(kind, self.own_rule_source(), &self.settings.missing_value);
         self.open_draft(draft)
     }
 
-    /// Opens an accepted step to change it; the sample shows the recipe without it meanwhile.
-    pub fn edit_step(&mut self, id: &StepId) -> Result<()> {
-        let step = self
+    /// The column a rule of the person's own reads at first: the one they are looking at.
+    fn own_rule_source(&self) -> &str {
+        self.draft
+            .as_ref()
+            .map_or(&self.state.recipe.input.column, |draft| {
+                draft.step().source()
+            })
+    }
+
+    /// The columns the open rule may read: the input column and those extracted by steps that
+    /// do not themselves depend on the open rule.
+    pub fn readable_columns(&self) -> Vec<String> {
+        self.recipe_beside_draft()
+            .readable_columns()
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// Makes the open rule read another column.
+    pub fn read_from(&mut self, column: &str) -> Result<()> {
+        self.edit_draft(|draft, sample| draft.read_from(sample, column))
+    }
+
+    /// The rows of the sample in which the open rule has text to read, if it reads an
+    /// extracted column.
+    pub fn rows_with_source(&self) -> Option<SourceFill> {
+        let step = self.draft.as_ref()?.step();
+        if self.state.recipe.reads_input(step) {
+            return None;
+        }
+        Some(SourceFill {
+            column: step.source().to_string(),
+            filled: self.sample.filled_rows(step.source()).ok()?,
+            rows: self.sample.analyzed().counted_rows(),
+        })
+    }
+
+    /// The columns read from the changed step's column that would get other values.
+    pub fn changed_readers(&self) -> Result<Vec<ColumnChange>> {
+        let recipe = &self.state.recipe;
+        let Some((draft, id)) = self
+            .draft
+            .as_ref()
+            .and_then(|draft| Some((draft, draft.edited_step()?)))
+        else {
+            return Ok(Vec::new());
+        };
+        let columns = self.columns_read_from(id);
+        if columns.is_empty() || !draft.is_edited() {
+            return Ok(Vec::new());
+        }
+        let mut changed = recipe.clone();
+        changed.replace_step(id, draft.step().clone())?;
+        self.sample.changed_rows(recipe, &changed, &columns)
+    }
+
+    /// Whether a step's column typically holds several words, so that it may have parts worth
+    /// extracting, and is not searched yet.
+    pub fn is_worth_searching(&self, id: &StepId) -> bool {
+        let column = self
             .state
             .recipe
             .steps
             .get(id)
-            .ok_or_else(|| SplitterError::decision(format!("the recipe has no step '{id}'")))?
-            .clone();
+            .and_then(Step::extracted_column);
+        !self.searches_in(id)
+            && column.is_some_and(|column| self.sample.holds_several_words(column))
+    }
+
+    /// The columns whose steps read the step's column, directly or through others.
+    pub fn columns_read_from(&self, id: &StepId) -> Vec<&str> {
+        let recipe = &self.state.recipe;
+        recipe
+            .readers_of(id)
+            .into_iter()
+            .filter_map(|reader| recipe.steps[reader].output_column())
+            .collect()
+    }
+
+    pub fn searches_in(&self, id: &StepId) -> bool {
+        self.state.searched.contains(id)
+    }
+
+    /// Looks for rules in the column a step extracts as well, and goes on there.
+    pub fn search_in(&mut self, id: &StepId) -> Result<()> {
+        self.change_search(id, Decision::SearchIn, |state, column| {
+            state.searched.insert(id.clone());
+            state.work_on(column);
+        })
+    }
+
+    /// Proposes no more rules for the column a step extracts; those that read it stay.
+    pub fn stop_searching_in(&mut self, id: &StepId) -> Result<()> {
+        self.change_search(id, Decision::StopSearching, |state, _| {
+            state.searched.remove(id);
+        })
+    }
+
+    fn change_search(
+        &mut self,
+        id: &StepId,
+        decision: Decision,
+        change: impl FnOnce(&mut SessionState, &str),
+    ) -> Result<()> {
+        let column = self
+            .state
+            .recipe
+            .step(id)?
+            .extracted_column()
+            .ok_or_else(|| {
+                SplitterError::decision("only a column of extracted text can be searched further")
+            })?
+            .to_string();
+        self.decide(|session| {
+            session.remember();
+            change(&mut session.state, &column);
+            let details = DecisionDetails {
+                step_id: Some(id.clone()),
+                column_name: Some(column),
+                ..DecisionDetails::default()
+            };
+            session.conclude(decision, None, details)
+        })
+    }
+
+    /// What the rules reading each searched column leave of it.
+    pub fn searched_residuals(&self) -> Vec<(ExtractedColumn, ResidualSummary)> {
+        self.state
+            .searched_columns()
+            .into_iter()
+            .filter_map(|column| {
+                let residual = self.sample.residual_summary_of(&column.name).ok()?;
+                Some((column, residual))
+            })
+            .collect()
+    }
+
+    /// Opens an accepted step to change it; the sample shows the recipe without it meanwhile.
+    pub fn edit_step(&mut self, id: &StepId) -> Result<()> {
+        let step = self.state.recipe.step(id)?.clone();
         self.open_draft(RuleDraft::of_step(id.clone(), step))
     }
 
@@ -358,6 +540,7 @@ impl ReviewSession {
         };
         self.decide(|session| {
             session.remember();
+            session.state.work_on(draft.step().source());
             let recipe = &mut session.state.recipe;
             let step_id = match draft.edited_step() {
                 Some(id) => {
@@ -472,8 +655,7 @@ impl ReviewSession {
         SplitProgress {
             share: self.sample.split_share(&Vec::new()),
             if_accepted: self
-                .draft
-                .as_ref()
+                .draft_on_input()
                 .map(|draft| self.sample.split_share(draft.spans())),
         }
     }
@@ -483,8 +665,15 @@ impl ReviewSession {
     }
 
     pub fn residual_share_if_accepted(&self) -> Option<f64> {
-        let draft = self.draft.as_ref()?;
+        let draft = self.draft_on_input()?;
         Some(self.sample.non_empty_residual_share_with(draft.spans()))
+    }
+
+    /// The open rule if it reads the input column, so that it takes more of the column's text.
+    fn draft_on_input(&self) -> Option<&RuleDraft> {
+        self.draft
+            .as_ref()
+            .filter(|draft| self.state.recipe.reads_input(draft.step()))
     }
 
     pub fn residual_hint(&self) -> Option<ResidualHint> {
@@ -504,8 +693,8 @@ impl ReviewSession {
     }
 
     fn manual_step(&self, kind: StepKind, name: &str, pattern: &str) -> Step {
-        let source = &self.state.recipe.input.column;
-        Step::with_rule(kind, name, source, RuleDefinition::pattern(pattern))
+        let rule = RuleDefinition::pattern(pattern);
+        Step::with_rule(kind, name, self.own_rule_source(), rule)
             .with_missing_value(&self.settings.missing_value)
     }
 
@@ -514,13 +703,18 @@ impl ReviewSession {
         if name.is_empty() {
             return Err(SplitterError::decision("a column name must not be empty"));
         }
-        let recipe = self.recipe_beside_draft();
+        let recipe = &self.state.recipe;
+        let edited = self.draft.as_ref().and_then(RuleDraft::edited_step);
+        let other_columns = recipe
+            .ordered_steps()
+            .filter(|(id, _)| Some(*id) != edited)
+            .filter_map(|(_, step)| step.output_column());
         let is_taken = self
             .input
             .headers
             .iter()
             .map(String::as_str)
-            .chain(recipe.output_columns())
+            .chain(other_columns)
             .chain([recipe.output.residual_column.as_str()])
             .any(|existing| existing == name);
         if is_taken {
@@ -539,7 +733,8 @@ impl ReviewSession {
             .map(RuleDraft::step)
     }
 
-    /// The recipe the open rule is measured against: without the step it changes, if any.
+    /// The recipe the open rule is measured against: without the step it changes and those that
+    /// read its column.
     fn recipe_beside_draft(&self) -> std::borrow::Cow<'_, Recipe> {
         let edited = self.draft.as_ref().and_then(RuleDraft::edited_step);
         match edited {
@@ -575,6 +770,7 @@ impl ReviewSession {
             })?;
         self.decide(|session| {
             session.remember();
+            session.state.work_on(&queued.proposal().source);
             change(&mut session.state, queued.proposal());
             session.conclude(decision, Some(&queued), DecisionDetails::default())
         })
@@ -611,19 +807,16 @@ impl ReviewSession {
         self.draft = None;
         self.sample.apply(&self.state.recipe)?;
         let state = &self.state;
-        let ranked = self.sample.propose(|id| state.excludes(id));
-        self.queue = ProposalQueue::arranged(ranked, &self.state.skipped);
+        let ranked = self
+            .sample
+            .propose(&state.searched_columns(), |id| state.excludes(id));
+        self.queue = ProposalQueue::arranged(ranked, &state.skipped, state.column_worked_on());
         self.show_front()
     }
 
     fn show_front(&mut self) -> Result<()> {
-        let source = &self.state.recipe.input.column;
         let missing_value = &self.settings.missing_value;
-        match self
-            .queue
-            .front()
-            .map(|queued| queued.draft(source, missing_value))
-        {
+        match self.queue.front().map(|queued| queued.draft(missing_value)) {
             Some(draft) => self.open_draft(draft),
             None => self.close_draft(),
         }

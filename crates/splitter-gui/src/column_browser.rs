@@ -251,7 +251,7 @@ impl ColumnBrowser {
 
     fn table(&mut self, ui: &mut Ui, column: &WholeColumn, rule_column: Option<&str>) {
         let columns = column.columns();
-        self.header(ui, &columns, rule_column, column.residual_column());
+        self.header(ui, column, &columns, rule_column);
         let shown = self.shown_rows();
         let count = shown.map_or(column.rows(), <[usize]>::len);
         if count == 0 {
@@ -272,7 +272,17 @@ impl ColumnBrowser {
     }
 
     /// The column names over the table, scrolled sideways with it.
-    fn header(&self, ui: &mut Ui, columns: &[String], rule_column: Option<&str>, residual: &str) {
+    fn header(
+        &self,
+        ui: &mut Ui,
+        column: &WholeColumn,
+        columns: &[String],
+        rule_column: Option<&str>,
+    ) {
+        let (read, residual) = match column.rule_reads() {
+            Some(read) => (read, texts().links.left_in.fill(&[&read])),
+            None => (texts().original, column.residual_column().to_string()),
+        };
         ScrollArea::horizontal()
             .id_salt("whole_column_header")
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
@@ -281,7 +291,7 @@ impl ColumnBrowser {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(Self::ROW_NUMBER_WIDTH + ui.spacing().item_spacing.x);
-                    let original = Label::new(RichText::new(texts().original).strong());
+                    let original = Label::new(RichText::new(read).strong());
                     fixed_width(ui, Self::ORIGINAL_WIDTH, original)
                         .inner
                         .on_hover_text(texts().original_hint);
@@ -313,11 +323,14 @@ impl ColumnBrowser {
             fixed_width(ui, Self::ROW_NUMBER_WIDTH, Label::new(number));
             let original = highlighted(
                 ui,
-                &shown.original,
+                shown.read_text(),
                 &shown.proposal_spans,
                 &shown.recipe_spans,
             );
-            fixed_width(ui, Self::ORIGINAL_WIDTH, Label::new(original).truncate());
+            let cell = fixed_width(ui, Self::ORIGINAL_WIDTH, Label::new(original).truncate());
+            if shown.extracted.is_some() {
+                cell.inner.on_hover_text(&shown.original);
+            }
             for value in &shown.values {
                 Self::field(ui, Some(value), RichText::into);
             }
