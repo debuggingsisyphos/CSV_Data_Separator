@@ -344,7 +344,8 @@ list.
   Deleting words of a category there, or adding some with `|`, keeps it a word list that corrects typos;
   any other change makes it a plain regex, and the review says so first.
 - Every regex field colors its components: brackets by depth, the pair at the cursor underlined, a bracket
-  without a partner in red. Rest the pointer on a component to read what it does.
+  without a partner in red. Rest the pointer on a component: it is highlighted, for a bracket up to its
+  partner, and a box below it says what it does.
 - **Own rule** at the top right opens an empty rule in the same place, with the cursor in its regex: the
   same type, refinements, whole-column preview and value list as a suggestion; **Close** (Esc) leaves it.
   In the list of done steps, **Edit** opens an accepted rule the same way; accepting it changes the step

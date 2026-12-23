@@ -10,6 +10,8 @@ described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_S
 
 - In the regex fields, the pair of brackets at the cursor is underlined instead of filled with color. The
   fill hid the cursor beside a bracket, so that it looked as if the bracket itself would be deleted.
+- Resting the pointer on a component of a regex highlights it in place, and the box below holds only the
+  explanation instead of repeating the component.
 
 ## 0.7.0
 

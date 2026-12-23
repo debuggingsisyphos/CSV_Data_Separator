@@ -1,15 +1,16 @@
 use crate::language::texts;
 use crate::regex_outline::{RegexOutline, RegexPart, RegexPartKind};
-use crate::widgets::shortened;
-use eframe::egui::text::LayoutJob;
+use eframe::egui::text::{CharIndex, LayoutJob};
 use eframe::egui::text_edit::{TextEditOutput, TextEditState};
 use eframe::egui::{
-    Color32, Galley, Id, Response, RichText, Stroke, TextBuffer, TextEdit, TextFormat, TextStyle,
-    Ui, Vec2, Visuals,
+    Color32, Galley, Id, Rangef, Rect, Response, Stroke, TextBuffer, TextEdit, TextFormat,
+    TextStyle, Tooltip, Ui, Vec2, Visuals,
 };
+use std::ops::Range;
 
 /// A text field for a regex: it colours the components, underlines the pair of brackets at the
-/// cursor, marks brackets without a partner and explains the component under the pointer.
+/// cursor, marks brackets without a partner, and highlights and explains the component under the
+/// pointer.
 pub struct RegexField<'a> {
     pattern: &'a mut String,
     id_salt: &'static str,
@@ -20,7 +21,8 @@ pub struct RegexField<'a> {
 }
 
 impl<'a> RegexField<'a> {
-    const EXPLAINED_CHARACTERS_SHOWN: usize = 60;
+    const HIGHLIGHT_OPACITY: f32 = 0.35;
+    const HIGHLIGHT_ROUNDING: f32 = 2.0;
 
     pub fn new(pattern: &'a mut String, id_salt: &'static str) -> Self {
         Self {
@@ -84,7 +86,8 @@ impl<'a> RegexField<'a> {
             .hint_text(self.hint)
             .layouter(&mut layouter)
             .show(ui);
-        Self::explained(output, self.pattern, self.value_group)
+        Self::explain_hovered(ui, &output, self.pattern, self.value_group);
+        output.response.response
     }
 
     /// The character the cursor is before, while the field is being edited.
@@ -113,22 +116,46 @@ impl<'a> RegexField<'a> {
         job
     }
 
-    fn explained(output: TextEditOutput, pattern: &str, value_group: Option<usize>) -> Response {
-        let response = output.response.response;
+    /// Highlights the component under the pointer and explains it in a box below it.
+    fn explain_hovered(
+        ui: &Ui,
+        output: &TextEditOutput,
+        pattern: &str,
+        value_group: Option<usize>,
+    ) {
+        let response = &output.response.response;
         let outline = RegexOutline::of(pattern);
         let hovered = response
             .hover_pos()
             .and_then(|pointer| character_at(&output.galley, pointer - output.galley_pos))
             .and_then(|character| outline.part_at(byte_position(pattern, character)));
         let Some(part) = hovered else {
-            return response;
+            return;
         };
-        response.on_hover_ui_at_pointer(|ui| {
-            let explained = &pattern[outline.extent_of(part)];
-            let explained = shortened(explained, Self::EXPLAINED_CHARACTERS_SHOWN);
-            ui.label(RichText::new(explained).monospace().strong());
+        let explained: Vec<Rect> =
+            areas_of(&output.galley, characters(pattern, outline.extent_of(part)))
+                .into_iter()
+                .map(|area| area.translate(output.galley_pos.to_vec2()))
+                .map(|area| area.intersect(output.text_clip_rect))
+                .filter(Rect::is_positive)
+                .collect();
+        let around_all = explained.iter().copied().fold(Rect::NOTHING, Rect::union);
+        let mut explanation = Tooltip::for_enabled(response);
+        explanation.popup = explanation.popup.anchor(around_all);
+        let shown = explanation.show(|ui| {
             ui.label(texts().regex.explanation(part, value_group));
-        })
+        });
+        if shown.is_some() {
+            let highlight = ui
+                .visuals()
+                .selection
+                .bg_fill
+                .gamma_multiply(Self::HIGHLIGHT_OPACITY);
+            for area in explained {
+                ui.painter()
+                    .rect_filled(area, Self::HIGHLIGHT_ROUNDING, highlight);
+            }
+        }
     }
 }
 
@@ -136,6 +163,30 @@ fn byte_position(text: &str, character: usize) -> usize {
     text.char_indices()
         .nth(character)
         .map_or(text.len(), |(position, _)| position)
+}
+
+fn characters(text: &str, bytes: Range<usize>) -> Range<usize> {
+    let before = |position: usize| text[..position].chars().count();
+    before(bytes.start)..before(bytes.end)
+}
+
+/// Where the characters are drawn: one area in each row they reach into.
+fn areas_of(galley: &Galley, characters: Range<usize>) -> Vec<Rect> {
+    let mut row_start = 0;
+    let mut areas = Vec::new();
+    for row in &galley.rows {
+        let row_end = row_start + row.char_count_excluding_newline().0;
+        let first = characters.start.max(row_start);
+        let end = characters.end.min(row_end);
+        if first < end {
+            let x_of =
+                |character: usize| row.pos.x + row.x_offset(CharIndex(character - row_start));
+            let across = Rangef::new(x_of(first), x_of(end));
+            areas.push(Rect::from_x_y_ranges(across, row.rect().y_range()));
+        }
+        row_start += row.char_count_including_newline().0;
+    }
+    areas
 }
 
 /// The index of the character drawn at the position, if there is one.
