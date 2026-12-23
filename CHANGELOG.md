@@ -4,6 +4,18 @@ Changes that users of `splitter` and `splitter-gui` notice. A release's notes ar
 here, so the version bump renames **Unreleased** to the new version (`## 0.5.0`). Earlier versions are
 described on the [Releases page](https://github.com/debuggingsisyphos/CSV_Data_Separator/releases).
 
+**Version numbers** follow [Semantic Versioning](https://semver.org): `major.minor.patch`. The largest change
+in a release decides, and the numbers after it go back to 0.
+
+| Part | Moves with | Examples |
+|---|---|---|
+| major | a breaking change: something that worked needs a change by its user | a saved recipe, project or checklist no longer loads, or a recipe gives other output; an option, exit code or report field of the command line is removed or changes its meaning |
+| minor | a new feature | a new kind of rule, sorting the tables, a new option |
+| patch | a fix or a small improvement of what is there | a corrected bug, a clearer message, more speed |
+
+Not breaking: other suggestions for the same column, a changed window, and older versions refusing recipes
+that use a newer feature. A fix that corrects wrong output is a patch, and its entry here says so.
+
 ## Unreleased
 
 ### New
