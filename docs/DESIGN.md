@@ -1565,7 +1565,7 @@ Status: rounds E1 and E2 built, released with 0.6.1. Two weak spots of layer 3, 
 
 ## 23. Plan: rules that read extracted columns, and cleaning the table (layer 4)
 
-Status: planned, nothing built. It comes from using splitter 0.6.1 on a column whose useful text sat between a fixed beginning and a fixed end, with noise around it and typos inside it.
+Status: round F1 built, the rest planned. It comes from using splitter 0.6.1 on a column whose useful text sat between a fixed beginning and a fixed end, with noise around it and typos inside it.
 
 ### The idea
 
@@ -1656,9 +1656,19 @@ For the last two, `apply` keeps a tally per key while it writes the rows and add
 
 Not among the actions, because they calculate rather than need a decision, and R does them well: combining columns, arithmetic, conditions over several columns, removing duplicates, sorting, summing up.
 
+**What is no key.** Values such as `0`, `9999` or `n/a` put unrelated rows under one key. A key value can be marked as *kein Schlüssel*; its rows are then left alone, like rows with an empty key. Keys with the most different values come first in the conflicts, where such placeholders show up. When a large share of the keys has conflicts, the window says that the column is probably no key.
+
+**When a name changes.** A company is renamed: neither a typo nor a wrong key. The saved value of a key can be changed at any time ("ab jetzt heißt dieser Schlüssel …"); the former value becomes a confirmed spelling of the new one, so the conflict does not come back every month.
+
+**Names from a master list.** The values to write can be preset from a CSV file with a key and a name column instead of the most frequent spelling. The list only presets: a found value that is *different* stays a conflict, or a wrong key would be hidden.
+
+**A worklist for later files.** What is open in a new file is not only reported: the file opens with "7 offen" on layer 4. Values that are only written differently are confirmed together, similar ones one by one, conflicts are looked at.
+
+**Columns that change in layer 3.** Renaming a column there renames it in the actions of layer 4 as well. An action whose column is gone is marked as such and offers another column; until then the file cannot be accepted, and `apply` refuses with that reason.
+
 ### Screen of layer 4
 
-The rail gets a fourth step, **Tabelle**, which can be skipped. Once every column is settled, **Datei annehmen** stays the recommended move and **Tabelle bereinigen** stands beside it.
+The rail gets a fourth step, **Tabelle**, shown as optional so that it does not look like unfinished work. Once every column is settled, **Datei annehmen** stays the recommended move and **Tabelle bereinigen** stands beside it.
 
 ```
 Bereinigen, von oben nach unten             Schlüssel [ ID ▾ ] +    Spalte [ Name ▾ ]
@@ -1680,6 +1690,7 @@ The preview is the finished table; changed cells are marked and show their forme
 - `KeyGroups`: the values per key with their rows and class; used by the window to decide and by `apply` to report. It is held in memory per key, not per row.
 - `ApplyJob` hands each composed row to the cleanup before writing it. The report lists per action the cells changed and what is open, with examples; `open_spellings` and `key_conflicts` are new warnings.
 - The checklist names the file's cleanup and gets a higher format version, since an older splitter would skip the cleaning without a word. A later file of the folder with the same columns takes the cleanup over; open spellings or conflicts keep it from being accepted unseen. A changed cleanup reopens an accepted file.
+- Decision log: every confirmation, change, exclusion and removal is logged with person, time, action and the number of values, but without the keys and names themselves, which may be personal data.
 - CLI: `apply` uses the cleanup of the project's file, or the one given with `--cleanup`; `splitter test` compares after cleaning.
 
 A key list with names of people is personal data in a file of its own. The window says where it is saved, so that it is not committed or passed on by accident.
@@ -1689,8 +1700,10 @@ A key list with names of people is personal data in a file of its own. The windo
 1. **F1, word lists:** an edited word list stays a word list, or the loss of the typo tolerance is shown.
 2. **F2, "Liest aus":** `source` in core, status, coverage, claims, format version; the choice in the rule editor, the preview of the source column, removal with its readers.
 3. **F3, suggestions in an extracted column.** Released together with F2: accepting a block should lead to its suggestions, not to an empty list.
+   **Then a release and a pause:** F1 to F3 are used on real files before layer 4 is started, since use has changed this plan twice already.
 4. **G1, layer 4 with one-column actions:** `TableCleanup`, Replace with the shared tools of layer 1, Unify the spelling, the screen, report, checklist, CLI.
-5. **G2, one value per key:** `KeyGroups`, the three classes, the key list file, fill empty cells, warnings in later files.
+5. **G2, one value per key:** `KeyGroups`, the three classes, values that are no key, changing a saved value, the key list file, fill empty cells, the worklist in later files.
+6. **G3, names from a master list**, once G2 has proved itself.
 
 Tests that decide whether it holds: a recipe without the new parts gives byte-identical output; the preview equals `apply` in both layers; the output of a row does not change when other rows are added or reordered; a circle, a missing column and a renamed source are refused or followed; nothing is changed that was not confirmed.
 

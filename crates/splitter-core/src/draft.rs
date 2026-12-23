@@ -20,6 +20,13 @@ pub struct CorrectionEntry {
     pub kept: bool,
 }
 
+/// An edited regex before it is used: the figures it would have, and what it would cost.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PatternEdit {
+    pub stats: PatternStats,
+    pub stops_correcting_typos: bool,
+}
+
 /// Where an open rule comes from: a proposal, the person's own idea, or a step of the recipe.
 #[derive(Debug, Clone)]
 pub enum DraftOrigin {
@@ -196,11 +203,37 @@ impl RuleDraft {
 
     pub(crate) fn edit_pattern(&mut self, sample: &WorkingSample, pattern: &str) -> Result<()> {
         let pattern = Some(pattern.trim()).filter(|pattern| !pattern.is_empty());
+        let edited = self.edited_rule();
         self.revise(sample, |step| {
-            let unless = step.rule().unless.clone();
-            let rule = pattern.map_or_else(RuleDefinition::default, RuleDefinition::pattern);
-            *step.rule_mut() = rule.with_unless(unless);
+            *step.rule_mut() = match pattern {
+                Some(pattern) => edited.with_edited_pattern(pattern),
+                None => RuleDefinition::default().with_unless(edited.unless.clone()),
+            };
             Ok(())
+        })
+    }
+
+    /// The rule a regex edit starts from: the list of values the draft was opened with, also
+    /// after an edit that made it a plain regex, so that a later edit can lead back to it.
+    fn edited_rule(&self) -> RuleDefinition {
+        let current = self.step.rule();
+        if current.values.is_some() || self.start.rule().values.is_none() {
+            return current.clone();
+        }
+        self.start
+            .rule()
+            .clone()
+            .with_unless(current.unless.clone())
+    }
+
+    /// What editing the regex this way would make of the rule.
+    pub(crate) fn try_pattern(&self, sample: &WorkingSample, pattern: &str) -> Result<PatternEdit> {
+        let mut edited = self.clone();
+        edited.edit_pattern(sample, pattern)?;
+        let corrects_typos = |draft: &Self| draft.step.rule().tolerates_typos();
+        Ok(PatternEdit {
+            stops_correcting_typos: corrects_typos(self) && !corrects_typos(&edited),
+            stats: edited.stats,
         })
     }
 
@@ -275,7 +308,7 @@ impl RuleDraft {
         let offered = self.offered_values()?;
         let kept = self.step.rule().values.clone().unwrap_or_default();
         let mut unfiltered = self.step.clone();
-        unfiltered.rule_mut().values = Some(offered.to_vec());
+        unfiltered.rule_mut().values = Some(offered.clone());
         let counts = sample.value_counts(&unfiltered)?;
         Ok(offered
             .iter()
@@ -399,12 +432,20 @@ impl RuleDraft {
         }
     }
 
-    fn offered_values(&self) -> Result<&[String]> {
-        self.start
+    /// The values the draft was opened with and those added to its regex since.
+    fn offered_values(&self) -> Result<Vec<String>> {
+        let mut offered = self
+            .start
             .rule()
             .values
-            .as_deref()
-            .ok_or_else(|| SplitterError::decision("only category rules have a vocabulary"))
+            .clone()
+            .ok_or_else(|| SplitterError::decision("only category rules have a vocabulary"))?;
+        for value in self.step.rule().values.iter().flatten() {
+            if !offered.contains(value) {
+                offered.push(value.clone());
+            }
+        }
+        Ok(offered)
     }
 
     /// The draft with its statistics measured on the sample as the recipe stands now.

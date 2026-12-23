@@ -3,7 +3,9 @@ use crate::messages;
 use crate::review_screen::{PreviewTable, ReviewScreen, StatsLine, VocabularyList};
 use crate::terminal::Terminal;
 use console::style;
-use splitter_core::{OnMultiple, PreviewRows, ReviewSession, RuleDraft, StepKind, ValueRange};
+use splitter_core::{
+    OnMultiple, PatternEdit, PreviewRows, ReviewSession, RuleDraft, StepKind, ValueRange,
+};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -205,9 +207,8 @@ impl ReviewLoop {
         let Some(draft) = self.session.current() else {
             return Ok(());
         };
-        let kind = draft.step().kind();
         let current = draft.step().rule().effective_pattern()?;
-        if let Some(pattern) = self.confirmed_pattern(kind, &current)? {
+        if let Some(pattern) = self.confirmed_pattern(&current, ReviewSession::try_pattern)? {
             self.session.edit_pattern(&pattern)?;
         }
         Ok(())
@@ -237,7 +238,12 @@ impl ReviewLoop {
         } else {
             String::new()
         };
-        if let Some(pattern) = self.confirmed_pattern(kind, "")? {
+        if let Some(pattern) = self.confirmed_pattern("", |session, pattern| {
+            Ok(PatternEdit {
+                stats: session.evaluate_pattern(kind, pattern)?,
+                stops_correcting_typos: false,
+            })
+        })? {
             self.session.add_manual(kind, &name, &pattern)?;
         }
         Ok(())
@@ -245,8 +251,8 @@ impl ReviewLoop {
 
     fn confirmed_pattern(
         &mut self,
-        kind: StepKind,
         initial: &str,
+        try_pattern: impl Fn(&ReviewSession, &str) -> splitter_core::Result<PatternEdit>,
     ) -> anyhow::Result<Option<String>> {
         let mut initial = initial.to_string();
         loop {
@@ -256,9 +262,12 @@ impl ReviewLoop {
             if pattern.trim().is_empty() {
                 return Ok(None);
             }
-            match self.session.evaluate_pattern(kind, &pattern) {
-                Ok(stats) => {
-                    println!("{}", StatsLine(&stats));
+            match try_pattern(&self.session, &pattern) {
+                Ok(edit) => {
+                    println!("{}", StatsLine(&edit.stats));
+                    if edit.stops_correcting_typos {
+                        println!("{}", messages::NOTE_TYPOS_NOT_CORRECTED);
+                    }
                     let confirmed = self.terminal.confirm(messages::PROMPT_USE_PATTERN)?;
                     return Ok(confirmed.then_some(pattern));
                 }

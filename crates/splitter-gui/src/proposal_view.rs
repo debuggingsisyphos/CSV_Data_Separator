@@ -7,14 +7,14 @@ use eframe::egui::{
     Align, Button, CollapsingHeader, ComboBox, Grid, Layout, RichText, ScrollArea, TextEdit, Ui,
 };
 use splitter_core::{
-    CorrectionEntry, DraftOrigin, FieldStatus, OnMultiple, PatternStats, ReviewSession, RuleDraft,
-    Step, StepKind, ValueExtraction, ValueRange, VocabularyEntry,
+    CorrectionEntry, DraftOrigin, FieldStatus, OnMultiple, PatternEdit, PatternStats,
+    ReviewSession, RuleDraft, Step, StepKind, ValueExtraction, ValueRange, VocabularyEntry,
 };
 
 #[derive(Default)]
 pub struct PatternCheck {
     checked: Option<(StepKind, String)>,
-    outcome: Option<Result<PatternStats, String>>,
+    outcome: Option<Result<PatternEdit, String>>,
 }
 
 impl PatternCheck {
@@ -23,15 +23,19 @@ impl PatternCheck {
         if self.checked != current {
             self.outcome = (!pattern.trim().is_empty()).then(|| {
                 session
-                    .evaluate_pattern(kind, pattern)
+                    .try_pattern(pattern)
                     .map_err(|error| error.to_string())
             });
             self.checked = current;
         }
         match &self.outcome {
-            Some(Ok(stats)) => {
-                ui.label(stats_summary(stats));
-                shared_claims(ui, stats);
+            Some(Ok(edit)) => {
+                ui.label(stats_summary(&edit.stats));
+                shared_claims(ui, &edit.stats);
+                if edit.stops_correcting_typos {
+                    ui.colored_label(ui.visuals().warn_fg_color, texts().typos_not_corrected)
+                        .on_hover_text(texts().typos_not_corrected_hint);
+                }
             }
             Some(Err(error)) => {
                 ui.colored_label(

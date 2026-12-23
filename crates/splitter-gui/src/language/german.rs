@@ -231,6 +231,8 @@ Ein Projekt hält Rezepte, Goldstandard-Dateien, Entscheidungsprotokolle und Aus
     advanced_regex: "Regex (fortgeschritten)",
     enter_regex: "Einen regulären Ausdruck eingeben.",
     use_regex: "Diesen Regex verwenden",
+    typos_not_corrected: "Korrigiert keine Tippfehler mehr",
+    typos_not_corrected_hint: "Tippfehler werden nur erkannt, solange der Regex eine reine Wortliste ist: Wörter löschen oder mit | ergänzen geht, andere Regex-Zeichen nicht",
     reset_text: "Zurücksetzen",
     unless: "Außer",
     unless_hint: "Zeilen, deren Text auf diesen Regex passt, lässt der Schritt aus",

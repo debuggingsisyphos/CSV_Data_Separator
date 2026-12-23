@@ -8,6 +8,8 @@ use std::collections::btree_map::Entry;
 
 const WHOLE_MATCH_GROUP: usize = 0;
 const FIRST_CAPTURE_GROUP: usize = 1;
+const TOKEN_START: &str = r"(?i)\b{start-half}";
+const TOKEN_END: &str = r"\b{end-half}";
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct RuleDefinition {
@@ -66,8 +68,52 @@ impl RuleDefinition {
         self
     }
 
+    /// The rule after its regex was edited by hand. A list of values stays one as long as the
+    /// regex is only a list of words, so that it keeps correcting misspellings.
+    pub(crate) fn with_edited_pattern(&self, pattern: &str) -> Self {
+        let words = self
+            .values
+            .as_ref()
+            .and_then(|_| Vocabulary::words_in(pattern));
+        match words {
+            Some(words) => self.with_words(words),
+            None => Self::pattern(pattern).with_unless(self.unless.clone()),
+        }
+    }
+
+    /// The rule with these words as its list. A confirmed spelling among them keeps standing
+    /// for its value; one that was taken out is no longer read as that value.
+    fn with_words(&self, words: Vec<String>) -> Self {
+        let known = self.values.as_deref().unwrap_or_default();
+        let is_kept = |value: &String| words.contains(value);
+        let (aliases, dropped): (BTreeMap<_, _>, BTreeMap<_, _>) = self
+            .aliases
+            .clone()
+            .into_iter()
+            .filter(|(_, value)| is_kept(value))
+            .partition(|(written, _)| is_kept(written));
+        let mut not_typo = self.not_typo.clone();
+        not_typo.extend(dropped.into_keys());
+        let added = words
+            .iter()
+            .filter(|word| !known.contains(word) && !aliases.contains_key(*word));
+        Self {
+            values: Some(
+                known
+                    .iter()
+                    .filter(|value| is_kept(value))
+                    .chain(added)
+                    .cloned()
+                    .collect(),
+            ),
+            aliases,
+            not_typo,
+            ..self.clone()
+        }
+    }
+
     pub fn token_pattern(body: &str) -> String {
-        format!(r"(?i)\b{{start-half}}{body}\b{{end-half}}")
+        format!("{TOKEN_START}{body}{TOKEN_END}")
     }
 
     pub fn literal_token_pattern(literal: &str) -> String {
@@ -224,6 +270,11 @@ struct Vocabulary {
 }
 
 impl Vocabulary {
+    /// Characters that mean something else than themselves outside a set.
+    const REGEX_SIGNS: &str = ".+*?()[]{}^$";
+    /// `\<` and `\>` stand for the edges of a word.
+    const WORD_EDGE_ESCAPES: [char; 2] = ['<', '>'];
+
     fn new(values: &[String], aliases: &BTreeMap<String, String>) -> Result<Self> {
         let mut vocabulary = Self {
             spellings: Vec::new(),
@@ -269,10 +320,120 @@ impl Vocabulary {
         RuleDefinition::token_pattern(&format!("({})", alternatives.join("|")))
     }
 
+    /// The words of a regex written as `pattern` writes it, or nothing if it is more than a
+    /// list of words. Empty places, as a deleted word leaves them, are passed over.
+    fn words_in(pattern: &str) -> Option<Vec<String>> {
+        let list = pattern
+            .trim()
+            .strip_prefix(TOKEN_START)?
+            .strip_suffix(TOKEN_END)?
+            .strip_prefix('(')?
+            .strip_suffix(')')?;
+        let mut words = vec![String::new()];
+        let mut characters = list.chars();
+        while let Some(character) = characters.next() {
+            let literal = match character {
+                '|' => {
+                    words.push(String::new());
+                    continue;
+                }
+                '\\' => characters.next().filter(|escaped| {
+                    !escaped.is_alphanumeric() && !Self::WORD_EDGE_ESCAPES.contains(escaped)
+                })?,
+                _ if Self::REGEX_SIGNS.contains(character) => return None,
+                _ => character,
+            };
+            words.last_mut()?.push(literal);
+        }
+        words.retain(|word| !word.trim().is_empty());
+        (!words.is_empty()).then_some(words)
+    }
+
     fn canonical(&self, text: &str) -> String {
         self.canonical_by_folded
             .get(&text.to_lowercase())
             .cloned()
             .unwrap_or_else(|| text.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    fn sorted(mut words: Vec<String>) -> Vec<String> {
+        words.sort();
+        words
+    }
+
+    #[test]
+    fn the_words_of_a_list_are_read_back_from_its_regex() {
+        let values = words(&[
+            "Pumpe",
+            "C++ (neu)",
+            "A|B",
+            r"D\E",
+            "i7-12700K",
+            "#1 & 2~",
+            "Öl",
+        ]);
+        let pattern = RuleDefinition::vocabulary(values.clone())
+            .effective_pattern()
+            .unwrap();
+        assert_eq!(
+            sorted(Vocabulary::words_in(&pattern).unwrap()),
+            sorted(values)
+        );
+    }
+
+    #[test]
+    fn places_of_deleted_words_are_passed_over() {
+        for list in ["(|Motor|Pumpe)", "(Motor||Pumpe)", "(Motor|Pumpe|)"] {
+            let pattern = RuleDefinition::token_pattern(list);
+            assert_eq!(
+                Vocabulary::words_in(&pattern),
+                Some(words(&["Motor", "Pumpe"]))
+            );
+        }
+    }
+
+    #[test]
+    fn a_regex_that_says_more_is_no_list_of_words() {
+        for body in [
+            r"(Motor\d+|Pumpe)",
+            "(Motor(en)?|Pumpe)",
+            "(Pump.)",
+            r"(\<Motor)",
+            "(?:Motor|Pumpe)",
+            "(Motor)|(Pumpe)",
+            "()",
+        ] {
+            let pattern = RuleDefinition::token_pattern(body);
+            assert_eq!(Vocabulary::words_in(&pattern), None, "{body}");
+        }
+        assert_eq!(Vocabulary::words_in("(Motor|Pumpe)"), None);
+    }
+
+    #[test]
+    fn confirmed_spellings_follow_the_words_that_stay() {
+        let spelled = |written: &str, value: &str| (written.to_string(), value.to_string());
+        let rule = RuleDefinition {
+            aliases: BTreeMap::from([
+                spelled("Mtor", "Motor"),
+                spelled("Mootr", "Motor"),
+                spelled("Pumpr", "Pumpe"),
+            ]),
+            ..RuleDefinition::typo_tolerant_vocabulary(words(&["Pumpe", "Motor"]))
+        };
+        let edited =
+            rule.with_edited_pattern(&RuleDefinition::token_pattern("(Mtor|Motor|Ventil)"));
+        assert_eq!(edited.values, Some(words(&["Motor", "Ventil"])));
+        assert_eq!(edited.aliases, BTreeMap::from([spelled("Mtor", "Motor")]));
+        assert_eq!(edited.not_typo, ["Mootr"]);
+        assert!(edited.tolerates_typos());
     }
 }

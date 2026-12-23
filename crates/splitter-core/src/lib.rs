@@ -45,7 +45,9 @@ pub use decision_log::{
     Decision, DecisionDetails, DecisionLog, DecisionSink, DiscardingSink, JsonLinesFile, LogEvent,
     LogRecord,
 };
-pub use draft::{CorrectionEntry, DraftOrigin, QueuedProposal, RuleDraft, VocabularyEntry};
+pub use draft::{
+    CorrectionEntry, DraftOrigin, PatternEdit, QueuedProposal, RuleDraft, VocabularyEntry,
+};
 pub use error::{Result, SplitterError};
 pub use evaluation::{ColumnAccuracy, EvaluationReport, GoldRow, GoldStandard, Mismatch};
 pub use folder::{

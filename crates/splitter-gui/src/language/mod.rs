@@ -308,6 +308,8 @@ pub struct Texts {
     pub advanced_regex: &'static str,
     pub enter_regex: &'static str,
     pub use_regex: &'static str,
+    pub typos_not_corrected: &'static str,
+    pub typos_not_corrected_hint: &'static str,
     pub reset_text: &'static str,
     pub unless: &'static str,
     pub unless_hint: &'static str,

@@ -224,3 +224,59 @@ fn accepted_corrections_become_aliases_and_taken_back_ones_no_typos() {
     );
     assert_eq!(rule.not_typo, ["Fujitsy"]);
 }
+
+/// The regex of the open rule with a word replaced, as a person edits it.
+fn regex_with(session: &ReviewSession, word: &str, replacement: &str) -> String {
+    let rule = session.current().unwrap().step().rule();
+    rule.effective_pattern().unwrap().replace(word, replacement)
+}
+
+#[test]
+fn deleting_and_adding_words_in_the_regex_keeps_correcting_typos() {
+    let mut session = brand_review();
+    let edited = regex_with(&session, "Toshiba", "Siemens");
+    assert!(!session.try_pattern(&edited).unwrap().stops_correcting_typos);
+    session.edit_pattern(&edited).unwrap();
+    let draft = session.current().unwrap();
+    assert!(draft.step().rule().pattern.is_none());
+    assert_eq!(draft.stats().corrected_rows, MISSPELLED_ROWS.len());
+    let offered: Vec<(String, bool)> = session
+        .vocabulary()
+        .unwrap()
+        .into_iter()
+        .map(|entry| (entry.value, entry.kept))
+        .collect();
+    assert!(offered.contains(&("Toshiba".to_string(), false)));
+    assert!(offered.contains(&("Siemens".to_string(), true)));
+}
+
+#[test]
+fn deleting_a_word_in_the_regex_equals_unticking_it() {
+    let mut ticked = brand_review();
+    let kept: Vec<String> = brands()
+        .into_iter()
+        .filter(|brand| brand != "Medion")
+        .collect();
+    ticked.keep_values(&kept).unwrap();
+    let mut edited = brand_review();
+    let regex = regex_with(&edited, "Medion", "");
+    edited.edit_pattern(&regex).unwrap();
+    assert_eq!(
+        edited.current().unwrap().step(),
+        ticked.current().unwrap().step()
+    );
+}
+
+#[test]
+fn a_regex_beyond_a_list_of_words_says_that_typos_are_no_longer_corrected() {
+    let mut session = brand_review();
+    let list = regex_with(&session, "", "");
+    let beyond = regex_with(&session, "Toshiba", "Toshiba\\d*");
+    let tried = session.try_pattern(&beyond).unwrap();
+    assert!(tried.stops_correcting_typos);
+    session.edit_pattern(&beyond).unwrap();
+    assert_eq!(session.current().unwrap().stats(), &tried.stats);
+    assert_eq!(tried.stats.corrected_rows, 0);
+    session.edit_pattern(&list).unwrap();
+    assert!(session.current().unwrap().step().rule().tolerates_typos());
+}

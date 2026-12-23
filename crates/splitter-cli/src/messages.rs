@@ -123,6 +123,8 @@ pub const SHARED_CLAIM: &str = "takes the same text as column";
 pub const IN: &str = "in";
 pub const ROWS: &str = "rows";
 pub const LABEL_EDITED: &str = "(edited)";
+pub const NOTE_TYPOS_NOT_CORRECTED: &str =
+    "Typos are no longer corrected: that needs a plain list of words";
 pub const LABEL_PATTERN: &str = "Pattern";
 pub const LABEL_REGEX: &str = "Regex";
 pub const LABEL_UNLESS: &str = "Unless";

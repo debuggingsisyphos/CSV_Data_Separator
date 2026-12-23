@@ -1,6 +1,8 @@
 use crate::csv_source::{ColumnSample, CsvSource};
 use crate::decision_log::{Decision, DecisionDetails, DecisionLog};
-use crate::draft::{CorrectionEntry, ProposalQueue, QueuedProposal, RuleDraft, VocabularyEntry};
+use crate::draft::{
+    CorrectionEntry, PatternEdit, ProposalQueue, QueuedProposal, RuleDraft, VocabularyEntry,
+};
 use crate::error::{Result, SplitterError};
 use crate::identity::{ContentHash, ProposalId, StepId};
 use crate::project::{ProjectConfig, ProposalSettings};
@@ -290,6 +292,11 @@ impl ReviewSession {
     pub fn evaluate_pattern(&self, kind: StepKind, pattern: &str) -> Result<PatternStats> {
         let step = self.manual_step(kind, "", pattern);
         Ok(self.sample.measure(&step)?.0)
+    }
+
+    /// What the open rule would be with this regex, without changing it.
+    pub fn try_pattern(&self, pattern: &str) -> Result<PatternEdit> {
+        self.require_draft()?.try_pattern(&self.sample, pattern)
     }
 
     pub fn edit_pattern(&mut self, pattern: &str) -> Result<()> {
