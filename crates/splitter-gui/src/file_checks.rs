@@ -788,8 +788,29 @@ impl FileChecks {
         Ok(output)
     }
 
+    /// Puts a decided column back on the list. One with a recipe is in progress again, with its
+    /// rules; that is recorded, because a finished recipe alone counts as a split column.
     pub fn reopen(&mut self, column: &str) -> anyhow::Result<()> {
-        self.decide(column, None)
+        let recipe = self
+            .column(column)
+            .and_then(|decided| self.recipe_of(decided));
+        self.decide(
+            column,
+            recipe.map(|recipe| ColumnVerdict::Split {
+                recipe,
+                done: false,
+            }),
+        )
+    }
+
+    /// The recipe a column was split with, or its own where that was started.
+    fn recipe_of(&self, column: &FileColumn) -> Option<String> {
+        if let Some(recipe) = column.recipe_name() {
+            return Some(recipe.to_string());
+        }
+        let workspace = &self.opened.workspace;
+        let own = workspace.own_recipe_path(&self.opened.source, &column.name);
+        (column.progress != ColumnProgress::Open).then(|| workspace.project_path(&own))
     }
 
     /// Records a review of the column with this recipe, finished or to be continued; a column
@@ -958,5 +979,25 @@ mod tests {
         assert!(state(&checks) == before);
         assert!(checks.recipe().unwrap().existing().is_none());
         assert!(!checks.recipe().unwrap().path.exists());
+    }
+
+    #[test]
+    fn a_split_column_is_reopened_with_its_rules_even_when_its_leftover_is_named() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut checks = price_checks(folder.path());
+        let rare = suggestion(&checks, Rule::RareShapes).unwrap();
+        checks.take(&rare).unwrap();
+        let (mut session, path) = checks.start_review().unwrap();
+        session.name_residual("Rest").unwrap();
+        session.recipe().save(&path).unwrap();
+        checks.reviewed(PRICE, &path, true).unwrap();
+        assert!(checks.selected().unwrap().state() == ColumnState::Split);
+
+        checks.reopen(PRICE).unwrap();
+        assert!(checks.selected().unwrap().state() == ColumnState::InProgress);
+        let reopened = price_checks(folder.path());
+        assert!(reopened.selected().unwrap().state() == ColumnState::InProgress);
+        let recipe = reopened.recipe().unwrap().existing().unwrap();
+        assert_eq!(recipe.steps.len(), 1);
     }
 }

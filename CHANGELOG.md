@@ -21,6 +21,13 @@ that use a newer feature. A fix that corrects wrong output is a patch, and its e
 so not every version gets a tag or a release. Fixes wait under **Unreleased** for the next version, or for a patch
 release of their own.
 
+## 0.9.1
+
+### Fixed
+
+- **Reopen** (Wieder öffnen) works on every split column. Where the column for the leftover text had been
+  renamed, the click did nothing. The column is in progress again and keeps its rules.
+
 ## 0.9.0
 
 ### New

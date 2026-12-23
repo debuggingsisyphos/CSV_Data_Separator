@@ -219,7 +219,8 @@ list.
 - **The column check (step 2).** When a file opens, each column is read over all its rows in the
   background; the list shows "…" until a column is ready. A column with suggestions is listed under
   **To check** with their number; the others are folded under **Looks fine** and kept together with
-  **Keep all as they are**. Kept and split columns move to **Done**; **Reopen** takes a decision back.
+  **Keep all as they are**. Kept and split columns move to **Done**; **Reopen** takes a
+  decision back; a split column is in progress again and keeps its rules.
   - In the middle are the column's values, all rows with their numbers (`·` marks a space that is easy to
     miss). Beside them is one view at a time; ← and → page through them: **Shapes** (digit runs as 9,
     letter runs as a), **Distribution of amounts** (German or English notation, with currency symbols),
